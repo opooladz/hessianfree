@@ -1,0 +1,120 @@
+---
+title: "BATH Is a PSGD Chart"
+author: "HessianFree"
+date: "2026-12-30"
+description: "BATH runs a sign-type optimizer in rotated coordinates and chooses the rotation by a one-step descent score: how well a sign step lines up with the gradient, divided by how much curvature it hits. In PSGD's whitened coordinates the curvature term is the same for every rotation, so the score reduces to its alignment term, and the rotation that maximizes it turns the sign step back into PSGD's own normalized step."
+categories: ["Theory", "Benchmarks"]
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026bath"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## TL;DR
+
+- **What BATH is.** [BATH](https://infinity-stars.github.io/blogs/BATH) (Ge, An, Liu, Ma, Zhang and Li) keeps two orthogonal bases $Q_L, Q_R$ per weight matrix, runs Lion or AdamW on $Q_L^\top M Q_R$, and rotates the step back. Like ARO, SOAP and SPlus, it is a rotation plus an elementwise rule, which the [ARO post](aro-is-psgd.qmd) and the [whitening post](whitening-up-to-a-rotation.qmd) already read as a PSGD coordinate chart. What is new is how BATH picks the rotation.
+- **The score.** BATH maximizes $a(Q)^2/b(Q)$, where $a = \lVert Q_L^\top G Q_R\rVert_1$ measures how much a sign step lines up with the gradient and $b$ is the largest curvature cost of a unit sign step, which BATH bounds by $\lVert Q_L^\top C_L Q_L\rVert_1\,\lVert Q_R^\top C_R Q_R\rVert_1$. The $b$ term alone is smallest in the eigenbasis of $C$ (SOAP and SPlus); the $a$ term alone is ARO's alignment.
+- **In PSGD's coordinates the curvature term is constant.** After whitening, $C_L$ and $C_R$ become the identity, and both $b$ and its bound are the same for every rotation. Only the alignment term is left. BATH's own river example already uses this inside one flat plane of equal curvature; whitening makes the whole space such a plane.
+- **The alignment term's best rotation gives back PSGD.** The BATH authors note that maximizing alignment alone makes every rotated coordinate equally large, so the sign step points along the gradient. With the curvature term constant, that is the whole rule: BATH run on PSGD's preconditioned gradient $U$ aims at $\sqrt{mn}\,U/\lVert U\rVert_F$, PSGD's own update at a fixed norm.
+- **Measured** on the Kronecker quadratic of the whitening post (16 × 16 matrix, 10 seeds, three noise types): plain PSGD beats every sign-step arm on all 10 seeds in all three, by a factor of about 2.6–2.9 in final loss. BATH is the best of the sign steps (ahead of Muon, SPlus and sign in an ICA basis), and BATH on top of PSGD's preconditioned gradient ties BATH in raw coordinates, as the constant curvature term predicts. At 60M the posts already on this site have PSGD ahead of SOAP and matched Muon, two of BATH's own Table-1 relatives (§4).
+
+## 1. What BATH does
+
+For a weight matrix $W$ with gradient $G$ and momentum $M$, BATH stores orthogonal $Q_L$ ($m\times m$) and $Q_R$ ($n\times n$) and updates
+$$
+W \leftarrow (1-\eta\lambda)\,W - \eta\, Q_L\, D\, Q_R^\top ,
+$$
+where $D$ is the inner optimizer's step computed on $Q_L^\top M Q_R$: a sign for Lion, a normalized coordinate step for AdamW. The paper's Table 1 places SOAP (Adam in the eigenbases of $\mathbb E\,GG^\top$ and $\mathbb E\,G^\top G$), SPlus (sign in the same bases), Muon (sign in the singular bases of $M$) and ARO (row and column normalization in a QR-refreshed basis) in the same template.
+
+The bases are chosen to maximize the predicted one-step decrease of a sign step, $a(Q)^2 / (2b(Q))$, with the practical score
+$$
+S(Q_L, Q_R) = \frac{\lVert Q_L^\top G\, Q_R\rVert_1^2}{\lVert Q_L^\top C_L Q_L\rVert_1\,\lVert Q_R^\top C_R Q_R\rVert_1},
+\qquad C_L = \mathbb E\,GG^\top,\ C_R = \mathbb E\,G^\top G .
+$$
+They are refreshed by $Q_L \leftarrow \operatorname{qf}(Z_L)$, $Q_R \leftarrow \operatorname{qf}(Z_R)$, with $\operatorname{qf}$ the orthogonal factor of a QR decomposition and
+$$
+Z_L = \frac{2\,G Q_R \operatorname{sign}(A)^\top}{\lVert A\rVert_1} - \frac{2\,C_L Q_L \operatorname{sign}(B_L)}{\lVert B_L\rVert_1},\qquad
+A = Q_L^\top G Q_R,\ \ B_L = Q_L^\top C_L Q_L,
+$$
+and the mirror image for $Z_R$. In the algorithm the momentum stands in for $G$, the refresh runs every step in their experiments ($K = 1$), and the momentum is carried into the new basis by the same rotation; with Lion that transfer is exact, while Adam's second moment cannot be rotated exactly, which they suggest is why Lion works better as the inner step. On 134M–1B Llama-style models trained to about 20 tokens per parameter, they report BATH-Lion reaching AdamW's final loss with 21–31% fewer tokens and finishing below Muon, SOAP-Lion and ARO-Lion.
+
+## 2. Two terms, two known answers
+
+**The curvature term alone is SOAP's basis.** BATH defines $b(Q) = \max_{\lVert z\rVert_\infty\le 1} z^\top Q^\top C Q z$. Averaging over random sign vectors $z$ gives $b(Q) \ge \operatorname{tr} C$, with equality in the eigenbasis of $C$; the computable bound behaves the same way, since $\lVert Q^\top C Q\rVert_1 \ge \sum_i (Q^\top C Q)_{ii} = \operatorname{tr} C$ with equality exactly when $Q^\top C Q$ is diagonal. So $b$ is smallest in the eigenbasis of $C$, the basis of SOAP and SPlus, as the paper's Table 2 says.
+
+**The alignment term alone is ARO's.** The first part of $Z_L$, $G Q_R \operatorname{sign}(A)^\top$, is ARO's sign-rule refresh $M f(R^\top M)^\top$ up to a scale.
+
+BATH's ratio trades one against the other. In raw coordinates that is a real trade, because $C$ is not a multiple of the identity.
+
+## 3. In PSGD's coordinates the trade disappears
+
+PSGD with Kronecker factors fits $P_L, P_R$ so that the preconditioned gradient $U = P_L G P_R$ is white: $\mathbb E\,UU^\top \propto I$ and $\mathbb E\,U^\top U \propto I$ (Li's whitening criterion; the [whitening post](whitening-up-to-a-rotation.qmd) shows it fixes $P$ and leaves the factor free up to a rotation). Put BATH on top of PSGD, scoring rotations of $U$ instead of $G$, and the curvature factors in the score are $I$. Then
+$$
+b(Q) = \max_{\lvert Z_{ij}\rvert\le 1} \lVert Z\rVert_F^2 = mn,\qquad \lVert Q_L^\top I\, Q_L\rVert_1\,\lVert Q_R^\top I\, Q_R\rVert_1 = m\,n \quad\text{for every } Q_L, Q_R ,
+$$
+so both the curvature cost and its bound are constant, and BATH's score is its alignment term $\lVert Q_L^\top U Q_R\rVert_1^2$ divided by a constant. Measured on the experiment's calibration factors, $b(Q_L)$ over 500 random rotations runs from 16 (in the eigenbasis of $C_L$) to 51 in raw coordinates, and is 16 to machine precision after whitening, in all three noise types.
+
+This is the mechanism of BATH's own river example (its §2.7), there confined to the plane of the two flat coordinates: inside an eigenspace of $C$ the curvature cost does not depend on the rotation, so BATH rotates to improve alignment alone. Whitening turns the whole parameter space into one such eigenspace.
+
+**What maximizing the alignment does.** The BATH authors already state the vector case (their §2.3); here it is with the step written out. For a vector $v \in \mathbb R^d$,
+$$
+\lVert Q^\top v\rVert_1 \le \sqrt d\,\lVert Q^\top v\rVert_2 = \sqrt d\,\lVert v\rVert_2 ,
+$$
+with equality exactly when all coordinates of $Q^\top v$ have the same magnitude. In such a basis $\operatorname{sign}(Q^\top v) = \sqrt d\, Q^\top v / \lVert v\rVert_2$, so
+$$
+Q \operatorname{sign}(Q^\top v) = \sqrt d\,\frac{v}{\lVert v\rVert_2} .
+$$
+The sign step stops being a sign step: it is the normalized gradient step, in whichever coordinates $v$ lives. For a matrix the same bound reads $\lVert Q_L^\top U Q_R\rVert_1 \le \sqrt{mn}\,\lVert U\rVert_F$, with equality when every entry of $Q_L^\top U Q_R$ has the same magnitude, and then $Q_L \operatorname{sign}(Q_L^\top U Q_R) Q_R^\top = \sqrt{mn}\, U/\lVert U\rVert_F$. (Two-sided rotations cannot make every matrix flat; the bound is reached when they can, for instance by a Hadamard basis when $U$ is a multiple of an orthogonal matrix.) At the other end, Muon's singular basis gives $\lVert\Sigma\rVert_1 = \lVert U\rVert_*$, and the BATH authors point out that this basis *minimizes* the alignment term over two-sided rotations.
+
+So on top of PSGD, BATH's rule pulls the sign step toward PSGD's own update, rescaled to a fixed norm. In raw coordinates its curvature term does something PSGD's preconditioner does exactly: it accounts for $C$. A sign step has the same size on every coordinate of whichever basis it is taken in, so no rotation can give it the per-direction step sizes that a condition number calls for; whitening does. BATH's convergence statement points the same way: it bounds the average of a gradient norm equivalent to $\Theta(g) = [g^\top (C + 2\bar\lambda I)^{-1} g]^{1/2}$, $\bar\lambda = \operatorname{tr}C/d$, a damped version of the metric $g^\top C^{-1} g$ in which whitening measures gradients.
+
+## 4. Measured
+
+**Toy: the Kronecker quadratic.** The 16 × 16 problem of the [whitening post](whitening-up-to-a-rotation.qmd): loss $\tfrac12\operatorname{tr}(E^\top H_L E H_R)$, gradient noise $A_L S A_R^\top$ with Haar mixing, each side's spectrum over $[1, 10]$, and $S$ Gaussian, elliptical $t_3$, or independent $t_3$. $P_L, P_R$ are the inverse square roots of the Kronecker factors from a calibration window. Every arm uses the same EMA momentum (0.9) and a linearly decaying learning rate, tuned on 4 seeds and reported on 10 fresh ones, 2000 steps. Lion is replaced by a sign step on the momentum. BATH refreshed every step is the paper's setting ($K = 1$); every 10 and 100 steps are added to see how much the refresh rate matters. Median final loss, and in brackets the paired change in log final loss against PSGD (mean ± s.e.; positive is worse):
+
+| arm | Gaussian | elliptical $t_3$ | independent $t_3$ |
+|---|---|---|---|
+| PSGD (Kronecker whitening) | **0.168** | **0.155** | **0.146** |
+| PSGD + per-coordinate clip | 0.178 (+0.04 ± 0.00) | 0.193 (+0.18 ± 0.01) | 0.150 (+0.03 ± 0.01) |
+| PSGD, step normalized to a fixed norm | 0.354 (+0.74 ± 0.04) | 0.304 (+0.67 ± 0.03) | 0.318 (+0.74 ± 0.04) |
+| BATH on PSGD's preconditioned gradient, refresh every step | 0.475 (+1.03 ± 0.05) | 0.413 (+0.94 ± 0.04) | 0.411 (+1.01 ± 0.04) |
+| BATH, refresh every step | 0.475 (+1.04 ± 0.04) | 0.404 (+0.95 ± 0.04) | 0.415 (+1.01 ± 0.04) |
+| BATH, refresh every 10 steps | 0.520 (+1.14 ± 0.04) | 0.452 (+1.06 ± 0.03) | 0.434 (+1.07 ± 0.04) |
+| BATH, refresh every 100 steps | 0.525 (+1.14 ± 0.05) | 0.486 (+1.11 ± 0.03) | 0.586 (+1.37 ± 0.04) |
+| Muon (sign in the singular basis) | 0.512 (+1.12 ± 0.04) | 0.437 (+1.02 ± 0.04) | 0.445 (+1.10 ± 0.04) |
+| SPlus (sign in the eigenbasis of $C$) | 0.524 (+1.79 ± 0.42) | 0.570 (+1.25 ± 0.03) | 0.461 (+1.92 ± 0.54) |
+| sign in the per-mode ICA basis | 0.514 (+1.48 ± 0.24) | 0.437 (+1.06 ± 0.08) | 0.671 (+1.88 ± 0.39) |
+
+- **PSGD wins every comparison on every seed.** No sign-step arm comes within a factor of 2.5 of it.
+- **BATH's rule is the best way to choose a basis for a sign step.** Refreshed every step it beats Muon, SPlus and the ICA basis in all three noise types. Refreshing less often costs it, and every 100 steps it falls behind Muon.
+- **On top of PSGD the curvature term does nothing.** BATH scored on PSGD's preconditioned gradient, where its curvature term is the constant $mn$, ties BATH scored in raw coordinates (+1.03 against +1.04, +0.94 against +0.95, +1.01 against +1.01).
+- **Its target is the normalized PSGD step, and BATH gets part of the way there.** The normalized step, which §3 shows is what a sign step becomes in a perfectly flat basis, sits at +0.67 to +0.74; BATH at +0.94 to +1.04. The rest of the gap to PSGD is the normalization itself: a fixed-norm step does not shrink as the gradient does, which on a noisy quadratic costs a factor of about two whatever the basis.
+- **Per-coordinate clipping in PSGD's frame** is the only rotate-then-elementwise rule that comes close (+0.03 to +0.18). With momentum and this decay schedule it does not beat plain PSGD; in the whitening post, without momentum and in the ICA basis under independent $t_3$ noise, it did, by 19%.
+
+**What the other posts measured.** These are existing runs, re-read for BATH's comparison set:
+
+- **60M decoder, 20k steps, weight decay tuned per optimizer** ([what to run](what-to-run.qmd)): PSGD with dense Kronecker factors 2.7921 ± 0.0015, with clipping in the eigenbasis of its own factors 2.7892 ± 0.0013; KL-SOAP 2.7954 ± 0.0008; matched Muon 2.8011 ± 0.0007. SOAP and Muon are both in BATH's Table 1; PSGD is ahead of both, and its own rotate-then-clip rule adds 0.003.
+- **Same model, 5k steps, no weight decay** ([SOAP vs QEQ](soap-qeq-comparison.qmd)): PSGD (Li's criterion, dense factors) 2.9333 ± 0.0029, level with fixed KL-SOAP 2.9334 ± 0.0027 and ahead of the original SOAP order 2.9412 ± 0.0004, KL-Shampoo 2.9414 and matched Muon 2.9427.
+- **ARO** is a PSGD chart with an SPD preconditioner relative to the momentum ([ARO post](aro-is-psgd.qmd)); BATH's alignment term is its sign-rule refresh.
+- **Which rotation an elementwise rule should use** ([whitening post](whitening-up-to-a-rotation.qmd)): under Gaussian or elliptical noise every basis ties for clipping and sign never beats plain PSGD; only independent heavy-tailed noise makes the basis matter, and then the winning basis is ICA's, which makes coordinates *sparse*, not flat.
+
+## 5. Scope
+
+- The inner step is a sign of an EMA of the gradient, not Lion's interpolated sign with two momentum coefficients, and BATH's curvature factors are the calibration-window factors rather than running averages.
+- BATH's results are reported as curves in an interactive figure; we quote only the numbers in its text.
+- One small quadratic with exactly Kronecker statistics, where PSGD's whitening fit is exact by construction. On a network the fit is approximate and the gap between BATH's score with and without whitening is not measured here.
+- The paper's speedups are against AdamW; it does not compare with PSGD, and neither do we at scale.
+
+Credits: BATH is Ge, An, Liu, Ma, Zhang and Li (2026), code at [ErstinAn/titanprecond](https://github.com/ErstinAn/titanprecond). The whitening criterion and its Lie-group factors are Li's (2015, 2018).
+
+## Reproducing
+
+[`exp_bath_basis.py`](../src/implementations/exp_bath_basis.py) runs every arm and writes [`bath_basis.json`](../assets/images/bath_basis.json); it reuses the Kronecker problem of [`exp_whitening_rotations.py`](../src/implementations/exp_whitening_rotations.py).

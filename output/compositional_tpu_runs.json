@@ -1,0 +1,253 @@
+{
+ "protocol": {
+  "model": "Qwen3-style decoder d512 L8 FF1536, untied 32k vocab, T=1024, 60M params",
+  "data": "FineWeb-Edu sample-10BT; held-out val = 512 seqs of an untrained shard",
+  "tokens_per_step": 262144,
+  "steps": 5000,
+  "harness": "src/implementations/tpu_bench/lm.py --body_arm {muon,cm_exact,cm_carried,muon_perfactor}; leg math in jcm.py",
+  "attention_legs_only": "only q/k/v/o vary; MLP matrices Muon ns5 lr 0.04 (--cm_mlp_lr), vocab AdamW 0.02, vectors AdamW 3e-3",
+  "muon_recipe": "RMNP-post recipe: NS5 (exact SVD polar in leg arms), EMA momentum 0.95, no Nesterov, no shape multiplier, no WD",
+  "matrix_functions": "exact (SVD polar, eigh roots) in float32 with highest-precision matmuls; parity vs CPU exp_compositional_lm.py <=4e-6",
+  "selection": "lr selected on seed 0 (interior), seeds 0-2 at the selected lr; held-out val 512x1024 tokens",
+  "hardware": "one TPU v5p chip per run"
+ },
+ "provenance": "Transcribed from docs/tpu-results.md lines 846-960 (run summaries; raw per-run JSONs not committed) except where 'source' names tpu_body_arms.json",
+ "runs_5k": {
+  "muon_whole_matrix": {
+   "lr": 0.04,
+   "grid_seed0": {
+    "0.02": 2.955565720796585,
+    "0.04": 2.9552922546863556,
+    "0.08": 2.960235297679901
+   },
+   "seeds": {
+    "0": 2.9552922546863556,
+    "1": 2.956967204809189,
+    "2": 2.9591304063796997
+   },
+   "product_step": null,
+   "source": "assets/images/tpu_body_arms.json (study rmnpA, arm muon)",
+   "mean": 2.957129955291748,
+   "sd": 0.0019242447596290906
+  },
+  "muon_perfactor": {
+   "lr": 0.01,
+   "grid_seed0": {
+    "0.005": 2.9552,
+    "0.01": 2.9537,
+    "0.02": 2.9646,
+    "0.04": 2.9789,
+    "0.08": 3.0035
+   },
+   "seeds": {
+    "0": 2.9537,
+    "1": 2.9543,
+    "2": 2.9524
+   },
+   "product_step": "4.95-5.0 at lr 0.01 (2.7/5.0/9.5/19.6/37.8 across the grid)",
+   "source": "docs/tpu-results.md L855-859, L898",
+   "mean": 2.9534666666666665,
+   "sd": 0.000971253485622246
+  },
+  "cm_exact": {
+   "lr": 0.005,
+   "grid_seed0": {
+    "0.0025": 2.9694,
+    "0.005": 2.9614,
+    "0.01": 2.9689,
+    "0.02": 2.9795,
+    "0.04": 2.9903
+   },
+   "seeds": {
+    "0": 2.9614,
+    "1": 2.9661,
+    "2": 2.9659
+   },
+   "product_step": 1.0,
+   "source": "docs/tpu-results.md L855, L899",
+   "mean": 2.9644666666666666,
+   "sd": 0.0026576932353704445
+  },
+  "cm_carried_lrp1.0": {
+   "lr": 0.005,
+   "eta_p": 1.0,
+   "grid_seed0": {
+    "0.0025": 2.9748,
+    "0.005": 2.9677,
+    "0.01": 2.9683
+   },
+   "seeds": {
+    "0": 2.9677,
+    "1": 2.968,
+    "2": 2.9669
+   },
+   "product_step": 1.35,
+   "eta_p_grid_seed0": {
+    "0.1": {
+     "0.01": 2.9836
+    },
+    "0.5": {
+     "0.005": 2.969,
+     "0.01": 2.9741,
+     "0.02": 2.9853,
+     "0.04": 3.0006
+    },
+    "1.0": {
+     "0.0025": 2.9748,
+     "0.005": 2.9677,
+     "0.01": 2.9683
+    },
+    "2.0": {
+     "0.005": "NaN",
+     "0.01": "NaN"
+    }
+   },
+   "source": "docs/tpu-results.md L856-858, L905-910, L932-934",
+   "mean": 2.9675333333333334,
+   "sd": 0.0005686240703077612
+  },
+  "cm_scalefree": {
+   "definition": "cm_exact with partner root C replaced by C/||C||_2 (jcm.py)",
+   "grid_seed0": {
+    "0.0025": 2.9584173560142517,
+    "0.005": 2.9528801441192627,
+    "0.01": 2.9593721628189087,
+    "0.02": 2.9787932634353638
+   },
+   "product_step_median_over_training": {
+    "0.0025": 2.86,
+    "0.005": 5.74,
+    "0.01": 15.68,
+    "0.02": 42.63
+   },
+   "seeds": "seed 0 only",
+   "source": "output/rerun_1129/cmR_d512_cm_scalefree_lr*_s0.json"
+  }
+ },
+ "paired_5k": {
+  "muon_perfactor-minus-muon_whole_matrix": {
+   "diffs": [
+    -0.0015922546863555986,
+    -0.0026672048091889167,
+    -0.006730406379699794
+   ],
+   "mean": -0.0036632886250814365,
+   "sd": 0.0027100346736095844
+  },
+  "cm_exact-minus-muon_whole_matrix": {
+   "diffs": [
+    0.0061077453136442195,
+    0.009132795190811116,
+    0.006769593620300274
+   ],
+   "mean": 0.007336711374918536,
+   "sd": 0.0015902668331255949
+  },
+  "cm_carried_lrp1.0-minus-muon_whole_matrix": {
+   "diffs": [
+    0.012407745313644192,
+    0.011032795190811129,
+    0.007769593620300164
+   ],
+   "mean": 0.010403378041585162,
+   "sd": 0.0023822756438796762
+  },
+  "cm_exact-minus-muon_perfactor": {
+   "diffs": [
+    0.007699999999999818,
+    0.011800000000000033,
+    0.013500000000000068
+   ],
+   "mean": 0.010999999999999973,
+   "sd": 0.0029816103031752484
+  },
+  "cm_carried_lrp1.0-minus-cm_exact": {
+   "diffs": [
+    0.006299999999999972,
+    0.0019000000000000128,
+    0.0009999999999998899
+   ],
+   "mean": 0.003066666666666625,
+   "sd": 0.0028360771028541265
+  }
+ },
+ "runs_20k": {
+  "note": "20k steps (warmup 1000, cosine). cm_exact and muon_perfactor lr grids on seed 0 (cmH_*), seed 1 at cm_exact 0.005 and muon_perfactor 0.01; raw run JSONs in output/rerun_1129/",
+  "muon_whole_matrix_lr0.04": {
+   "seeds": {
+    "0": 2.8292152881622314,
+    "1": 2.8292
+   },
+   "source": "seed 0: tpu_body_arms.json rmnp20k grid; seed 1: docs/tpu-results.md L550, L942"
+  },
+  "muon_whole_matrix_lr0.02_20k_optimum": {
+   "seeds": {
+    "0": 2.8254606425762177,
+    "1": 2.8276099860668182,
+    "2": 2.8283054530620575
+   },
+   "grid_seed0": {
+    "0.01": 2.828682780265808,
+    "0.02": 2.8254606425762177,
+    "0.04": 2.8292152881622314,
+    "0.08": 2.8284339606761932
+   },
+   "source": "assets/images/tpu_body_arms.json (study rmnp20k, arm muon)"
+  },
+  "cm_exact_lr0.005": {
+   "seeds": {
+    "0": 2.829682320356369,
+    "1": 2.832075536251068
+   },
+   "source": "output/rerun_1129/cmH_d512_cm_exact_lr0.005_steps20000_s{0,1}.json"
+  },
+  "muon_perfactor_lr0.01": {
+   "seeds": {
+    "0": 2.8245659470558167,
+    "1": 2.826809287071228
+   },
+   "source": "output/rerun_1129/cmH_d512_muon_perfactor_lr0.01_steps20000_s{0,1}.json"
+  },
+  "cm_exact_lr0.005-minus-muon_whole_matrix_lr0.04": [
+   0.00048471183776843674,
+   0.0028999999999999027
+  ],
+  "muon_perfactor_lr0.01-minus-muon_whole_matrix_lr0.04": [
+   -0.004615288162231224,
+   -0.0024000000000001798
+  ],
+  "cm_exact_lr0.005-minus-muon_whole_matrix_lr0.02_20k_optimum": [
+   0.004239357423782231,
+   0.0044900139331818245
+  ],
+  "muon_perfactor_lr0.01-minus-muon_whole_matrix_lr0.02_20k_optimum": [
+   -0.0008606425762174297,
+   -0.0008099860668182579
+  ],
+  "cm_exact_grid_seed0": {
+   "0.0025": 2.832724243402481,
+   "0.005": 2.829682320356369,
+   "0.01": 2.830310195684433
+  },
+  "muon_perfactor_grid_seed0": {
+   "0.005": 2.823276102542877,
+   "0.01": 2.8245659470558167,
+   "0.02": 2.8264118134975433
+  },
+  "recipe_matched_muon_seed0": {
+   "grid_seed0": {
+    "0.01": 2.818278193473816,
+    "0.02": 2.817508488893509,
+    "0.04": 2.821855902671814
+   },
+   "recipe": "ech_muon: Nesterov + ANVIL per-matrix shape multiplier (--body_shape_mult 1) on every body matrix",
+   "source": "output/rerun_1129/rmnpR_d512_echmuon_sm1_lr*_steps20000_s0.json"
+  }
+ },
+ "recipe_matched_muon_5k": {
+  "mean": 2.9427,
+  "sd": 0.0019,
+  "seeds": 3,
+  "source": "output/echelon_tpu_runs/echA_d512_ech_muon_sm1_lr0.02_s{0,1,2}.json"
+ }
+}

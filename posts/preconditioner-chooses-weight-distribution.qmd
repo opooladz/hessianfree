@@ -1,0 +1,175 @@
+---
+title: "The Preconditioner Chooses the Weight Distribution"
+author:
+  - "HessianFree"
+  - "Evan Walters"
+  - "Danil Akhtiamov"
+date: "2027-01-01"
+description: "A preconditioner decides every direction the weights can move in, so it also decides what distribution they end up with. Project PSGD's preconditioner onto the directions that leave each weight matrix's singular values fixed, and the weights keep the spectrum of their Gaussian initialization for the whole run, learned online with no SVD after the first step. A stiffness κ interpolates continuously between PSGD (κ = 1) and the frozen spectrum (κ = ∞). On a 60M GPT, paired by seed, the frozen spectrum costs about 0.004 in loss and κ = 3 costs 0.001. For a pretrained model, a soft online pull on the spectrum brings AdamW, Muon and PSGD checkpoints back to a Gaussian spectrum for about 0.01."
+categories: ["Theory", "Benchmarks"]
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2027gaussorbit"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+    - name: "Evan Walters"
+    - name: "Danil Akhtiamov"
+---
+
+## TL;DR
+
+- **A preconditioner is a constraint on where the weights can go.** After $T$ steps the weights are $W_T = W_0 - \sum_t \eta_t P_t g_t$. A preconditioner whose range is always the tangent space of a set, followed by a retraction back onto the set, keeps the weights in that set.
+- **The Gaussian orbit.** A Gaussian initialization has singular values close to a Marchenko–Pastur profile. Fix them, $W = \alpha\,U\operatorname{diag}(s^\star)V^\top$, and let only the singular vectors $U, V$ and one overall scale $\alpha$ move. Projecting PSGD's preconditioner onto this set's tangent space keeps each MLP matrix on it. $U$ and $V$ are learned online, by a step on their Lie groups with a QR retraction; the only SVD is at initialization. The overhead is about 1% of step time.
+- **Two projections.** Projecting only PSGD's step ($\Pi P g$) is not guaranteed to be a descent direction. Projecting on both sides ($\Pi P \Pi\,g$) is positive semidefinite. With the spectrum frozen the two end within 0.0003 of each other on two of three seeds; on the third the step projection lost 0.015.
+- **The stiffness dial.** With $M = \Pi_T + \kappa^{-1/2}\Pi_N$, the preconditioner $M P M$ slows the spectrum's shape by roughly $\kappa^{-1/2}$; the step version, $\Pi_T P g + \kappa^{-1}\Pi_N P g$, slows it by exactly $1/\kappa$. $\kappa = 1$ is PSGD and $\kappa = \infty$ freezes the spectrum.
+
+  | 60M GPT, MLP matrices | loss cost vs PSGD, paired by seed | seeds paired | MLP spectrum distance from Gaussian |
+  |---|---|---|---|
+  | PSGD ($\kappa = 1$) | — | — | 0.047 |
+  | step projection, $\kappa = 3$ | +0.0008 ± 0.0004 | 6 | 0.043 |
+  | step projection, $\kappa = 30$ | +0.0022 | 2 | 0.019 |
+  | symmetric, $\kappa = 10$ | +0.0036 | 2 | 0.010 |
+  | symmetric, $\kappa = \infty$ | +0.0041 | 2 | 0.002 |
+
+  Pairs leave out seed 2, where PSGD had loss spikes. PSGD's seed-to-seed spread is 0.0014, so the two-seed rows are indicative. A Gaussian spectrum to within sampling error costs about 0.004.
+- **What it changes.** On the frozen orbit the MLP entries stay near Gaussian (excess kurtosis 0.1–0.2). Only the "pull" variant, with a different metric, also keeps the top singular vectors as spread out as a random vector's; the projections concentrate them more than PSGD does. Effects on activations are within seed noise, except under pull.
+- **Pretrained models.** Switching to the frozen-spectrum optimizer cannot Gaussianize a model: it keeps whatever spectrum it starts from.
+  - Rotating the residual stream and the attention heads, after folding the RMSNorm gains into the next matrices, is an exact symmetry of the network: the loss moves by 0.0001. It spreads localized singular vectors at load, but training concentrates them again and the rotated runs end 0.006–0.008 behind.
+  - A soft pull of each spectrum toward the Gaussian profile reaches it, to within about twice the sampling floor, from AdamW, Muon and PSGD checkpoints, for about 0.01.
+  - Langevin noise buys little more until it is strong enough to cost 0.25.
+
+## 1. Why a preconditioner can do this
+
+Write one update as $W \leftarrow W - \eta P g$. Whatever $P$ does, the step lies in its range. If the range of every $P_t$ is a subspace $T$, and $T$ is the tangent space of a set $\mathcal M$ at the current point, then, with a retraction to absorb the curvature of $\mathcal M$, the weights never leave $\mathcal M$. A preconditioner is usually described by what it amplifies; its null space is a constraint.
+
+Every optimizer already makes this choice implicitly. Muon's update is an orthogonal matrix, with every singular value of the step equal. Adam's update is close to a sign, one entry at a time. PSGD whitens the gradient. None of them aims at a weight distribution, and they drift to different ones: at the end of our 60M runs, PSGD's MLP spectrum sits 0.05 from the Gaussian profile and its attention query matrix 0.12. This post makes the choice explicit.
+
+## 2. The orbit and its tangent space
+
+Write an $m\times n$ weight matrix, with $m \le n$ after transposing, as
+$$
+W = \alpha\,U\operatorname{diag}(s^\star)V^\top,\qquad U\in O(m),\; V\in\mathbb R^{n\times m},\; V^\top V = I,
+$$
+with $s^\star$ the sorted singular values of the initial Gaussian draw. Moving $U$ and $V$ by skew-symmetric generators $A$ and $B$, and $\alpha$ by $d\alpha$, changes $W$ by
+$$
+U^\top dW\,V = \alpha\bigl(A S - S B\bigr) + d\alpha\,S,\qquad S = \operatorname{diag}(s^\star),
+$$
+plus a component outside the row space of $V$. The diagonal of $AS - SB$ is zero, because $A$ and $B$ are skew. So the diagonal of $U^\top dW\,V$ is always a multiple of $s^\star$: the spectrum's shape cannot change, only its overall scale. The tangent space is the set of matrices whose diagonal in the singular basis is a multiple of $s^\star$. The orthogonal projector onto it is
+$$
+\Pi_T(X) = X - \sum_i \bigl(u_i^\top X v_i\bigr)\,u_i v_i^\top + \frac{\langle X, W\rangle}{\lVert W\rVert^2}\,W,
+$$
+and $\Pi_N = I - \Pi_T$ is the part that would change the spectrum's shape.
+
+**Applying a tangent step online.** Given a tangent update $\Delta$, set $X = U^\top\Delta V$ and solve $AS - SB = \operatorname{offdiag}(X)$ entry by entry. For $i \ne j$,
+$$
+a_{ij} = \frac{s_j X_{ij} + s_i X_{ji}}{s_j^2 - s_i^2},\qquad b_{ij} = \frac{s_i X_{ij} + s_j X_{ji}}{s_j^2 - s_i^2},
+$$
+with $s = \alpha s^\star$ and the denominator floored where two singular values nearly coincide. The component outside the row space of $V$ updates $V_\perp$. We apply $A$ and $B$ through a QR retraction with a positive diagonal in $R$, and $\alpha$ takes the radial component $\langle\Delta, W\rangle/\lVert W\rVert^2$, so it also absorbs the weight decay. With a negligible floor this reproduces $\Pi_T(\Delta)$ to first order: on a small float64 test matrix the relative error scales with the step. **In the runs the floor is $0.01$ of the mean of $s^2$.** A 512 × 2048 Gaussian has most adjacent gaps in $s^2$ below that, so the runs damp the rotations between neighbouring singular values, partway toward the pull metric below.
+
+**Two ways to project PSGD.**
+
+- **Step projection:** take PSGD's update and project it, $\Pi_T P g$. It needs nothing from the optimizer's internals, but $\langle g, \Pi_T P g\rangle$ can be negative, so a step is not guaranteed to descend.
+- **Symmetric projection:** project the gradient before PSGD sees it and the update after, $\Pi_T P \Pi_T\,g$. The projected gradient is also what feeds PSGD's momentum and its preconditioner fit. The operator is positive semidefinite, so the preconditioned direction never points uphill against the (momentum) vector it acts on. A float64 check against a random SPD $P$ matches $-\Pi_T P \Pi_T g$ to relative error $10^{-6}$ at step size $10^{-7}$, with the error shrinking in proportion to the step.
+
+**A third version, with a different metric ("pull").** Dropping the gap denominators gives $dA = \operatorname{skew}(X\bar S)$ and $dB = -\operatorname{skew}(\bar S X)$, with $\bar S$ the normalized spectrum. This is the step in the metric $JJ^\top$, where $J$ maps rotations to weight changes, rather than an orthogonal projection. It barely moves pairs of nearly equal singular values, which keeps the singular vectors spread out (§4), and it costs about 0.03 in loss against PSGD.
+
+## 3. The stiffness dial
+
+Keep the spectrum-changing part at a reduced rate:
+$$
+M = \Pi_T + \kappa^{-1/2}\,\Pi_N,\qquad P_\kappa = M P M .
+$$
+$P_\kappa$ is positive semidefinite for every $\kappa$. $\kappa = 1$ gives $M = I$, which is PSGD, and $\kappa \to\infty$ gives the symmetric projection. Its spectrum-changing part is $\kappa^{-1/2}\Pi_N P \Pi_T g + \kappa^{-1}\Pi_N P\Pi_N g$, and the first term dominates unless $P$ happens not to couple the two subspaces, so the spectrum slows by about $\kappa^{-1/2}$. The step-projection analogue, $\Pi_T P g + \kappa^{-1}\Pi_N P g$, has the same endpoints and slows it by exactly $1/\kappa$. The two versions' $\kappa$ values are therefore not directly comparable. In both, the spectrum-changing part only updates the stored singular values, $s_i \leftarrow s_i + \bigl(u_i^\top\Delta v_i - \text{radial}\bigr)/(\alpha\kappa')$ with $\kappa' = \kappa$ for the step version and $\sqrt\kappa$ on each side of the symmetric one, so $U$ and $V$ are still tracked by the same online rotation.
+
+![Left: final validation loss per seed against the stiffness κ, for the step projection and the symmetric projection (line: median over seeds). PSGD's seed 2, which ends at 3.11 after two loss spikes, is off the chart. Right: distance of the MLP spectrum from the Gaussian profile at the end of training (mean over singular values of the gap between each normalized singular value and its rank-matched Gaussian value; a fresh Gaussian draw scores about 0.002). 60M GPT with ReLU² MLPs; PSGD on all matrices, with the stiffness applied to the MLP matrices only.](../assets/images/gauss_orbit_kappa.png){#fig-kappa}
+
+| 60M, MLP matrices | s0 | s1 | s2 | s3–s6 | spectrum distance |
+|---|---|---|---|---|---|
+| PSGD ($\kappa = 1$) | 2.9071 | 2.9059 | 3.1107 (spikes) | 2.9043, 2.9083, 2.9051, 2.9062 | 0.047 |
+| step, $\kappa = 3$ | 2.9070 | 2.9064 | 2.9085 | 2.9070, 2.9094, 2.9059, 2.9059 | 0.043 |
+| step, $\kappa = 10$ | 2.9081 | 2.9075 | 2.9085 | | 0.033 |
+| step, $\kappa = 30$ | 2.9090 | 2.9084 | 2.9098 | | 0.019 |
+| step, $\kappa = \infty$ | 2.9118 | 2.9098 | 2.9260 | | 0.002 |
+| symmetric, $\kappa = 3$ | 2.9104 | 2.9089 | 2.9454 (spike) | | 0.016 (s0–s1) |
+| symmetric, $\kappa = 10$ | 2.9107 | 2.9094 | 2.9120 | | 0.010 |
+| symmetric, $\kappa = \infty$ | 2.9116 | 2.9095 | 2.9113 | | 0.002 |
+
+- **Near PSGD the dial is cheap.** Paired over the six seeds without a spike, the step projection at $\kappa = 3$ is 0.0008 ± 0.0004 behind PSGD.
+- **Freezing the spectrum costs about 0.004**, paired on seeds 0–1, for either projection. The step projection loses an extra 0.015 on seed 2.
+- **The symmetric projection holds the spectrum tighter at a given $\kappa$, but its loss barely depends on $\kappa$** (seeds 0–1: 2.9097, 2.9101, 2.9106 at $\kappa$ = 3, 10, ∞). Most of its cost seems to come from projecting the gradient itself, not from freezing the spectrum. Why it holds tighter, beyond its different rate, is untested.
+- **Loss spikes.** PSGD spiked on 1 of 7 seeds, and symmetric $\kappa = 3$ on 1 of 3. Both spikes happened on seed 2 near step 1000, so the cause looks like that seed's data order or initialization rather than the spectrum. We make no stability claim.
+
+## 4. What it does to the weights and activations
+
+Means at the end of training, MLP matrices on the orbit. PSGD is the six seeds without a loss spike; the other arms are three seeds. Kurtosis is excess kurtosis (0 = Gaussian).
+
+| | PSGD | step, $\kappa=\infty$ | symmetric, $\kappa=\infty$ | pull |
+|---|---|---|---|---|
+| MLP spectrum distance from Gaussian | 0.047 | 0.002 | 0.002 | 0.002 |
+| MLP entry kurtosis, up / down | 0.12 / 0.26 | 0.11 / 0.12 | 0.12 / 0.21 | 0.10 / 0.12 |
+| top-16 singular vectors, $d\sum_k v_k^4$ (3 = Gaussian), up / down | 4.4 / 6.3 | 8.5 / 4.8 | 7.7 / 6.4 | 3.2 / 3.3 |
+| residual stream peak / rms | 43 (range 29–68) | 38 | 36 | 29 |
+| residual per-channel kurtosis (median) | 4.2 | 3.1 | 5.7 | 3.7 |
+| ReLU² hidden per-channel kurtosis (median) | 165 | 137 | 179 | 148 |
+
+- **The spectrum and the entries follow the constraint.** The entries stay near Gaussian on every frozen-orbit run. In PSGD's spiking seed the MLP entries reached kurtosis 14 and 38, and the spectrum 0.27 from Gaussian.
+- **The singular vectors follow only the pull metric.** Fixing the spectrum does not stop the singular vectors from concentrating on a few coordinates: under both projections the up-projection's vectors end about twice as concentrated as PSGD's. Pull's stay near the Gaussian value, consistent with its damping of rotations between nearly equal singular values.
+- **The activations mostly don't follow.** PSGD's residual peak-to-rms varies from 29 to 68 across seeds, so the projections' 36–38 is within noise; only pull is clearly calmer. The ReLU² hidden layer stays heavy-tailed under every arm. Squaring alone would give excess kurtosis about 20 from Gaussian inputs, so most of the tail is in the pre-activations, which a per-matrix spectrum does not control. With every matrix on the orbit, attention included, pull brings the residual per-channel kurtosis from 4.45 to 0.69 on one seed but costs 0.08; the projection costs 0.014.
+
+## 5. Pretrained models
+
+**Switching is not enough.** A frozen-spectrum step keeps whatever spectrum it starts from, and it leaves localized singular vectors localized. So switching a trained model to the orbit optimizer freezes its non-Gaussian state.
+
+**What the network's symmetries allow.** Function-preserving maps can change each matrix's spectrum only through the network's gauge: the per-neuron scale of the ReLU² MLP and invertible maps between each head's value and output matrices. The spectra of the products those gauges leave fixed, such as $W_V W_O$, cannot change. Whether the gauge alone can reach a Gaussian spectrum for every matrix we have not tested. The singular vectors are easier. Rotating the residual stream, $x \mapsto xQ$, after folding the RMSNorm gains into the next matrices, and rotating each head's value and output matrices, are exact symmetries of the network, and they spread localized vectors over all coordinates. The MLP hidden side has only permutation and scale symmetry, so its localization cannot be rotated away.
+
+**Three tools:**
+
+1. **Rotate:** fold the gains, then apply a random orthogonal $Q$ to the residual stream and a random $R_h$ to each head. This is function-exact: on the AdamW checkpoint, validation loss moves from 2.98265 to 2.98277, which is bf16 rounding.
+2. **Soft pull:** keep $W$ free, track its singular pairs online with one subspace-iteration step per update, and move each singular value a fraction $\gamma = 0.1$ toward its rank-matched Gaussian target.
+3. **Langevin noise:** after each step add $\sqrt{2\eta\lambda T}\,\operatorname{rms}(W)\,\xi$. With decoupled weight decay $\lambda$, this has a stationary isotropic Gaussian of variance $T\operatorname{rms}(W)^2$ in directions the loss ignores.
+
+**Experiment.** We pretrain the 60M GPT for 5000 steps with AdamW, Muon and PSGD, then continue for 2000 steps with PSGD in several ways, one seed each. The AdamW recipe is a standard one (learning rate $3\times10^{-3}$, weight decay 0.1), not tuned for this model. Each cell reads AdamW / Muon / PSGD checkpoint; the statistics are means over all weight matrices, so they differ from §4's MLP-only numbers, and kurtosis is excess kurtosis.
+
+| | loss | entry kurtosis | spectrum dist. | singular vectors (3 = Gaussian) | residual per-channel kurtosis |
+|---|---|---|---|---|---|
+| as loaded | 2.983 / 2.919 / 2.907 | 1.20 / 0.27 / 0.28 | 0.15 / 0.07 / 0.07 | 7.0 / 4.6 / 4.6 | 0.96 / 20.7 / 4.45 |
+| plain PSGD | 2.954 / 2.925 / 2.924 | 0.32 / 0.24 / 0.27 | 0.07 / 0.06 / 0.07 | 5.3 / 4.4 / 4.3 | 0.97 / 13.7 / 4.3 |
+| rotate | 2.961 / 2.933 / 2.931 | 0.32 / 0.25 / 0.30 | 0.07 / 0.06 / 0.07 | 4.8 / 4.9 / 4.7 | 5.3 / 25.6 / 4.1 |
+| soft pull | 2.968 / 2.934 / 2.933 | 0.21 / 0.18 / 0.18 | 0.00 | 4.6 / 4.7 / 4.4 | 1.3 / 12.2 / 3.5 |
+| rotate + soft + noise, $T = 0.01$ | 2.979 / 2.946 / 2.945 | 0.18 / 0.15 / 0.16 | 0.00 | 4.9 / 4.6 / 4.4 | 2.5 / 16.5 / 3.5 |
+| rotate + soft + noise, $T = 0.1$ | 2.995 / 2.961 / 2.959 | 0.17 / 0.15 / 0.16 | 0.00 | 4.6 / 4.4 / 4.1 | 1.4 / 13.1 / 2.3 |
+| rotate + soft + noise, $T = 1$ | 3.242 / 3.187 / 3.175 | 0.10 | 0.00 | 3.8 / 3.5 / 3.6 | 0.3 / 0.4 / 0.4 |
+
+- **Rotation is immediate, but training undoes it.** At load the AdamW model's MLP entry kurtosis falls from 1.65 to 0.11, its singular vectors from 7.0 to 3.7, and its residual peak-to-rms from 170 to 27, though its residual per-channel kurtosis rises (0.96 to 5.7). After 2000 steps of PSGD the vectors have concentrated again to 4.8, and the rotated runs end 0.006–0.008 behind plain.
+- **The soft pull does the work.** It reaches a Gaussian spectrum (distance 0.003, against 0.002 for a fresh draw) from every checkpoint, for about 0.01 in loss relative to plain PSGD, which itself ends behind each checkpoint because of the schedule restart below.
+- **The noise buys little until it is expensive.** The noise rows also include rotation, so their extra cost over soft pull mixes the two. Up to $T = 0.1$ the statistics barely move beyond what the soft pull already does. At $T = 1$ it Gaussianizes the entries and calms the residual stream, but costs 0.25, because it replaces the weights with noise of their own size in every direction the loss ignores.
+
+**The loss rise after switching is the schedule, not the optimizer.** Every continuation above restarts the learning-rate schedule from warmup, and the loss jumps from 2.919 to about 3.21 within 200 steps. To check whether the switch itself causes a jump, we ran a handoff from the Muon checkpoint that blends the two updates, $(1-\beta_t)\Delta_{\text{Muon}} + \beta_t\Delta_{\text{PSGD}}$, with a cosine ramp on $\beta$. Each optimizer stepped at its own learning rate, and PSGD's preconditioner was fitted from the live gradients throughout.
+
+| from the Muon checkpoint (2.9191), 2000 steps | val at step 200 | final |
+|---|---|---|
+| switch to PSGD | 3.224 | **2.9247** |
+| blend over 500 steps | 3.211 | 2.9256 |
+| blend over 1000 steps | 3.210 | 2.9263 |
+| Muon continues | 3.209 | 2.9274 |
+
+Muon continuing alone jumps just as far, so the rise comes from restarting the schedule. On this one seed the plain switch to PSGD ends slightly ahead of Muon continuing and blending does not help; both gaps are within seed noise. Resuming at the checkpoint's final learning rate should avoid the rise, but we did not run it.
+
+## 6. Scope
+
+- One model size (60M), one architecture (a ReLU² GPT), one PSGD recipe. PSGD and the step projection at $\kappa = 3$ have seven seeds; the other arms have three, and the headline costs are paired on two.
+- The "exact" projection runs with a gap floor that is active on most neighbouring singular-value pairs (§2).
+- The orbit constrains the MLP matrices. Putting attention on it too costs more (§4).
+- The pretrained-model experiments use one seed and 2000 steps, and the Muon reference in the handoff uses standard Muon, where the pretraining used a variant of it.
+- The Gaussian target is the spectrum of the initial draw. Other targets, such as a flat spectrum, fit the same machinery; we tried a flat one with the pull metric on one seed, and it did slightly worse than the Gaussian one (2.9398 against 2.9365).
+
+## Reproducing
+
+[`analyze_gauss_orbit.py`](../src/implementations/analyze_gauss_orbit.py) prints per-arm summaries for §3 and draws @fig-kappa from the run results. The 60M runs use a separate JAX trainer that is not in this repository.

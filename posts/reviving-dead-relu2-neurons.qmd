@@ -1,0 +1,231 @@
+---
+title: "Reviving Dead ReLU² Neurons with the Right Preconditioner"
+author: "HessianFree"
+date: "2026-12-20"
+description: "Start a ReLU² GPT with most of its MLP neurons nearly dead. Muon never revives them; PSGD with a diagonal factor on the neuron axis revives 97% in about 100 steps, whatever the initial scale. The reason is the direction of the step, not its size. Growing the preconditioner from diagonal to dense along a smooth path keeps the revival and, at 60M parameters, beats both."
+categories: ["Muon", "Benchmarks"]
+image: "../assets/images/dead_neurons_revival.png"
+image-alt: "Fraction of initially quiet ReLU² neurons revived over training for PSGD, AdamW and Muon"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026deadneurons"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## TL;DR
+
+- **Setup.** A ReLU² char-GPT in which half, or seven eighths, of every MLP's neurons start *quiet*: their input row and output column are scaled by $s = 0.01$, so their gradients are about $s^2 = 10^{-4}$ of a healthy neuron's.
+- **Result.** PSGD with its default `max_skew=1` structure, a diagonal factor on the neuron axis and a dense factor on the model axis, revives 97% of the quiet neurons, half of them within about 100 steps. Muon revives none, at any learning rate and any $s$. With 87.5% of neurons quiet, PSGD finishes at 1.6157 against Muon's 1.7059 (three seeds), and below its own healthy-init run.
+- **Control.** The same PSGD fitter with a *scalar* factor on the neuron axis, Muon's structure, also revives nothing. The per-neuron factor is the mechanism.
+- **Why.** Dense PSGD gives quiet neurons large gains but feeds them the healthy neurons' gradients through its off-diagonal block, so a quiet row's step points mostly elsewhere (cosine with its own gradient near 0). A diagonal factor has no off-diagonal block: each quiet row climbs its own gradient at full size.
+- **Rate.** Diagonal PSGD's revival time does not depend on $s$ from $10^{-1}$ to $10^{-3}$. Gradient descent's grows like $1/s$; Muon's is infinite.
+- **Growth.** Start diagonal and let the preconditioner grow into the dense group, along a chain of nested Lie subgroups or a λ ramp of the fit's metric. Growth keeps the diagonal factor's revival. With 87.5% of neurons quiet, growth gated on neuron health beats both diagonal and dense at a shared learning rate. At 60M parameters a λ ramp from diagonal to dense, with a clip that a single spike cannot switch off, finishes below both diagonal and dense on all three seeds (2.9004 against 2.9063 and 2.9036).
+- **Limits.** Revival needs a nonzero gradient. An exactly dead neuron stays dead, and so does a quiet one whose gradient is below the fit's damping noise.
+
+## 1. The setup
+
+The testbed is the char-level GPT of the [RMNP post](rmnp-is-psgd.qmd): tiny-shakespeare, 2 layers, width 128, 4 heads, context 128, 2500 steps, warmup plus cosine schedule, with the attention and MLP matrices on the optimizer under test and everything else on AdamW. The only architectural change is the MLP nonlinearity, $x \mapsto W_2\,\mathrm{ReLU}(W_1x)^{2}$, with $W_1 \in \mathbb{R}^{512\times128}$ (rows are neurons) and $W_2 \in \mathbb{R}^{128\times512}$ (columns are neurons).
+
+**Poor initialization.** In each MLP a random fraction of the 512 neurons start quiet: row $i$ of $W_1$ and column $i$ of $W_2$ are multiplied by $s$. A quiet neuron's contribution to the residual stream is $O(s^3)$, and its gradients are $O(s^2)$ relative to a healthy neuron's:
+
+$$
+\frac{\partial L}{\partial (W_1)_{i,:}} = 2\,\mathrm{ReLU}(h_i)\,\big((W_2)_{:,i}^\top \delta\big)\,x^\top \sim s\cdot s,
+\qquad
+\frac{\partial L}{\partial (W_2)_{:,i}} = \delta\,\mathrm{ReLU}(h_i)^2 \sim s^2 .
+$$
+
+That is Aurora's definition of a dead neuron, a persistently small gradient and a small update ([Aurora post](aurora-is-generalized-psgd.qmd)), produced on purpose and in a controlled amount.
+
+**Measurement.** Every 50 steps, on a fixed validation batch, each neuron's write energy into the residual stream, $c_i = \mathbb{E}_{\text{tok}}[\mathrm{ReLU}(h_i)^4]\,\lVert (W_2)_{:,i}\rVert^2$. A quiet neuron counts as revived once $c_i$ exceeds 10% of the median over that layer's healthy neurons.
+
+**Optimizers.** Learning rates were chosen on the poor init at seed 0 from three-point grids (PSGD diag ⊗ dense 0.001; PSGD dense ⊗ dense 0.0015; AdamW 0.006; Muon 0.03, the RMNP post's tuned value, within 0.006 of the grid's best 0.015 at seed 0). PSGD is `psgd.py`'s `KronWhiten` with the Q0.5EQ1.5 fit on the momentum, `lr_precond` 1.0 for both structures. Reported numbers use seeds 1–3.
+
+## 2. The result
+
+![Fraction of initially quiet neurons revived, averaged over both MLP layers and three seeds.](../assets/images/dead_neurons_revival.png)
+
+| Matrix optimizer | Healthy init | 50% quiet | 87.5% quiet | Quiet neurons revived |
+|---|---|---|---|---|
+| PSGD diag(neurons) ⊗ dense | 1.6265 ± 0.0019 | **1.6178 ± 0.0089** | **1.6157 ± 0.0077** | 97% |
+| PSGD dense ⊗ dense | 1.6063 ± 0.0219 | 1.6234 ± 0.0123 | 1.6388 ± 0.0184 | 82% |
+| Muon (Newton–Schulz) | 1.6231 ± 0.0089 | 1.6330 ± 0.0030 | 1.7059 ± 0.0084 | 0% |
+| Muon (exact polar) | 1.6160 ± 0.0158 | 1.6393 ± 0.0130 | 1.6803 ± 0.0143 | 0% / 20% |
+| PSGD scalar(neurons) ⊗ dense | 1.6356 ± 0.0085 | 1.6586 ± 0.0083 | 1.7344 ± 0.0296 | 0% |
+| AdamW | 1.6562 ± 0.0059 | 1.6584 ± 0.0081 | 1.6780 ± 0.0209 | 83–87% |
+
+Final validation loss, mean ± standard deviation over three seeds; revival at step 2500.
+
+Three things stand out.
+
+- **Muon keeps quiet neurons quiet**, and they get quieter: the quiet-to-healthy row-norm ratio falls from $10^{-2}$ to about $2\times10^{-3}$. With 87.5% of the MLP quiet, Muon trains what is effectively a much narrower network, and it pays 0.09 in loss for it.
+- **Diagonal PSGD revives almost everything**, half of it by step 100, and with 87.5% quiet it ends slightly *below* its own healthy-init loss. Half the quiet neurons re-enter training within the first 5% of the run and nearly all within the first 15%.
+- **Dense PSGD revives late.** It gets to 82%, but its median revival step is 400–1050, against 100 for the diagonal factor. Its family contains the diagonal one, so the difference is not what it can represent; §4 shows what it is.
+
+Exact polar Muon revives 20% when seven eighths of the neurons are quiet and none when half are. The likely reason: with only 64 healthy rows for a 128-dimensional model axis, the quiet rows own directions the healthy rows do not span, and an exact polar factor gives those directions unit singular values, while Newton–Schulz, whose gain near zero is bounded by about $3.4445^5 \approx 490$, does not reach them.
+
+## 3. Muon is the scalar member of the family
+
+On a tall $W_1$, Muon's step is $\mathrm{polar}(M) = M(M^\top M)^{-1/2}$: a single factor on the 128-dimensional model axis and nothing on the neuron axis. In PSGD terms that is the point-mass corner of the scalar ⊗ dense Kronecker family ([Muon post](muon-is-psgd.qmd); [slowest descent](slowest-descent-is-point-mass-whitening.qmd)). Row $i$ of the update is row $i$ of $M$ times a matrix shared by all rows, so its size is set by the row's leverage, which the Aurora post bounds:
+
+$$
+\lVert \mathrm{polar}(M)_{i,:}\rVert^2 \;\le\; \frac{\lVert M_{i,:}\rVert^2}{\sigma_{\min}(M)^2} .
+$$
+
+A quiet row has $\lVert M_{i,:}\rVert = O(s^2)$ relative to the healthy ones, so its update is $O(s^2)$ too. The weights grow like gradient descent's, and near zero a ReLU² neuron is a degree-three homogeneous function of $(W_1)_{i,:}$ and $(W_2)_{:,i}$: its scale obeys $\dot s \propto s^2$, which takes time $\propto 1/s_0$ to escape and is overtaken by everything else long before.
+
+The scalar ⊗ dense control in the table is the same experiment inside PSGD. It uses `psgd_plus.KronWhitenPlus` with the neuron axis set to `"scalar"` and everything else unchanged, and it revives nothing at any $s$.
+
+## 4. The diagonal factor gives each neuron its own step, and only its own
+
+PSGD's diagonal factor fits one positive gain $q_i$ per neuron. In `psgd.py` the Q0.5EQ1.5 step on a diagonal factor is
+
+$$
+q_i \leftarrow q_i\Big(1 - \tfrac{\eta}{L}\big(\textstyle\sum_j (Pg)_{ij}^2 - \tfrac{N}{512}\big)\Big),
+\qquad L = \max_i \textstyle\sum_j (Pg)_{ij}^2 + \tfrac{N}{512},
+$$
+
+with $N$ the matrix size. A row whose whitened energy is below average gets its gain multiplied up on every step, until it reaches the average. The fixed point equalizes every row's energy ([symmetry post](symmetry-compatible-is-psgd.qmd), §3), and the closed-form gain there is $a_i^\star = \sqrt{n}/\lVert M_{i,:}\rVert$ ([RMNP post](rmnp-is-psgd.qmd)): largest on the quietest row.
+
+That much is about the size of the step, and it is not the whole story. Dense PSGD's neuron factor reaches the same fixed point: the criterion's minimizer moves with any invertible change of coordinates ([why log-det](why-log-det.qmd), §3), quiet rows are such a change, and the dense group contains every diagonal. Measured directly, the dense fit even gives quiet neurons *larger* preconditioner gains: $P_{ii}$, quiet over healthy, reaches 24–117 under dense PSGD in the first 150 steps and 2–5 under the diagonal factor. The difference is where the step points.
+
+Split the quiet rows' preconditioned momentum into the part coming from their own rows and the part coming from healthy rows through the off-diagonal block of the neuron factor $P_L$:
+
+$$
+U_q \;=\; \underbrace{P_{qq}M_q P_R}_{\text{own}} \;+\; \underbrace{P_{qh}M_h P_R}_{\text{leaked}} .
+$$
+
+![fc1 of layer 0, half the neurons quiet, three seeds (band: min–max).](../assets/images/dead_neurons_mechanism.png)
+
+For a diagonal factor $P_{qh} = 0$ identically. Each quiet row's update is its own momentum row, rescaled: cosine 1.00 with its own gradient, and by step 50 the same size as a healthy row's. ReLU² then supplies positive feedback (a larger row gives a larger activation, which gives a larger gradient) and the neuron is back.
+
+The dense factor learns $P_{qh}$ from the momentum's neuron-axis statistic, a $512\times512$ matrix estimated from $512\times128$ samples whose quiet block is $10^{-4}$ of the healthy one. Early in training the leaked part is up to ten times the own part, and the quiet rows get full-size steps whose cosine with their own gradient is near zero. They wander instead of climbing. As the fit improves the cosine rises to 0.6–0.7 by step 600, and that is when dense PSGD's revival curve takes off. In a 200-step test, adding a separate fast diagonal step to the dense factor did not change this either (no revival): it enlarges the quiet rows' gains, which were not the problem, and leaves the leakage in place.
+
+So the property that revives neurons is structural. The neuron axis of a ReLU² MLP has a symmetry group of permutations and positive rescalings, row $i$ of $W_1$ by $c_i$ and column $i$ of $W_2$ by $c_i^{-2}$. The diagonal group is the preconditioner group that respects it, and it is also the group in which no neuron's step can contain another neuron's gradient.
+
+## 5. Revival time does not depend on how quiet the neurons are
+
+![Left: steps until half the quiet neurons are revived, against the initial scale s (seed 0, half the neurons quiet). Right: revival at s = 0.001 against the fit's damping.](../assets/images/dead_neurons_sweep.png)
+
+Across two decades of $s$, diagonal PSGD revives half the quiet neurons in 90–130 steps. Two phases add up to that:
+
+- **Gain.** The diagonal gain has to grow by about $1/s$, and it grows geometrically, so the fit time is $\ln(1/s)/\ln(1+\eta\,N/(512L))$: a few tens of steps even at $s = 10^{-3}$.
+- **Weights.** Once a row's step is the size of a healthy row's, its weights grow by a fixed amount per step until they are $O(1)$, which takes a number of steps set by the learning rate and nearly independent of $s$.
+
+Dense PSGD at the same `lr_precond` takes 580–800 steps, also nearly flat in $s$; its lag comes from the time to learn $P_{qh}$, not from $s$. Muon and the scalar control revive nothing at any $s$.
+
+## 6. Where revival stops
+
+**Damping.** `psgd.py` fits the preconditioner to $g + \lambda\,\varepsilon$ with $\varepsilon \sim \mathcal N(0, I)$ and $\lambda = 10^{-9}$ by default. A quiet row's gradient is about $s^2$ times a healthy row's, so when $s^2\lVert g\rVert_{\text{rms}}$ falls below $\lambda$ the fit sees only noise in that row and its gain stops at the noise level. At $s = 10^{-3}$, damping $10^{-9}$ revives 97%; $10^{-6}$ and above revive none. Relative damping, proportional to each entry, would not have this floor; I have not tested it here.
+
+**Exactly dead neurons.** A ReLU unit whose pre-activation is negative on every input has gradient exactly zero. Its gain still grows, up to the damping level, but it multiplies zero. No preconditioner revives it. What a preconditioner can do is make sure that a neuron with any signal at all is not left behind. The open-weight scans in the [Aurora post](aurora-is-generalized-psgd.qmd) find neurons with small but nonzero leverage, and the continued-pretraining revival reported there is consistent with that. The activation can do what the preconditioner cannot. In a ReLU² variant whose backward pass adds a small positive slope on $h \le 0$, but only while a neuron fires on less than 0.1% of tokens, PSGD revived about 40% of exactly dead neurons (half of them dead at init, three seeds) and Muon none. The revival came late (half done only after 1000–1600 steps), and the revived neurons fired on about 3% of tokens, so this is a proof of concept rather than a fix.
+
+## 7. Growing the group
+
+The two structures want different things. The diagonal factor revives neurons fast because it has no off-diagonal block. The dense factor, once the neurons are alive, can model how they co-vary, and on the healthy init it is the better optimizer (1.6063 against 1.6265). The obvious plan is to start diagonal, make the network healthy, then let the preconditioner become dense and teach the neurons to work together. This section is about doing that inside one preconditioner, with the fit staying on a Lie group the whole time.
+
+### 7.1 What is allowed to grow
+
+PSGD's fit is a multiplicative step on a matrix group: $Q \leftarrow (I - \mu X)\,Q$, with $X$ in the group's Lie algebra. In `psgd.py` the dense step uses $X = E/L$, where $E$ is the criterion's gradient (term1 minus term2) and $L$ a bound on it. The diagonal step uses $X = \operatorname{Diag}(E)/L$. If $\mathcal G_1 \subset \mathcal G_2$ are closed subgroups and the current $Q$ lies in $\mathcal G_1$, switching the step from $\mathcal G_1$'s algebra to $\mathcal G_2$'s leaves $Q$, and so the preconditioner, unchanged. Only where the fit can go next changes. A run can therefore climb a chain of nested groups:
+
+| Chain | Groups | Step on the current level |
+|---|---|---|
+| Hard switch | $\mathrm{Diag}(n) \subset \mathrm{GL}(n)$ | $\operatorname{Diag}(E)$, then $E$ |
+| Block-diagonal | $\mathrm{GL}(1)^{n} \subset \mathrm{GL}(2)^{n/2} \subset \mathrm{GL}(4)^{n/4} \subset \dots \subset \mathrm{GL}(n)$ | $M_b \odot E$, $M_b$ the block mask |
+| Triangular | $\mathrm{Diag}(n) \subset \Pi^\top \mathcal B\,\Pi \subset \mathrm{GL}(n)$, $\mathcal B$ upper triangular, $\Pi$ a neuron ordering | $\Pi^\top \operatorname{triu}(\Pi E \Pi^\top)\,\Pi$ (Li's triangular rule) |
+| Health-gated | $\mathrm{GL}(H) \times \mathrm{Diag}(n - |H|)$, $H$ the healthy neurons, growing | dense on the $H \times H$ block, diagonal on the rest |
+
+Each level is a closed subgroup of the next, and the Procrustes step that `psgd.py` applies after a dense update maps each level to itself. Two tempting objects are not groups and are not on the list. One is diagonal times $I + UV^\top$ with a rank that grows over training; this is a group only when $U$ is fixed. The other is banded matrices, whose products widen the band.
+
+The health-gated chain is the one built for this problem. Every 50 steps a neuron whose write energy $c_i$ exceeds $\tau$ times the layer mean moves from the diagonal part into $H$. $H$ only grows, so the run climbs a chain of exact embeddings. A quiet neuron stays in the diagonal part, with no off-diagonal block feeding it other neurons' gradients, until it is healthy. Then it joins the dense block.
+
+### 7.2 A smooth path: the λ metric
+
+A chain of groups is discrete. To change smoothly, keep the group and change the metric that turns the criterion's gradient into a step. With
+
+$$
+\lVert X\rVert_\lambda^2 \;=\; \lVert \operatorname{Diag} X\rVert^2 + \tfrac1\lambda \lVert \operatorname{Off} X\rVert^2,
+\qquad
+X_\lambda \;=\; \operatorname{Diag}(E) + \lambda\,\operatorname{Off}(E),
+$$
+
+$X_\lambda$ is the steepest-descent direction in that metric. Four facts follow, and they matter because they are easy to get wrong:
+
+- **Descent.** $\langle E, X_\lambda\rangle = \lVert\operatorname{Diag}E\rVert^2 + \lambda\lVert\operatorname{Off}E\rVert^2 \ge 0$ for every $\lambda \in [0,1]$.
+- **Endpoints.** $\lambda = 0$ is exactly the diagonal fit, and $\lambda = 1$ is exactly the dense fit. In the 60M trainer the two agree with `psgd.py`'s diagonal and dense branches to $3\times10^{-16}$ and exactly.
+- **The group does not interpolate.** For any $\lambda > 0$ the steps generate all of $\mathrm{GL}(n)$. What changes continuously is how fast the fit moves off the diagonal: the off-diagonal fit runs at $\lambda$ times the preconditioner learning rate.
+- **Fixed points.** For every $\lambda > 0$ the fixed points are the dense fit's ($X_\lambda = 0$ iff $E = 0$).
+
+The step needs a normaliser. Term1 of the mixed step, $\lambda T + (1-\lambda)\operatorname{Diag} T$ with $T$ positive semidefinite, is PSD, and by the triangle inequality its norm is at most $(1-\lambda)\max_i T_{ii} + \lambda\lVert T\rVert$. That is the normaliser, plus term2's. The two chains also combine. Weighting $E_{ij}$ by $W_{ij} = \min(a_i, a_j)$, where $a_i$ ramps from 0 to 1 over $R$ steps after neuron $i$ graduates and $W_{ii} = 1$, gives a health-gated λ ramp. The min kernel is PSD, so by the Schur product theorem $W \odot T$ is PSD as well, and $\langle E, W \odot E\rangle = \sum_{ij} W_{ij}E_{ij}^2 \ge 0$.
+
+### 7.3 On the small model
+
+Three seeds, 2500 steps, all variants at lr 0.0015 (the dense factor's best), the same `lr_precond`, revival at step 2500:
+
+| Preconditioner path | 87.5% quiet | revived | Healthy init |
+|---|---|---|---|
+| Diagonal throughout | 1.6348 ± 0.0080 | 98% | 1.6479 ± 0.0021 |
+| Dense throughout | 1.6388 ± 0.0184 | 82% | **1.6063 ± 0.0219** |
+| Hard switch at step 100 | 1.6265 ± 0.0064 | 97% | 1.6298 ± 0.0122 |
+| Block-diagonal, one level per 150 steps from 100 | 1.6317 ± 0.0085 | 98% | 1.6373 ± 0.0146 |
+| Triangular (quiet neurons first) 100–600, then dense | 1.6285 ± 0.0113 | 98% | 1.6339 ± 0.0173 |
+| λ ramp, steps 100 → 1000 | 1.6231 ± 0.0083 | 98% | 1.6337 ± 0.0145 |
+| λ ramp, steps 0 → 500 | 1.6250 ± 0.0033 | 84% | 1.6187 ± 0.0088 |
+| Health-gated, $\tau = 0.1$ | **1.6210 ± 0.0054** | 98% | 1.6235 ± 0.0200 |
+| Health-gated + λ ramp, $R = 300$ | 1.6298 ± 0.0016 | 98% | 1.6168 ± 0.0098 |
+
+What the table shows:
+
+- **Every path that starts diagonal keeps the diagonal factor's revival** (97–98%, median revival step 100–200), except the λ ramp that starts at step 0. It is at $\lambda = 0.2$ by step 100, so it is already leaking while most neurons are still climbing, and it revives 84%.
+- **With 87.5% of the neurons quiet, every growing path beats both parents at this learning rate.** The health-gated chain is best, 0.014 below diagonal and 0.018 below dense. It is also the one that does what the plan says: dense only among neurons that are already healthy.
+- **On the healthy init, growth recovers most of dense's lead** but not all of it. Dense from step 0 is still best at 1.6063, with the health-gated λ ramp next at 1.6168.
+- **The ordering matters for the triangular chain.** Putting quiet neurons first, so that they can draw on healthy neurons' directions but not the reverse, beats putting them last (1.6285 against 1.6342).
+
+One caveat changes how to read this. The diagonal factor's own best learning rate on this model is 0.001, where it reaches 1.6157 ± 0.0077 with 87.5% quiet. That is below every growing path at 0.0015. The growing paths have not yet been run at 0.001, so at 2500 steps on a two-layer model the claim is only that growth beats both parents at a shared learning rate. Longer runs do not help here: at 10k steps every arm starts overfitting tiny-shakespeare around steps 3–4k. The larger test is the next one.
+
+### 7.4 At 60M parameters
+
+The same λ ramp in the 60M-parameter GPT of the [KL-tracking post](kl-shampoo-subspace-tracking-vs-psgd.qmd): 8 layers, width 512, 5000 steps, the tuned PSGD recipe (lr 0.006, preconditioner lr 0.5 decaying to 0.1, eigenbasis clipping at τ = 2). Dense and diagonal were tuned separately and landed on the same settings, so the ramp changes only the fit's metric.
+
+| Path | seed 0 | seed 1 | seed 2 | mean |
+|---|---|---|---|---|
+| Diagonal on the long side throughout (`max_skew=1`) | 2.9053 | 2.9242 | 2.9219 | 2.9171 |
+| Dense throughout | 2.9016 | 2.9049 | 2.9056 | 2.9040 |
+| Diagonal throughout, robust clip | 2.9044 | 2.9051 | 2.9094 | 2.9063 |
+| Dense throughout, robust clip | 2.9009 | 2.9049 | 2.9050 | 2.9036 |
+| λ ramp 250 → 1500, original clip | 2.8991 | 2.8983 | 3.1786 | (blew up) |
+| λ ramp 250 → 3000, original clip | 2.8982 | 4.5114 | 2.9037 | (blew up) |
+| **λ ramp 250 → 1500, robust clip** | **2.8978** | **2.9006** | **2.9027** | **2.9004** |
+| λ ramp 250 → 1500, robust clip + lr dip | 2.8988 | 2.9033 | 2.9017 | 2.9013 |
+| λ ramp 250 → 3000, robust clip | | 2.8999 | | |
+| Hard switch at step 250, robust clip | | | 2.9384 | |
+
+With the original clip, the ramp finished below both parents on every seed that stayed stable. But one seed in each schedule blew up partway through the ramp, at $\lambda \approx 0.2$–$0.6$ and $\lambda \approx 0.7$–$0.8$; neither parent ever did at this learning rate. The logs show why: the eigenbasis clip switched itself off. Its threshold is τ times a running RMS of the whitened update. One spike (excess kurtosis about 4900 in the clipped frame) inflated that RMS, and the fraction of clipped entries fell from 6% to 0.07%, so the clip stopped acting exactly when it was needed.
+
+The fix keeps the clip's units honest. A single step may raise the running mean square by at most a factor $c^2$ ($c = 2$), so a spike is clipped against the scale from before the spike instead of resetting it. With the default $c = \infty$ the update is bit-identical to the original. With the fix:
+
+- **All three seeds of the 250 → 1500 ramp are stable**, and each finishes below both parents run with the same robust clip: below dense by 0.0031, 0.0043 and 0.0023, and below diagonal by 0.0066, 0.0045 and 0.0067. The mean is 2.9004, against 2.9036 for dense and 2.9063 for diagonal.
+- **The gain is the growth, not the clip.** The robust clip leaves dense where it was (2.9036 against 2.9040). It helps diagonal, which had two noisy seeds (2.9171 → 2.9063). The growing preconditioner is still ahead of both.
+- **The 3000-step ramp's failed seed is fixed** too, finishing at 2.8999 instead of 4.51.
+- **A learning-rate dip across the transition is not needed.** Lowering the lr by up to half mid-ramp gives 2.9013, no better than the fixed clip alone. Dense and diagonal were tuned to the same learning rate and preconditioner learning rate, and the λ metric already gives the off-diagonal fit its own ramp ($\lambda$ times the preconditioner learning rate), so there is nothing to interpolate.
+- **The hard switch still spikes.** At step 1000 it jumps to 4.05, recovers, and ends at 2.9384, worse than either parent. Switching from the diagonal to the dense group all at once opens every off-diagonal direction at full fit rate in a single step. The smooth ramp is the version that works.
+
+## 8. Scope
+
+- One small model (two layers, width 128), 2500 steps, one dataset. Quiet neurons were made by scaling, not by training into them.
+- Learning rates were selected on the poor init at seed 0. The runs are on Apple MPS, which is not bit-deterministic: repeated runs of one configuration differ by up to 0.03 in final loss at a single seed, which is why every table entry is a three-seed mean and the s-sweep reports times rather than losses.
+- The revival threshold (10% of the healthy median write energy) is a choice; other thresholds would shift the curves but not the 0% rows, whose quiet neurons stay four orders of magnitude below it.
+- ReLU² is the setting where the gauge is $(c, c^{-2})$. For SwiGLU and GELU MLPs the neuron axis still carries permutations, and the leakage argument is the same, but this post does not test them.
+
+Credits: the row-plus-spectral argument for ReLU² MLPs is Thomas Pethick's (Nov 2026), discussed in the [symmetry post](symmetry-compatible-is-psgd.qmd); the leverage diagnosis of neuron death and the open-weight scans are the Aurora authors' ([arXiv:2606.27715](https://arxiv.org/abs/2606.27715)).
+
+## Reproducing
+
+[`exp_dead_neurons.py`](../src/implementations/exp_dead_neurons.py) runs every arm (`run ARM INIT LR SEED`), the leakage measurement (`mechanism`), and consolidates the runs into `assets/images/dead_neurons_runs.json`; [`plot_dead_neurons.py`](../src/implementations/plot_dead_neurons.py) draws the figures and prints the table. Environment variables set the quiet fraction (`DN_FRAC`), the quiet scale (`DN_S`) and the logging interval (`DN_LOG`). The 60M runs in §7.4 use a separate JAX trainer that is not in this repository.

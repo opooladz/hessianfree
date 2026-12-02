@@ -1,0 +1,10 @@
+.quarto/
+_site/
+_freeze/
+__pycache__/
+*.pyc
+.DS_Store
+.lake/
+
+/.quarto/
+**/*.quarto_ipynb

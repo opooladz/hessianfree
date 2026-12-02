@@ -1,0 +1,82 @@
+---
+title: "Where Do the Pairs Come From? Finite Differences, Trajectory Secants, and the Noise Budget"
+author: "HessianFree"
+date: "2026-07-03"
+description: "PSGD's Newton criterion can use exact HVPs, finite-difference probes, or trajectory secants. In a controlled cubic model with additive noise the finite-difference step has a closed-form optimum, and cross-batch trajectory secants are uninformative except within about 25% of the heavy-ball stability limit."
+date-modified: "2026-11-28"
+categories: ["Theory"]
+image: "../assets/images/trek_fd_pairs.png"
+image-alt: "Finite-difference noise budget and trajectory-secant signal-to-noise comparisons"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026pairs"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Question
+
+Finite-difference and trajectory-secant PSGD are tempting because they avoid an explicit Hessian-vector product. Here I derive the noise budgets of both pair sources in a controlled model, measure them, and show why naive cross-batch pairs fail and that same-batch replay fixes them in this model. Evan Walters ([@evaninwords](https://x.com/evaninwords)) raised finite-difference PSGD as a way around the Hessian-vector product, and the reconciliation experiments of [@varunneal](https://x.com/varunneal) fit the Newton criterion on trajectory-secant pairs; this post asks what each pair source costs.
+
+PSGD's Newton criterion consumes pairs $(v,h)$ with $h\approx Hv$; the fitted preconditioner solves $P\,\mathbb E[hh^\top]P=\mathbb E[vv^\top]$. Li's Eqs. 3–5 obtain $P=(H^2+\Sigma_\varepsilon)^{-1/2}$ under the stated assumptions $v\sim\mathcal N(0,I)$, symmetric $H$, and error $\varepsilon$ independent of $v$. Without independence, $\mathbb E[hh^\top]$ also contains $H\mathbb E[v\varepsilon^\top]+\mathbb E[\varepsilon v^\top]H^\top$; finite-difference truncation need not satisfy this automatically. The taxonomy is therefore about pair sources and their covariance and cross-covariance budgets:
+
+| pair source | cost per pair | error budget | where it lives in Li 2024 |
+|---|---|---|---|
+| exact hvp | roughly one extra reverse/forward-over-reverse pass | modeling/minibatch only | the default path |
+| FD probe $\frac{g(\theta + \epsilon v) - g(\theta)}{\epsilon}$ | one extra gradient if $g(\theta)$ is already available | truncation $A\epsilon^2$ $+$ batch-noise variance $2\sigma^2n/\epsilon^2$ (cross-batch only) | `exact_hessian_vector_product=False`; Eq. (3) |
+| trajectory secant $(\delta\theta_t, \delta g_t)$ | no extra gradient (cross-batch); one extra gradient (same-batch replay) | batch noise vs. step-size signal | Table I case 1 (the BFGS corner) |
+
+![(a) The FD-probe noise budget, with the analytic curves and the closed-form optimum. (b) Trajectory-secant fit error against the learning rate, cross-batch against same-batch replay, up to the heavy-ball stability limit. (c) Cross-batch fit error against the window length $W$ at three learning rates.](../assets/images/trek_fd_pairs.png){fig-alt="Finite-difference error versus probe scale, trajectory-secant fit error versus step size, and versus window length"}
+
+## The FD probe: a closed-form ε\*
+
+On a controlled cubic-perturbed quadratic ($f = \tfrac12\theta^\top H\theta + \tfrac{c_3}{6}\sum\theta_i^3$, minibatch noise $\sigma$), the budget splits exactly as the model predicts (200 draws per point):
+
+- **Same batch on both sides**: the noise cancels; the error is pure truncation, $\mathbb{E}\lVert h_\epsilon - Hv\rVert^2 = A\epsilon^2$ *exactly* for a cubic, with $A = (c_3/2)^2\,3n = 2.025$ in the plotted $n=30$, $c_3=0.3$ protocol.
+- **Different batches**: $A\epsilon^2 + B/\epsilon^2$ with $B = 2\sigma^2 n = 0.15$ for $\sigma=0.05$, minimized at
+$$
+\epsilon^\star = \Big(\tfrac{B}{A}\Big)^{1/4},
+\qquad
+(\epsilon^\star)^4 = \tfrac{8}{3}\Big(\tfrac{\sigma}{c_3}\Big)^2
+$$
+This is batch-noise scale over third-derivative scale, and it is independent of dimension. The plotted analytic optimum is $\epsilon^\star = 0.5217$.
+
+The controlled-model reading: replaying the same additive-noise realization cancels that noise exactly; independent batches add a $B/\epsilon^2$ term whose optimal-$\epsilon$ compromise leaves the floor $2\sqrt{AB}$. In a real minibatch objective, replay still estimates a minibatch Hessian, so variation from the population Hessian remains.
+
+## Trajectory secants, up to the stability limit
+
+The cheapest source costs nothing extra: the optimizer already produces $(\delta\theta_t, \delta g_t)$ every step, the BFGS corner of Li's Table I. I measured it with heavy-ball SGD ($\beta=0.9$, $\lVert H\rVert_2 = 10$, condition number 100, $\sigma = 0.05$), fitting $\hat H$ by least squares over windows of $W$ consecutive pairs after a 3000-step burn-in. The learning-rate sweep uses $W=200$ and 5 seeds at thirteen rates, seven log-spaced from $10^{-4}$ to $10^{-1}$ and six more from 0.15 to 0.37, just below the heavy-ball stability limit $2(1+\beta)/\lambda_{\max}=0.38$; no run diverged. The fit is scored against the constant $H$; the true Hessian along the path is $H+c_3\operatorname{diag}(\theta)$, which differs from $H$ by a small amount at the radius where SGD hovers ($\max_i\lvert\theta_i\rvert\le0.58$ even at the largest rate, inside the smallest escape barrier 0.67).
+
+- **Cross-batch pairs** (no extra gradient): the relative error falls roughly in proportion to $1/\mathrm{lr}$ across the whole sweep, from 2115 at $\mathrm{lr}=10^{-4}$ to 1.23 at 0.1, 0.48 at 0.2, 0.29 ± 0.02 at 0.3 and 0.23 ± 0.01 at 0.37 (mean and sample standard deviation over 5 seeds). It crosses the 30% line between $\mathrm{lr}=0.25$ (0.37) and 0.3, that is, only within about 25% of the stability limit. The step $\delta\theta_t$ has to be large enough for the curvature signal $H\delta\theta_t$ to stand above the batch-noise difference $\xi_{t+1}-\xi_t$, and in this model that happens only near the largest stable step.
+- **Same-batch replay** (re-evaluate batch $t$'s gradient at $\theta_{t+1}$, one extra gradient per pair): the fit error is $\le 0.6\%$ at every learning rate in the sweep. This is a property of the noise model rather than a finding: additive noise that does not depend on $\theta$ cancels identically when the same batch is reused.
+
+Averaging more pairs does not buy the $1/\sqrt W$ reduction that independent pair errors would give (panel (c); 10 seeds, $W\in\{50,200,800,3200\}$, at $\mathrm{lr}\in\{0.01,0.1,0.35\}$). From $W=50$ to 200 the error falls faster than $1/\sqrt W$ (by 3.5 to $5.5\times$, against $2\times$), because 50 pairs barely over-determine a $30\times30$ fit. Beyond that the gain stalls: $200\to800$ gives 2.5, 1.9 and $1.6\times$, and $800\to3200$ only 1.31, 1.17 and $1.14\times$. At $\mathrm{lr}=0.35$ the error levels off at 0.13; at $\mathrm{lr}=0.1$ at 0.54, never reaching the 30% line.
+
+Replay's error at the same windows is about 0.5% or less for $W\ge200$, so curvature drift along the path is not what sets the floor. What does is consistent with the pair errors not being independent of the regressor: the cross-batch $\delta g_t$ contains $-\xi_t$, and the same $\xi_t$ moved the iterate through the momentum, so it is also inside $\delta\theta_t$. That correlation biases least squares, and a longer window averages the variance away but not the bias. Script: [`exp_where_pairs_secant.py`](../src/implementations/exp_where_pairs_secant.py); data: [`trek_fd_pairs.json`](../assets/images/trek_fd_pairs.json).
+
+Replay costs one extra gradient evaluation, roughly the cost of an exact HVP; autodiff implementation and memory can shift that comparison. Trajectory pairs save compute only if the cross-batch version can be made useful. Open questions I have not measured: how a damped fit $P=(\hat H_{\mathrm{sym}}^2+\Sigma_{\mathrm{noise}})^{-1/2}$ conditions $P^{1/2}HP^{1/2}$ across the same grid, and how far larger batches ($\sigma\propto1/\sqrt{\text{batch}}$ in this model) move the point where cross-batch pairs become informative.
+
+One caveat on the model itself: a cubic perturbation makes $f$ unbounded below, with an escape barrier of about $2\lambda/c_3$ per mode. The spectrum has to be scaled so that the radius where SGD hovers sits inside the barrier (here $\lambda \in [0.1, 10]$, so the smallest barrier is 0.67, well above the hover radius); otherwise trajectories quietly diverge and corrupt the pair statistics. The FD-budget numbers do not depend on $H$, since the target cancels.
+
+## Takeaway
+
+The pair source is a design choice of the Newton-type criterion. A complete design specifies the probe distribution, the covariance and cross-covariance of the pair error, whether pairs are same-batch or cross-batch, the window length, and whether $\delta\theta_t$ is the raw proposal or the displacement actually applied after momentum, clipping, and any projection. The criterion's formula is unchanged by these choices, but its population expectation, and so its fixed point, variance, and cost, are not.
+
+## Positioning
+
+Everything here is a noise-budget annotation on machinery Li already built: the criterion (his Eq. 2), the independent-error model with FD truncation (Eq. 3), the corresponding damped fixed point (Eq. 5), the BFGS-pair corner (Table I, case 1), and the finite-difference code path. The added $\epsilon^\star$ derivation is exact for the controlled cubic/additive-noise model; the trajectory-secant results cover that synthetic model only. The next step is a measurement in real training with the actually applied displacements, where gradient noise is neither additive nor Gaussian and replay no longer cancels it exactly.
+
+## References
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858) — Eqs. (2)–(5), Table I.
+
+Nocedal, J., & Wright, S. (2006). *Numerical Optimization* (BFGS and secant conditions).
+
+Schraudolph, N. (2002). Fast curvature matrix-vector products for second-order gradient descent. *Neural Computation*.

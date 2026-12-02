@@ -1,0 +1,81 @@
+---
+title: "Integrating Out the Probe: Rao–Blackwellized PSGD"
+author: "HessianFree"
+date: "2026-07-03"
+description: "The analytic-B trick is Rao–Blackwellization of Li's whitening probe: the same mean field with the conditional probe variance removed. A half-variance constant holds when whitened gradients and probes match through fourth order (more generally, exactly when the two projected variances are equal), not from covariance alone."
+date-modified: "2026-11-28"
+categories: ["Theory"]
+image: "../assets/images/trek_analytic_b_variance.png"
+image-alt: "Plots comparing stochastic probe variance with its analytic Rao-Blackwellized counterpart"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026integrating"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+In the triangular-chart PSGD whitening update, each step draws a probe $V$ (iid unit-variance entries) and forms two matrices: $A = Q_0\,U\,Q_1^\top$ from the gradient signal $U$, and $B = Q_0^{-\top} V Q_1^{-1}$ from the probe. The update direction for $Q_0$ is $\operatorname{triu}(AA^\top - BB^\top)$, and mirrored for $Q_1$. An analytic variant, which [@varunneal](https://x.com/varunneal) used in his PSGD hyperball speedrun experiments (where it matched four stochastic probes' quality at 17% less wall-clock per step: validation 3.27445 at 1410.75 ms/step against 3.27707 at 1702.84 ms/step; personal communication, unpublished), replaces the sampled $B$-statistics by their exact expectations,
+$$
+\mathbb{E}\big[BB^\top\big] = \operatorname{tr}\big((Q_1^\top Q_1)^{-1}\big)\,\big(Q_0 Q_0^\top\big)^{-1},
+\qquad
+\mathbb{E}\big[B^\top B\big] = \operatorname{tr}\big((Q_0^\top Q_0)^{-1}\big)\,\big(Q_1 Q_1^\top\big)^{-1},
+$$
+computable with two triangular inverses. That the probe can be integrated out is not new: Li (2024) remarks, right after his eq. (5), that for the whitening preconditioner the probe $v$ is an auxiliary variable that can optionally be integrated out, as his eq. (4) does. Li's `psgd.py` does this in its QEP, QEQ, Q0.5EQ1.5, QUAD and QUAD4P charts (the probe term becomes a scaled identity), while its EQ chart, the triangular one above, samples $V$.
+
+This note makes one statement about that replacement: it is Rao–Blackwellization of Li's probe, the exact conditional expectation of the stochastic update given the gradient part, so the mean field and fixed point of the update direction are unchanged while the conditional probe variance is removed (the step normalization in `psgd.py` needs a qualifier, below). I claim no end-to-end training speedup; that would need public logs, repeated seeds, and a matched benchmark.
+
+The probe identities and the conditional-expectation theorem are checked by exact index sums and Monte Carlo in [`verify_probe_integration.py`](../src/implementations/verify_probe_integration.py); its checks of the $1/k$ law and the fourth-moment examples are bookkeeping checks that evaluate the closed-form variances rather than simulate them. The $1/k$ law is simulated in the figure script, [`exp_trek_bcd_figures.py`](../src/implementations/exp_trek_bcd_figures.py).
+
+## The identity, distribution-free
+
+The core computation is one line: for any probe with $\mathbb{E}[\operatorname{vec}V\operatorname{vec}V^\top] = I$ (Gaussian, Rademacher, anything),
+$$
+\mathbb{E}\big[V M V^\top\big] = \operatorname{tr}(M)\, I ,
+$$
+so with $B = Q_0^{-\top}VQ_1^{-1}$,
+$\mathbb{E}[BB^\top] = Q_0^{-\top}\,\mathbb{E}[V (Q_1^\top Q_1)^{-1} V^\top]\,Q_0^{-1} = \operatorname{tr}\big((Q_1^\top Q_1)^{-1}\big)\,Q_0^{-\top}Q_0^{-1}$. The script verifies it by an exact discrete index sum and by Monte Carlo for Gaussian and Rademacher probes. The efficient trace form is $\operatorname{tr}((Q^\top Q)^{-1}) = \lVert Q^{-1}\rVert_F^2$.
+
+A transpose trap: $\mathbb{E}[BB^\top]$ involves $(Q_0Q_0^\top)^{-1} = Q_0^{-\top}Q_0^{-1}$, not $(Q_0^\top Q_0)^{-1}$. The slip is easy to make and silent: the fit converges smoothly to the wrong fixed point. The independent index-sum check is there to catch it.
+
+## The theorem: Rao–Blackwell, with the constant
+
+The stochastic update is $D_{\text{stoch}} = \operatorname{triu}(AA^\top - BB^\top)$ with $A$ (gradient part) and $B$ (probe part) independent; the analytic update is $D_{\text{an}} = \operatorname{triu}(AA^\top - \mathbb{E}[BB^\top]) = \mathbb{E}[D_{\text{stoch}} \mid A]$. Therefore:
+
+1. **Same mean, hence the same mean-field fixed point.** $\mathbb{E}[D_{\text{an}}]=\mathbb{E}[D_{\text{stoch}}]$ by iterated expectation (checked independently by Monte Carlo). With $A=Q_0UQ_1^\top$ the preconditioner is $P=(Q_1^\top Q_1)\otimes(Q_0^\top Q_0)$, so $P=Q^\top Q$ with $Q=Q_1\otimes Q_0$. Under separable full-rank gradient covariance $\mathbb E[\operatorname{vec}U\operatorname{vec}U^\top]=S_r\otimes S_l$, the expected update vanishes at $Q_0^\top Q_0=cS_l^{-1/2}$ and $Q_1^\top Q_1=c'S_r^{-1/2}$. Either the left or the right equation alone already pins $cc'=1$; only the ratio $c/c'$ is a free Kronecker gauge.
+2. **No greater variance.** By the law of total variance, replacing $D_{\text{stoch}}$ by $\mathbb E[D_{\text{stoch}}\mid A]$ removes the conditional probe component. The inequality is not always strict (for example, a scalar Rademacher probe has deterministic $B^2$). Averaging $k$ probes divides that probe component by $k$; the total variance is $\operatorname{Var}(D_A)+\operatorname{Var}(D_B)/k$, not a pure $1/k$ law.
+3. **The share deleted depends on fourth moments, not covariance alone.** At the whitening fixed point, the displayed covariance identity shows that $A$ and $B$ have matching second moments. It does not make them identically distributed. Exact removal of one half follows if their whitened fourth-order laws match (for example, when both are Gaussian), because then the projected quadratic terms have equal variance. A scalar standardized-Rademacher gradient with a Gaussian probe gives 100% removal; swapping those laws gives 0%. Thus one half is a Gaussian anchor, not a distribution-free theorem. In general the removed share is $\operatorname{Var}(D_B)/(\operatorname{Var}(D_A)+\operatorname{Var}(D_B))$, so one half is removed exactly when the two projected variances are equal.
+
+These three statements concern the direction $D$ taken with a step size that does not depend on the probe. `psgd.py` does not take that step: it divides by a running bound $L$, and in the sampled EQ chart $L$ is built from $\lVert AA^\top+BB^\top\rVert$ of the current draw, while the analytic charts use $\lVert AA^\top\rVert$ plus a constant. The step size is then correlated with $B$, so the sampled and analytic normalized updates have different means and slightly different fixed points. In a scalar example with Gaussian gradient and probe and fixed point $q^4=1$, the sampled update settles at $q^4=1.004$ and the analytic one at 1.15 with `betaL=0.9` (1.007 and 1.92 with `betaL=0`, where the analytic normalizer tracks the gradient draw alone); with a Rademacher gradient the bias moves to the sampled side (0.87 against 1.00 at `betaL=0.9`) ([`exp_probe_normalization.py`](../src/implementations/exp_probe_normalization.py), [`probe_normalization.json`](../assets/images/probe_normalization.json)). Computing $L$ from $A$ and $\mathbb E[BB^\top]$ in both variants, or from any quantity that does not depend on the current probe, restores exact Rao–Blackwellization of the normalized step.
+
+![Left: with the gradient term held fixed, k times the conditional probe variance is constant; the analytic form has zero conditional probe variance. Right: the Gaussian controlled example gives one half at its whitening fixed point.](../assets/images/trek_analytic_b_variance.png){fig-alt="Conditional probe variance scales inversely with the number of sampled probes, while the analytic form has zero probe variance"}
+
+## Two side remarks
+
+Feeding the Nesterov lookahead, the gradient interpolated toward the momentum buffer, to both the preconditioner fit and the weight step is the fit on a translated gradient stream discussed in the [Muon post](muon-is-psgd.qmd); integrating out the probe does not interact with that choice.
+
+If the step is followed by normalization onto a sphere, the normalized update agrees with the tangent-projected step only to first order, so any secant-pair code should store the displacement actually applied, not the raw proposal.
+
+## Limitations
+
+The controlled figure measures conditional probe variance, not wall-clock training performance. The one-half constant additionally needs matching fourth-order laws. Away from that case the benefit varies with state and distribution. Rao–Blackwellization also leaves the stochastic-approximation noise from the gradient stream itself; preconditioner learning-rate annealing addresses that separate source.
+
+## References
+
+Blackwell, D. (1947). Conditional expectation and unbiased sequential estimation. *Ann. Math. Statist.*
+
+Rao, C. R. (1945). Information and the accuracy attainable in the estimation of statistical parameters. *Bulletin of the Calcutta Mathematical Society*.
+
+Jordan, K., et al. (2024). Muon: An optimizer for hidden layers in neural networks. [kellerjordan.github.io/posts/muon](https://kellerjordan.github.io/posts/muon/)
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202)
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858). Eq. (4) and the remark after eq. (5) on integrating out the probe.

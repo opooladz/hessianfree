@@ -1,0 +1,297 @@
+---
+title: "Schedule-Free on the Hyperball"
+author:
+  - "HessianFree"
+  - "Danil Akhtiamov"
+date: "2026-12-21"
+description: "Schedule-Free keeps three sequences: z, where the step is taken; y, where the gradient is taken; x, the average that is evaluated. Rewritten on y it is a momentum method, and with tied constants it is exactly Nesterov. Then all three sequences go on the per-row unit sphere, where averaging no longer stays on the manifold and curvature bends the averaging weights, and the base step becomes PSGD. Stacking Schedule-Free averaging, PSGD, inner momentum and a step-size decay on the hyperball gives the best arm, ahead of PSGD with a cosine schedule on the same sphere."
+categories: ["Theory", "Benchmarks"]
+image: "../assets/images/sf_hyperball_curves.png"
+image-alt: "Validation loss over training for Schedule-Free with Adam and PSGD base steps, with and without per-row hyperball constraints, against tuned AdamW, PSGD and Muon"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026sfhyperball"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+    - name: "Danil Akhtiamov"
+---
+
+## TL;DR
+
+- **Stacked recipe.** Schedule-Free averaging with all three sequences on the per-row sphere (chordal mean), PSGD as the base step (Kronecker whitening with the eigenbasis clip), inner momentum 0.9 on the matrices, and step-size control (warmup, constant, then a linear decay over the last 25%): **1.5892 ± 0.0086 over nine seeds**, against 1.5980 ± 0.0085 for PSGD with a cosine schedule on the same sphere (paired difference −0.0089 ± 0.0033, ahead on 7 of 9 seeds; on the six seeds not used for any choice, −0.0058 ± 0.0024, 5 of 6). It is 0.023 or more ahead of every Adam and Muon arm. Removing one piece at a time (seeds 1–3) costs 0.128 for the sphere, 0.042 for PSGD (Adam base), 0.024 for the inner momentum, 0.011 for the decay and 0.008 for the eigen clip. ScheduleFree+'s upward $\beta$ anneal with $t^r$ weights and the SF-SPS Polyak step are neutral on top (within 0.004 over six seeds). The margin over scheduled PSGD is real but small: on this model most of the gain is already in PSGD on the hyperball.
+- **Notation.** Schedule-Free takes the step at $z$, the gradient at $y = (1-\beta)z + \beta x$, and returns the average $x$. Every paper below uses these names.
+- **Nesterov.** Rewritten on $y$, Schedule-Free is a momentum method, exactly, for any averaging weights and any step sizes. With constant step, constant averaging weight $c$, and $c = 1-\beta$, it is exactly Nesterov with momentum $\mu = \beta$ ("Nesterov 1-1"). Untie the two constants and it is quasi-hyperbolic momentum; let $c_t = 1/t$ (the default) and the momentum grows toward 1. GPA is the constant-$c$ member of this family; the Polyak step of SF-SPS and ScheduleFree+ is the classical Polyak step plus one term, $\beta\langle g, z - x\rangle$, which corrects for the gradient being taken at $y$ while the step is applied at $z$.
+- **Hyperball.** Putting $x$, $y$ and $z$ on the per-row unit sphere needs a rule for averaging on the sphere. Normalised lerp, slerp and the chordal mean (keep the exact average in the ball, read it out on the sphere) differ by curvature terms: per step, slerp moves the average $\theta/\sin\theta$ times as far as nlerp, which moves it $1/\|a\|$ times as far as the chordal mean. On a great circle the Nesterov equivalence survives exactly; off it, up to $O(\theta^2)$.
+- **The angle is not small.** In training the rows of $z$ sit about 1.1 rad from the rows of $x$, and the chordal mean has norm about 0.49. So nlerp forgets the past about twice as fast as Schedule-Free intends, and the small-angle equivalence does not describe the run.
+- **Result, Adam base** (char-GPT, 2500 steps, 3 seeds, every learning rate swept). All three sequences on the sphere with the chordal-mean average: **1.6187 ± 0.0058**, against 1.6879 ± 0.0145 for unconstrained Schedule-Free AdamW, 1.6367 for Muon and 1.6491 for AdamW with the cosine schedule. It ties AdamW with a cosine schedule on the same hyperball (1.6123 ± 0.0078) without a schedule. Nlerp (1.6410) and slerp (1.6368) are behind the chordal mean, as the memory argument predicts. Holding only $x$ and $z$ on the sphere gives 1.6538.
+- **Curvature-based Schedule-Free.** Replace Adam on $z$ by PSGD (Kronecker whitening, eigenbasis clip, at first without inner momentum) and keep all three sequences on the sphere: **1.6039 ± 0.0137** with the chordal mean and 1.6104 ± 0.0141 fully geodesic (every move on a great circle, the three-state extension of Danil Akhtiamov's W/Z step). PSGD beats Adam in all five matched pairs (scheduled and Schedule-Free, on and off the sphere), and the best arm overall is PSGD with a cosine schedule on the hyperball, **1.6001 ± 0.0035**. Schedule-Free PSGD on the sphere is level with it within noise, without a schedule. The preconditioner's own step had to come down for Schedule-Free ($\text{lr}_P$ 1 → 0.3): the base step sees raw gradients at $y$, not momentum. Adding inner momentum back on the matrices and a short end-of-run decay gives the stacked recipe above.
+
+## 1. Three sequences, one notation
+
+Schedule-Free (Defazio et al. 2024) runs a base optimizer on one sequence, evaluates the gradient at a second, and returns a third. The paper's names, which every follow-up below also uses, are
+
+$$
+\begin{aligned}
+y_t &= (1-\beta)\,z_t + \beta\,x_t &&\text{gradient point}\\
+z_{t+1} &= z_t - \gamma_t\, g_t, \qquad g_t = \nabla f(y_t,\zeta_t) &&\text{base iterate (the SGD/Adam step)}\\
+x_{t+1} &= (1-c_{t+1})\,x_t + c_{t+1}\, z_{t+1} &&\text{average (evaluated and returned)}
+\end{aligned}
+$$
+
+with $z_1 = x_1$. The theory uses $c_{t+1} = 1/(t+1)$, so $x_T$ is the uniform average of $z_1,\dots,z_T$. In practice $c_{t+1} = \gamma_t^2/\sum_{i\le t}\gamma_i^2$, which down-weights the warmup steps, and $\beta = 0.9$. $\beta = 0$ is Polyak–Ruppert averaging (gradient at $z$) and $\beta = 1$ is primal averaging (gradient at $x$).
+
+Two remarks on notation. Some write-ups call the base sequence $w$ or the evaluated weights $W$; here $z$ is always where the step is taken, $x$ is always what is evaluated, and $y$ is always what the gradient sees. During training the model's parameters hold $y$, not $x$; evaluating the model means swapping $x$ in. And when the base step is Adam, "$g_t$" above is replaced by Adam's direction $d_t = \hat m_t/(\sqrt{\hat v_t}+\epsilon)$ computed from gradients at $y$. Nothing in §2 uses what $d_t$ is, only that $z$ moves by $-\gamma_t d_t$.
+
+## 2. Schedule-Free is a momentum method on $y$
+
+Define the scaled gap
+
+$$
+m_t = \frac{x_t - z_{t+1}}{\gamma_t}.
+$$
+
+Two lines of algebra. First, $x_{t+1} - z_{t+1} = (1-c_{t+1})(x_t - z_{t+1}) = (1-c_{t+1})\gamma_t m_t$, and $z_{t+2} = z_{t+1} - \gamma_{t+1} g_{t+1}$, so
+
+$$
+m_{t+1} = (1-c_{t+1})\,\frac{\gamma_t}{\gamma_{t+1}}\, m_t + g_{t+1}.
+$$
+
+Second, $x_t - z_t = \gamma_t(m_t - g_t)$, and $y_t = z_t + \beta(x_t - z_t)$, so
+
+$$
+y_{t+1} = y_t - \gamma_t\big[(1-\beta)\,g_t + \beta\, c_{t+1}\, m_t\big].
+$$
+
+This is exact for **any** averaging weights $c_t$ and **any** step sizes $\gamma_t$ (check 1 below: agreement to $9\times10^{-16}$ with $c_t = 1/t$ and a warmup-plus-wiggle $\gamma_t$). For constant $\gamma$ it is the form of Morwani et al. (2025). The gradient point $y$ moves by a fixed fraction $1-\beta$ of the fresh gradient plus a fraction $\beta c_{t+1}$ of an accumulated gradient $m_t$. With $c_t = 1/t$ and constant $\gamma$, $t\,m_t = \sum_{s\le t} s\, g_s$: the momentum is a linearly weighted sum of all past gradients, the "$\beta_t = 1 - 1/t$" accelerated-SGD form.
+
+### When is it Nesterov? ("Nesterov 1-1")
+
+Take $\gamma$ and $c$ constant and normalise the momentum, $\hat m_t = c\,m_t$. Then $\hat m_t = (1-c)\hat m_{t-1} + c\, g_t$ is an ordinary EMA, and
+
+$$
+y_{t+1} = y_t - \gamma\big[(1-\beta)\, g_t + \beta\,\hat m_t\big].
+$$
+
+This is quasi-hyperbolic momentum (Ma & Yarats 2019) with EMA coefficient $1-c$ and mixing weight $\nu = \beta$. Nesterov's method, in the lerp form used by the Muon code in this series ($\hat m \leftarrow \mu\hat m + (1-\mu)g$, step $(1-\mu)g + \mu\hat m$), is the diagonal of that two-parameter family:
+
+$$
+\boxed{\;\text{Schedule-Free with constant } \gamma,\; c = 1-\mu,\; \beta = \mu \;\equiv\; \text{Nesterov with momentum } \mu, \text{ iterate } y.\;}
+$$
+
+The two Schedule-Free constants, the averaging rate $c$ and the interpolation $\beta$, are tied one-to-one to Nesterov's single $\mu$; that is the "1-1" equivalence. It is exact (check 2: $6\times10^{-16}$). It holds when all of the following hold, and fails as soon as one does not:
+
+| condition | if violated |
+|---|---|
+| $c_t$ constant | $c_t = 1/t$ gives momentum $1 - c_t$ that grows toward 1: accelerated SGD with an increasing momentum, not fixed-$\mu$ Nesterov |
+| $c = 1-\beta$ | QHM with $\nu = \beta \ne \mu$ (check 2: $0.045$ away from Nesterov after 60 steps) |
+| $\gamma_t$ constant | the momentum coefficient becomes $(1-c)\gamma_{t-1}/\gamma_t$; under warmup it is below $1-c$, under decay above it |
+| the base step is linear in its input | true for SGD and for any fixed preconditioner $P$ ($g\to Pg$); Adam's $d_t$ is a nonlinear function of the gradient history, but the map is still exact with $g_t \to d_t$ |
+| weight decay acts on $y$ | Schedule-Free AdamW decays at $y$ (it is the gradient of $\tfrac\lambda2\|y\|^2$, so $g\to g+\lambda y$); decaying $z$ instead (GPA, ScheduleFree+) is a different regulariser in the $y$-form |
+| the three updates are affine | a projection or retraction after any of them (§5) breaks exactness |
+
+The iterate that Nesterov's method returns is $y$. Schedule-Free returns $x$, which is a further average of $z$; in the constant-$c$ case $x_{t+1} = (1-c)x_t + c z_{t+1}$ is an EMA of the base iterates. So even in the tied case Schedule-Free hands back something Nesterov does not: an EMA of iterates on top of Nesterov's gradient point.
+
+## 3. The family: GPA, ScheduleFree+, Polyak steps
+
+**GPA.** Generalized Primal Averaging (Defazio, Mishchenko, Raman, Shi & Xiao 2025) writes the same three lines with two constants:
+
+$$
+y = \mu_y x + (1-\mu_y) z,\qquad z \leftarrow z - \gamma\, d(y),\qquad x \leftarrow \mu_x x + (1-\mu_x) z.
+$$
+
+So GPA is Schedule-Free with $\beta = \mu_y$ and a constant $c = 1-\mu_x$; Schedule-Free is GPA with $\mu_x$ replaced by $t/(t+1)$. By §2, GPA is QHM on $y$ with EMA coefficient $\mu_x$ and mixing weight $\mu_y$, and $\mu_x = \mu_y$ is Nesterov (their Proposition 1, with the step-size rescaling $(1-\mu)\gamma_{\text{primal}} = \gamma_{\text{PyTorch}}$ between the normalised and unnormalised momentum conventions). $\mu_x = 0$ is the base optimizer. Because its average is an EMA, GPA needs a learning-rate schedule; Schedule-Free's uniform average is what removes it.
+
+**Polyak steps for Schedule-Free.** Expand the distance from the base iterate to a minimiser after one step,
+
+$$
+\|z - \gamma g - x_\star\|^2 = \|z - x_\star\|^2 - 2\gamma\langle g, z - x_\star\rangle + \gamma^2\|g\|^2 ,
+$$
+
+and split $\langle g, z - x_\star\rangle = \langle g, y - x_\star\rangle + \langle g, z - y\rangle$. Convexity gives $\langle g, y - x_\star\rangle \ge f(y) - f_\star$, and $z - y = \beta(z - x)$. Minimising the resulting bound over $\gamma$ gives
+
+$$
+\gamma_t = \frac{\big[f(y_t) - f_\star + \beta\langle g_t,\, z_t - x_t\rangle\big]_+}{\|g_t\|^2},
+$$
+
+the SF-SPS step of Oikonomou, Buchholz, Pun, Gower & Loizou (2025). The extra term $\beta\langle g, z - x\rangle$ is exactly the correction for taking the gradient at $y$ rather than at $z$, where the step is applied; at $\beta = 0$ it is the classical stochastic Polyak step. For a preconditioned base step $z \leftarrow z - \gamma P g$ the same argument in the $P^{-1}$ norm replaces $\|g\|^2$ by $g^\top P g$; their Adam variant uses $P = D_t^{-1}$.
+
+**ScheduleFree+** (Defazio 2026) takes this to LLM scale: Schedule-Free AdamW with a warmup, inner (Adam $\beta_1$) momentum reintroduced, an interpolation $\beta$ annealed upward, averaging weights $w_t = t^r\,\gamma_{\max}^2$, $c_t = w_t/\sum_{i\le t}w_i$, and the Polyak numerator above with the denominator $\sqrt{\pi/2}\,\|g_t\|_1$ (EMA-smoothed). The $\ell_1$ denominator fits a sign-like base step: for a step $d \approx \operatorname{sign}(g)$, $\langle g, d\rangle = \|g\|_1$, and $\sqrt{\pi/2}\,|g_i|$ is an unbiased estimate of the scale $\sigma_i$ of a zero-mean Gaussian coordinate. In the §2 picture, ScheduleFree+ is a momentum method on $y$ whose momentum coefficient $(1-c_{t+1})\gamma_{t}/\gamma_{t+1}$ is set by the data through $\gamma_t$, composed with Adam's own EMA inside $d_t$. It is never fixed-$\mu$ Nesterov.
+
+**"Schedule-free" is a misnomer in practice.** What the method removes is the need to know the stopping time $T$ in advance, not step-size control. ScheduleFree+ itself has a warmup, an upward $\beta$ anneal and a data-driven Polyak step, and the averaging weights $c_t \propto \gamma_t^2$ already depend on the step sizes. So the useful reading is a stack of four separable pieces: Schedule-Free averaging (the $x$/$y$ sequences), a base direction (here Adam or PSGD), inner momentum on that direction, and step-size control (warmup, a Polyak step, or a decay). §6 tunes the stack as one recipe and then removes one piece at a time.
+
+## 4. The hyperball
+
+The hyperball constraint used in this series ([Dimuon post](dimuon-is-psgd.qmd)) keeps every output row of a weight matrix at unit norm, $\|W_{i,:}\| = 1$, at every step, with weight decay off; the learning rate then sets an angular step. For a non-averaging optimizer that is one retraction per step, $W \leftarrow \operatorname{rownorm}(W - \gamma\, d)$.
+
+Schedule-Free has three sequences, and the question is which of them live on the sphere. Holding only the trained weights there means holding $y$, but $y$ is computed from $x$ and $z$, so the constraint has to be pushed back into them. Three schemes:
+
+- **$x,z$ on the sphere** (arm `sf_wz`). Normalise $z$ after its step and $x$ after its average; leave $y = (1-\beta)z + \beta x$ as the chord, so the rows the gradient sees are slightly short, $\|y_i\| = \sqrt{1 - 2\beta(1-\beta)(1-\cos\theta_i)}$, with $\theta_i$ the angle between row $i$ of $x$ and of $z$.
+- **$x,y,z$ on the sphere** (arm `sf_xyz`). Normalise all three; every combination is a normalised lerp (nlerp).
+- **Geodesic** (arm `sf_xyz_slerp`). Replace both combinations by slerp along the great circle.
+
+A fourth option keeps the *exact* weighted average in the ball and only reads it out on the sphere: accumulate $a_{t+1} = (1-c_{t+1})a_t + c_{t+1} z_{t+1}$ unconstrained and set $x = \operatorname{rownorm}(a)$ (arm `sf_xyz_chord`). This $x$ is the chordal (extrinsic) mean, the unit vector closest in Euclidean distance to the weighted cloud of past $z$'s.
+
+The $z$ step itself has two versions. The default takes the Adam step in the ambient space and row-normalises. The geodesic version (arm `sf_xyz_chord_exp`) feeds the optimizer the gradient of the row-normalised weights, i.e. the normalisation VJP $(I - y_iy_i^\top)\nabla_{y_i}f$, so Adam's statistics never see the radial part, then projects Adam's step $U_i$ onto the tangent space at $z_i$ and moves along the great circle, $z_i \leftarrow \cos\|U_i\|\, z_i + \sin\|U_i\|\, U_i/\|U_i\|$. This is the per-row hyperball step of Danil Akhtiamov's non-averaging scheme (personal communication), which keeps the weights $W$ and the latent $Z$ on the sphere and moves both geodesically. Here it is combined with the chordal-mean average.
+
+That scheme has two states; Schedule-Free has three. The **fully geodesic** extension (arm `sf_xyz_slerp_exp`) moves every one of them along a great circle: $z$ by the exponential map of the tangent step, $x$ by slerp toward $z$ at fraction $c_{t+1}$, $y$ by slerp from $z$ toward $x$ at fraction $\beta$. Nothing is computed in the ambient space and renormalised; each update is the sphere's own version of the Euclidean one, which is the setting in which §5 shows the Nesterov equivalence survives exactly on a great circle.
+
+**PSGD as the base step.** Everything above is agnostic to the direction $d_t$ that moves $z$. Replacing Adam's diagonal by PSGD's Kronecker whitening $P = P_L \otimes P_R$ makes the base step curvature-aware: $z \leftarrow z - \gamma_t\, \mathrm{clip}(P g_t)$, with $P$ fitted online on the gradients at $y$ by Li's criterion and the clip taken in the online eigenbasis of $P_L$ and $P_R$, the series' default PSGD update. The base step carries no momentum: by §2 the momentum of Schedule-Free is the gap $x - z$, so a momentum buffer inside $d_t$ would count it twice (Adam's $\beta_1$ is likewise off in every Schedule-Free arm). For a fixed $P$ the base step is linear in $g$, the fourth row of the §2 table holds, and Schedule-Free PSGD is preconditioned Nesterov (or QHM) on $y$ exactly; with $P$ drifting slowly it holds up to that drift. On the sphere the tangent gradient is what $P$ is fitted on, and the step is projected and exp-mapped as above (arms `sfk_xyz_chord`, `sfk_xyz_slerp_exp`).
+
+## 5. What the sphere does to the averaging weights
+
+Averaging two unit rows at angle $\theta$ leaves the sphere: $\|(1-c)a + cb\|^2 = 1 - 2c(1-c)(1-\cos\theta)$. Normalising puts the result back, but not at the point a weight $c$ "should" give. Slerp at fraction $c$ lands at angle $c\theta$ from $a$, by definition. Nlerp lands at angle $\varphi$ with $\tan\varphi = c\sin\theta/(1-c+c\cos\theta)$, and expanding,
+
+$$
+\frac{\varphi}{\theta} = c\Big[1 - \frac{(1-c)(1-2c)}{6}\,\theta^2\Big] + O(\theta^4).
+$$
+
+(Check 3 matches this to six digits for $c \in \{0.01, 0.1, 0.3\}$ and $\theta\in\{0.05, 0.2\}$.) For $c < 1/2$, which is every averaging step after the first, nlerp under-weights the new point relative to the geodesic, by a relative amount $(1-c)(1-2c)\theta^2/6 \approx \theta^2/6$. The chordal mean goes the other way: comparing $\operatorname{rownorm}((1-c)\|a\|x + cz)$ with nlerp's $\operatorname{rownorm}((1-c)x + cz)$, nlerp is the chordal update with an effective weight $c/((1-c)\|a\| + c) \approx c\,[1 + (1-c)(1-\|a\|)]$ on the new point, so it forgets the past *faster* than the chordal mean whenever the cloud of past $z$'s has spread ($\|a\| < 1$). Both corrections are second order in the angular spread of the averaged rows. For small $c$ they have closed forms at any angle: $\tan\varphi \approx c\sin\theta$, so slerp moves the average $\theta/\sin\theta$ times further per step than nlerp, and nlerp moves it $1/\|a\|$ times further than the chordal mean. That is the curvature of the sphere showing up in the weights: on a flat space all three rules give the same $c$, and on the sphere the recursive rules (nlerp, slerp) shorten the memory of the average while the chordal mean keeps Schedule-Free's weights exactly, at the price of reading the average out by a projection.
+
+**Does the Nesterov equivalence survive?** On a single great circle, yes, exactly: a point is an angle, slerp is linear interpolation of angles and an exponential-map step adds to the angle, so geodesic Schedule-Free is Euclidean Schedule-Free on the angle coordinate, and §2 applies verbatim (check 4: $6\times10^{-16}$). Off a great circle the momentum $m_t \propto x_t - z_{t+1}$ becomes a tangent vector at $z_{t+1}$, and the recursion of §2 picks up the parallel transport from one tangent space to the next. The defect is the holonomy of a small loop, proportional to its enclosed area and the sectional curvature (1 on the unit sphere), so second order in the angles, like the weight bend. Retracting with nlerp instead of the exponential map changes the angle of each step at third order. In short: on the hyperball, Schedule-Free is Nesterov (with the tied constants) up to $O(\theta^2)$, where $\theta$ is the $x$–$z$ angle. That is a statement about small angles, and §6 measures the angle: in training it is not small.
+
+## 6. Experiment
+
+**Testbed.** The series' char-GPT on tiny-shakespeare (2 layers, width 128, 4 heads, block 128, ReLU² MLP; the RMNP post's model with the [dead-neurons post](reviving-dead-relu2-neurons.qmd)'s healthy initialisation), batch 32, 2500 steps, Apple MPS. The constraint applies to the eight hidden matrices (qkv, proj, fc1, fc2 of each block); a row is one output unit. Embeddings, LayerNorms and the head are never constrained.
+
+**Optimizers.**
+
+- *Scheduled baselines* use the series' schedule, 100 warmup steps then cosine to zero: AdamW ($\beta = (0.9, 0.95)$, no weight decay), the same AdamW with every matrix row retracted to norm 1 after each step, and Muon (NS5 of the lerp-form Nesterov momentum, 0.95; non-matrix parameters on AdamW at 3e-3).
+- *Schedule-Free arms* use the same 100-step warmup and then a constant step, which is the point of the method. The base step is Adam ($\beta_2 = 0.95$), $\beta = 0.9$, $c_{t+1} = \gamma_t^2/\sum_{i\le t}\gamma_i^2$, no weight decay. They are evaluated at $x$. Unconstrained Schedule-Free uses one learning rate for all parameters; the hyperball arms keep the non-matrix parameters at that tuned rate (8e-3) and sweep the matrix rate, which on the sphere is an angular step.
+- *PSGD* is the series' default: `psgd.py`'s Kronecker whitening fit (Q0.5EQ1.5, `max_skew` 1, so dense on the short side and diagonal on the long side of each rectangular matrix) on raw gradients, then the online-eigenbasis clip of [`psgd_eigenbasis_clip.py`](../src/implementations/psgd_eigenbasis_clip.py) (clip at $\tau = 2$ in the basis tracked by one Jacobi step per iteration, no eigendecomposition) and a joint RMS clip at 1. With the cosine schedule it preconditions the Nesterov momentum (0.95). Inside Schedule-Free it preconditions the raw gradient at $y$ and the preconditioner step is 0.3 instead of 1 (seed 0, chordal arm: 1.6074 against 1.6200; $\text{lr}_P = 0.1$ was worse). Non-matrix parameters stay on the arm's Adam rule.
+- *Stacked recipe.* The PSGD Schedule-Free arm with inner momentum and step-size control: the PSGD direction is applied to an EMA (0.9) of the gradient at $y$ (the preconditioner is still fitted on the raw gradient), the step is warmup, constant, then linear to zero over the last 25% (WSD), and the non-matrix parameters run SF-Adam at 0.016 with no inner momentum. Matrix rate 0.064, $\text{lr}_P = 0.3$, $\beta = 0.9$, $c_t \propto \gamma_t^2$. Its pieces were chosen at seeds 0–3 and it was then run at seeds 4–9.
+- *Selection.* Every learning rate was chosen at seed 0 from a grid bracketing the minimum, and the reported numbers are seeds 1–3, as in the dead-neurons post. $\beta \in \{0.95, 0.98\}$ was also tried for unconstrained Schedule-Free and was worse than 0.9 (1.748 and 1.755 at seed 0, against 1.698).
+
+![Final validation loss against learning rate, seed 0.](../assets/images/sf_hyperball_lr.png){fig-alt="Final validation loss against learning rate for every arm at seed 0"}
+
+**Stacked recipe against the best scheduled arm** (nine seeds):
+
+| optimizer | seeds 1–3 | seeds 4–9 | seeds 1–9 |
+|---|---|---|---|
+| **SF-PSGD + momentum + WSD, $x,y,z$ on sphere** | 1.5850 ± 0.0115 | 1.5912 ± 0.0066 | **1.5892 ± 0.0086** |
+| PSGD + cosine, rows on sphere | 1.6001 ± 0.0035 | 1.5970 ± 0.0101 | 1.5980 ± 0.0085 |
+| paired difference | −0.0151 | −0.0058 ± 0.0024 | −0.0089 ± 0.0033 |
+
+**Ablations** of the stack, one piece removed or added at a time (seeds 1–3; each change keeps everything else fixed, and the removed-sphere and Adam-base rows took the best of two matrix rates):
+
+| change | final val (seeds 1–3) | vs stack |
+|---|---|---|
+| stacked recipe | 1.5850 ± 0.0115 | — |
+| − sphere (unconstrained; rates 0.016, 0.032) | 1.7134 ± 0.0190 | +0.128 |
+| − PSGD (Adam base step; matrix rates 0.008, 0.016, non-matrix 0.008, 0.016) | 1.6267 ± 0.0230 | +0.042 |
+| − inner momentum | 1.6086 ± 0.0166 | +0.024 |
+| − decay (warmup, then constant) | 1.5956 ± 0.0142 | +0.011 |
+| − eigen clip | 1.5929 ± 0.0108 | +0.008 |
+| + ScheduleFree+ $\beta$ anneal (0.9 → 0.95) and $t^1$ weights | 1.5923 ± 0.0154 | +0.007 (+0.0035 over six seeds) |
+| + SF-SPS Polyak step ($f_\star = 1.45$, EMA denominator) | 1.5843 ± 0.0144 | −0.001 (+0.002 over six seeds) |
+
+Tuning notes for the stack, from seed 0 unless stated:
+
+- *Inner momentum goes on the matrices only.* On every parameter, ScheduleFree+-style, it cost SF-Adam 0.09 at seed 0 (1.684 against 1.595 with momentum on the matrices only) and SF-PSGD 0.005; the embeddings, LayerNorms and head do not want it.
+- *Momentum 0.9 over 0.8 and 0.95* (seeds 1–3: 1.5895 at 0.8; seed 0: 1.6110 at 0.95). Fitting the preconditioner on the momentum instead of the raw gradient was worse (1.6237 against 1.5961 at $\text{lr}_P = 1$). $\text{lr}_P = 0.3$ stays best (0.5: 1.5979, seeds 1–3), and so does $\beta = 0.9$ (0.8: 1.6344, seeds 1–3; 0.95: 1.6366, seed 0). Matrix rates 0.048 and 0.096 were worse (1.5944, 1.5994, seeds 1–3).
+- *The decay must be short and the weights left alone.* WSD over the last 25% beat 40% (1.5917, seeds 1–3) and a full cosine (1.643 at seed 0, in an earlier configuration with momentum on every parameter). The Schedule-Free weights $c_t \propto \gamma_t^2$ stop $x$ moving during the decay, which looks wasteful, but both fixes are worse: weights $\propto \gamma_t$ (1.5980) and ScheduleFree+'s $\gamma_{\max}^2$ (1.6172), seeds 1–3. The decay acts through $z$ and $y$: by the end $y$ has caught up with $x$ (1.585 against 1.579 at seed 1).
+- *The Polyak step needs an $f_\star$ near the loss to act at all.* With the cap at the tuned rate and $f_\star \in \{0, 1, 1.3, 1.4\}$ the Polyak step exceeded the cap on every step, so it was the constant step. Raising the cap to twice the rate made it active on 70–90% of steps and cost 0.01–0.025. With $f_\star = 1.45$ (just under the final training loss) and an EMA (0.9) of the denominator it is level with the plain stack.
+
+**Results** (seeds 1–3 at each arm's seed-0 learning rate):
+
+| optimizer | lr | final val (seeds 1–3) | mean ± std |
+|---|---|---|---|
+| **SF-PSGD + momentum + WSD, $x,y,z$ on sphere (stacked)** | 0.064 | 1.5790, 1.5778, 1.5983 | **1.5850 ± 0.0115** |
+| PSGD + cosine, rows on sphere | 0.008 | 1.6019, 1.6024, 1.5961 | 1.6001 ± 0.0035 |
+| **SF-PSGD, $x,y,z$ on sphere, $x$ = chordal mean** | 0.032 | 1.5881, 1.6117, 1.6120 | **1.6039 ± 0.0137** |
+| SF-PSGD, $x,y,z$ geodesic on sphere | 0.016 | 1.6121, 1.5956, 1.6236 | 1.6104 ± 0.0141 |
+| AdamW + cosine, rows on sphere | 0.008 | 1.6182, 1.6034, 1.6153 | 1.6123 ± 0.0078 |
+| SF, $x,y,z$ on sphere, $x$ = chordal mean | 0.016 | 1.6128, 1.6245, 1.6187 | 1.6187 ± 0.0058 |
+| SF, chordal mean, tangent gradient + exp-map $z$ step | 0.016 | 1.6374, 1.6015, 1.6374 | 1.6254 ± 0.0207 |
+| Muon + cosine | 0.015 | 1.6264, 1.6505, 1.6331 | 1.6367 ± 0.0124 |
+| SF, $x,y,z$ on sphere (slerp) | 0.016 | 1.6339, 1.6425, 1.6340 | 1.6368 ± 0.0049 |
+| SF, $x,y,z$ geodesic on sphere | 0.016 | 1.6536, 1.6461, 1.6211 | 1.6402 ± 0.0170 |
+| SF, $x,y,z$ on sphere (nlerp) | 0.016 | 1.6307, 1.6508, 1.6414 | 1.6410 ± 0.0101 |
+| PSGD + cosine | 0.008 | 1.6460, 1.6464, 1.6393 | 1.6439 ± 0.0040 |
+| AdamW + cosine | 0.006 | 1.6570, 1.6391, 1.6513 | 1.6491 ± 0.0091 |
+| SF, $x,z$ on sphere, $y$ chord | 0.008 | 1.6545, 1.6509, 1.6559 | 1.6538 ± 0.0026 |
+| SF-PSGD, unconstrained | 0.032 | 1.6804, 1.6660, 1.6498 | 1.6654 ± 0.0153 |
+| SF AdamW, unconstrained | 0.008 | 1.6971, 1.6953, 1.6712 | 1.6879 ± 0.0145 |
+
+Unconstrained PSGD + cosine is reported without the eigenbasis clip: off the sphere the clip at $\tau = 2$ cost 0.03 at seed 0 (1.6739 against 1.6416) and $\tau = 3$ over seeds 1–3 gave 1.6680 ± 0.0177. On the sphere the clip helps (geodesic SF-PSGD at seed 0: 1.6337 with it, 1.6516 without).
+
+**Matched pairs**, same scheme, PSGD against Adam as the base step:
+
+| scheme | Adam base | PSGD base | PSGD − Adam |
+|---|---|---|---|
+| cosine, rows on sphere | 1.6123 | 1.6001 | −0.012 |
+| Schedule-Free, chordal mean on sphere | 1.6187 | 1.6039 | −0.015 |
+| Schedule-Free, fully geodesic on sphere | 1.6402 | 1.6104 | −0.030 |
+| cosine, unconstrained | 1.6491 | 1.6439 | −0.005 |
+| Schedule-Free, unconstrained | 1.6879 | 1.6654 | −0.023 |
+
+![Validation loss over training, three-seed means with ±1 standard deviation. Schedule-Free arms are evaluated at their average x.](../assets/images/sf_hyperball_curves.png){fig-alt="Validation loss curves for all arms"}
+
+What the tables say:
+
+0. **Stacking works, and the order of the pieces is clear.** The sphere is worth the most (0.13), then PSGD over Adam as the base step (0.04), inner momentum on the matrices (0.02), the end-of-run decay (0.01) and the eigen clip (0.01). ScheduleFree+'s extras and the Polyak step add nothing here. The stacked recipe is the best arm, but its lead over PSGD with a cosine schedule on the same sphere is about 0.006–0.009, one to two MPS repeat-noise widths; the six held-out seeds put it ahead on five.
+1. **Curvature-based Schedule-Free.** PSGD is ahead of Adam in every pair, by 0.005 to 0.030, and the gap is largest where Schedule-Free's base step does the most work unaided (fully geodesic, unconstrained). On the sphere, Schedule-Free PSGD with the chordal mean (1.6039) is level with scheduled PSGD (1.6001) within one standard deviation, and ahead of every Adam arm and of Muon; scheduled PSGD on the sphere is the best arm overall and has the smallest seed spread.
+2. **The hyperball helps Schedule-Free more than it helps AdamW.** Unconstrained Schedule-Free AdamW is the worst arm here, 0.039 behind cosine AdamW. On the sphere, with the chordal-mean average, it gains 0.069 and lands level with the best scheduled arm (0.006 behind cosine AdamW on the same sphere, within one standard deviation). The sphere gains AdamW 0.037.
+3. **All three on the sphere beats two.** Leaving $y$ as the chord between unit rows (1.6538) is worse than normalising it (1.6410, nlerp). The rows the gradient sees in that arm are about 4% short (with $\theta \approx 1$ rad, $\|y_i\| \approx 0.96$), and its best learning rate is half the others'.
+4. **The $z$ step matters less than the average.** The geodesic step with the tangent gradient (1.6254 ± 0.0207) is level with the retraction step (1.6187) within its larger seed spread. Going fully geodesic (slerp for $x$ and $y$ as well) costs Adam 0.02 against the chordal mean, as the memory argument of §5 predicts for any recursive sphere average; with PSGD the cost is within noise (1.6104 against 1.6039).
+5. **The averaging rule matters, in the direction the curvature argument predicts.** The chordal mean, which keeps Schedule-Free's weights exactly, is 0.022 ahead of nlerp and 0.018 ahead of slerp, at 3.3 and 4.1 standard errors of the difference of three-seed means. Slerp and nlerp are level within noise.
+
+**The angle.** The $x$–$z$ angle settles near 1.1 rad within 500 steps, and the chordal mean's norm falls to about 0.49 by the end. With the matrix rate at 0.016, an Adam step moves a 128-wide row by about $0.016\sqrt{128} \approx 0.18$ rad, so $z$ traverses a large part of the sphere and $x$ is a genuine average over a spread-out cloud. In that regime the second-order corrections of §5 are order one: nlerp moves the average about twice as far per step as the chordal mean ($1/\|a\| \approx 2$), and slerp a further 25% ($\theta/\sin\theta \approx 1.25$). Both turn Schedule-Free's uniform average into a shorter one, and both lose to the rule that does not.
+
+![Left: mean row angle between x and z. Right: how much further the recursive sphere averages move per step than the chordal mean (solid, measured in the chordal-mean run) and slerp than nlerp (dashed, from the slerp run's angle).](../assets/images/sf_hyperball_angle.png){fig-alt="Angle between x and z rows over training and the curvature ratios"}
+
+Evaluating at $x$ rather than $y$ is worth 0.045–0.049 on the sphere and 0.011 off it: the large $x$–$z$ angle is why the average does so much work here.
+
+## 7. Scope
+
+- One small model, one dataset, 2500 steps, on Apple MPS, which is not bit-deterministic (repeats of one configuration at one seed can differ by up to 0.03, which is why everything is a three-seed mean and the selection seed is not reported). The chordal-mean arm's seed-0 loss is flat between matrix rates 0.016 and 0.032 (1.6307, 1.6327).
+- The stacked recipe got far more tuning than any other arm (about 80 seed-0 to seed-3 runs over momentum, its placement, the preconditioner fit, $\text{lr}_P$, $\beta$, the averaging weights, the decay shape, the Polyak step and the non-matrix rate). Its seeds 4–9 were run only after those choices, and its margin there (0.006) is the one to quote; the seeds 1–3 margin (0.015) is inflated by selection.
+- The PSGD arms got one extra tuned knob (the preconditioner step, 3 values at seed 0) and the unconstrained one a clip choice; the Adam arms got their learning rate and, for unconstrained Schedule-Free, $\beta$. Repeats of one configuration on MPS differ by up to about 0.01 in the three-seed mean, so pairs closer than that, such as Schedule-Free PSGD against scheduled PSGD on the sphere, are ties.
+- Muon was not run on the hyperball, and no arm used weight decay. The hyperball comparisons are against AdamW on the same sphere.
+- Schedule-Free is run without its schedule (warmup, then constant), the scheduled arms with the series' warmup-plus-cosine. That is each method as intended, but it means the comparison is of methods, not of one schedule.
+- The Nesterov statements of §2 and §5 are exact algebra (checks 1, 2, 4) or second-order expansions (check 3). The claim that the chordal mean wins *because* it keeps the averaging weights is the explanation the measured $\|a\|$ and $\theta$ support, not a controlled test; a direct test would run nlerp with its weight divided by $1/\|a\|$ each step.
+- I did not find prior work that puts all three Schedule-Free sequences on a per-row sphere; nGPT-style normalised training and the series' hyperball runs constrain the trained weights of non-averaging optimizers.
+- No step-time claims: the averaging costs two extra parameter-sized buffers (three for the chordal mean) and a few row reductions per step.
+
+## Reproducing
+
+[`exp_sf_hyperball.py`](../src/implementations/exp_sf_hyperball.py) runs every arm (`run ARM LR SEED [lr_rest=… lr_p=… tau=…]`; the PSGD arms are `psgd`, `psgd_ball`, `sfk`, `sfk_xyz_chord`, `sfk_xyz_slerp_exp`; the stacked recipe is `run sfk_xyz_chord 0.064 SEED lr_rest=0.016 lr_p=0.3 mom=0.9 mom_rest=0 sched=wsd0.25`, and `r=`, `beta_end=`, `fstar=`, `sps_beta=` add the ScheduleFree+ and Polyak pieces) and consolidates runs into [`sf_hyperball_runs.json`](../assets/images/sf_hyperball_runs.json); [`plot_sf_hyperball.py`](../src/implementations/plot_sf_hyperball.py) draws the figures and prints the table. [`verify_sf_hyperball_identities.py`](../src/implementations/verify_sf_hyperball_identities.py) contains checks 1–4.
+
+Output of `uv run --no-project --with numpy python src/implementations/verify_sf_hyperball_identities.py`:
+
+```text
+1. SF == momentum form (c=1/t, varying gamma): max |diff| = 8.88e-16
+2. SF(beta=mu, c=1-mu) == Nesterov-lerp(mu): 5.55e-16 ; SF(beta=0.7,c=0.1) == QHM(nu=0.7): 7.22e-16 ; vs Nesterov: 4.54e-02
+3. c=0.01 theta=0.05: phi/theta=0.009996  prediction=0.009996  slerp=0.010000
+3. c=0.01 theta=0.20: phi/theta=0.009935  prediction=0.009935  slerp=0.010000
+3. c=0.10 theta=0.05: phi/theta=0.099970  prediction=0.099970  slerp=0.100000
+3. c=0.10 theta=0.20: phi/theta=0.099520  prediction=0.099520  slerp=0.100000
+3. c=0.30 theta=0.05: phi/theta=0.299965  prediction=0.299965  slerp=0.300000
+3. c=0.30 theta=0.20: phi/theta=0.299438  prediction=0.299440  slerp=0.300000
+4. great circle: max |angle(y_sphere) - y_angle| = 5.55e-16
+```
+
+## References
+
+Danil Akhtiamov. Per-row hyperball step for the weights and latent $z$ (personal communication, 2026).
+
+
+Li, X.-L. (2015). Preconditioned Stochastic Gradient Descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202).
+
+Defazio, A., Yang, X. A., Mehta, H., Mishchenko, K., Khaled, A., & Cutkosky, A. (2024). The Road Less Scheduled. [arXiv:2405.15682](https://arxiv.org/abs/2405.15682); NeurIPS 2024.
+
+Defazio, A. (2026). ScheduleFree+: Scaling Learning-Rate-Free & Schedule-Free Learning to Large Language Models. [arXiv:2605.19095](https://arxiv.org/abs/2605.19095).
+
+Defazio, A., Mishchenko, K., Raman, P., Shi, H.-J. M., & Xiao, L. (2025). Smoothing DiLoCo with Primal Averaging for Faster Training of LLMs. [arXiv:2512.17131](https://arxiv.org/abs/2512.17131).
+
+Oikonomou, D., Buchholz, M., Pun, Y.-M., Gower, R. M., & Loizou, N. (2025). Taking the Road Less Scheduled with Adaptive Polyak Steps. [arXiv:2511.07767](https://arxiv.org/abs/2511.07767).
+
+Morwani, D., Vyas, N., Zhang, H., & Kakade, S. (2025). Connections between Schedule-Free Optimizers, AdEMAMix, and Accelerated SGD Variants. [arXiv:2502.02431](https://arxiv.org/abs/2502.02431).
+
+Ma, J., & Yarats, D. (2019). Quasi-hyperbolic momentum and Adam for deep learning. [arXiv:1810.06801](https://arxiv.org/abs/1810.06801); ICLR 2019.

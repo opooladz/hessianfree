@@ -1,0 +1,223 @@
+---
+title: "Dimuon Is a Corner of PSGD"
+author: "HessianFree"
+date: "2026-12-19"
+description: "PSGD fits a preconditioner by choosing a Kronecker structure, a target, and a way to fit it. Dimuon is one fixed choice of all three: dense-by-diagonal, a diagonal target, solved exactly for one momentum sample. At 60M parameters the full family, learned online, is ahead of Dimuon on every seed."
+categories: ["Muon", "Theory", "Benchmarks"]
+image: "../assets/images/dimuon_sweeps.png"
+image-alt: "Final validation loss against learning rate for PSGD Kron and Dimuon at 5k and 20k steps"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026dimuon"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+**TL;DR.** Preconditioned SGD (PSGD) fits its preconditioner $P$ to Li's whitening criterion, $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1}A)$. A PSGD method is fixed by three choices: the **structure** of $P$ (here a Kronecker product, each side dense or diagonal), the **target** $A$, and **how $P$ is fitted**. Dimuon, a recent Muon variant, is one corner of that space.
+
+- **Dimuon's corner.** Its update $D = L\,\operatorname{polar}(LMR)\,R$ equals $P_L\,M\,R^2$, where $P_L$ solves $P\,C\,P = L^2$ for the one-sample covariance $C = MR^2M^\top$. In PSGD terms: structure dense $\otimes$ diagonal, target $A = L^2$ (diagonal), fitted exactly to a single momentum sample each step and then forgotten. Muon is the sub-corner $A = I$, $L = R = I$ ([Muon post](muon-is-psgd.qmd)).
+- **The full family.** Kronecker PSGD frees all three choices: dense on both sides, the plain target $A = I$, and an online fit on its Lie group over the whole gradient stream. Every Dimuon preconditioner is in this family.
+- **Same shape, PSGD's fit.** PSGD with Dimuon's exact structure (`max_skew=1`: dense on the short side, diagonal on the long side) beats Dimuon on every seed at 5k, by 0.0030 ± 0.0014. So the gain comes from the target and the online fit, not from a bigger structure.
+- **Does the full family pay?** On a 60M-parameter decoder, with every learning rate and weight decay bracketed, PSGD is ahead of Dimuon on every seed. At 5k steps the paired lead is 0.0043 ± 0.0018. At 20k it is 0.0017 ± 0.0016, on every seed but within noise. With weights held on a per-row sphere it is 0.022 (one seed).
+- **Where Dimuon helps.** At 20k steps, with its weight decay tuned, Dimuon beats a matched Muon (2.8011 ± 0.0007, [What to Run](what-to-run.qmd)) by 0.009, so its diagonal corner is a real improvement on Muon's.
+
+## 1. The PSGD family
+
+Xi-Lin Li's PSGD fits a preconditioner $P$ by minimising
+
+$$
+\operatorname{tr}(PC) + \operatorname{tr}(P^{-1}A),
+$$
+
+where $C$ is the covariance of whatever is being whitened (gradients, momenta) and $A$ is a target, the identity unless chosen otherwise ([targeted PSGD](subspace-targeted-psgd.qmd), *criterion 3*). Setting the derivative to zero gives the Riccati equation $PCP = A$, whose unique positive-definite solution is the geometric mean $P = C^{-1}\#A$. With $A = I$ that is $P = C^{-1/2}$, full whitening.
+
+For a weight matrix $W \in \mathbb{R}^{m\times n}$ the preconditioner acts on $\operatorname{vec}(W)$, and a method is pinned down by three choices:
+
+| Choice | Options |
+|---|---|
+| **Structure** | Kronecker $P_R \otimes P_L$, each side dense or diagonal; also Li's matrix-free family (diagonal, XMat) and low-rank groups |
+| **Target** $A$ | $I$ (whitening), or a chosen positive-definite matrix |
+| **Fit** | closed form on one sample, or online over the stream (Li fits $P = Q^\top Q$ by Lie-group steps on $Q$) |
+
+The [Muon post](muon-is-psgd.qmd) places Muon in this space: closed form on one momentum sample, target $I$, so $P = (MM^\top)^{-1/2}$ and the step $PM$ is the polar factor of $M$. Dimuon is the next corner over.
+
+## 2. Dimuon's corner
+
+Dimuon ([details and credits](#appendix-dimuons-algorithm)) builds diagonal matrices $L$ and $R$ from the row and column energies of the momentum $M$ and steps along $D = L\,\operatorname{polar}(LMR)\,R$. Write $X = LMR$. The polar factor is $\operatorname{polar}(X) = (XX^\top)^{-1/2}X$, so
+
+$$
+D = L\,(LMR^2M^\top L)^{-1/2}\,LMR\cdot R = \underbrace{L\,(L C L)^{-1/2}L}_{P_L}\;M\,R^2,\qquad C = MR^2M^\top.
+$$
+
+$P_L$ is symmetric positive definite, and
+
+$$
+P_L\,C\,P_L = L(LCL)^{-1/2}\,LCL\,(LCL)^{-1/2}L = L^2 .
+$$
+
+That is the Riccati equation of §1 with $A = L^2$. For $C$ positive definite (full row rank $M$, so $m \le n$; otherwise use the column-side form or restrict to the range, as in the Muon post) its solution is unique, so $P_L = C^{-1}\#L^2$ exactly. Reading Dimuon against the three choices:
+
+| Choice | Dimuon | Full Kronecker PSGD |
+|---|---|---|
+| Structure | $R^2 \otimes P_L$: dense on the short side, diagonal $R^2$ on the long side, not fitted | $P_R \otimes P_L$, dense on both sides, both fitted |
+| Target | $A = L^2$, diagonal, from the row energies | $A = I$ |
+| What is whitened | $C = MR^2M^\top$: one momentum sample, in the metric $R^2$ | the covariance of the gradient stream |
+| Fit | exact, recomputed from scratch every step | online on the Lie group, carried across steps |
+| State | two energy vectors | the factors $Q_L$, $Q_R$ |
+
+```python
+import numpy as np
+rng = np.random.default_rng(0); m, n = 6, 9
+M = rng.standard_normal((m, n))
+L = np.diag(rng.uniform(.5, 2, m)); R = np.diag(rng.uniform(.5, 2, n))
+def polar(X):
+    U, s, Vt = np.linalg.svd(X, full_matrices=False); return U @ Vt
+def inv_sqrt(A):
+    w, V = np.linalg.eigh(A); return V @ np.diag(w ** -.5) @ V.T
+C = M @ R @ R @ M.T
+PL = L @ inv_sqrt(L @ C @ L) @ L
+print("max |Dimuon - P_L M R^2| =", np.abs(L @ polar(L @ M @ R) @ R - PL @ M @ R @ R).max())
+print("max |P_L C P_L - L^2|    =", np.abs(PL @ C @ PL - L @ L).max())
+```
+
+```
+max |Dimuon - P_L M R^2| = 3.9e-15
+max |P_L C P_L - L^2|    = 8.4e-15
+```
+
+Relative to Muon, Dimuon changes two things: it measures the sample in a diagonal metric on the right, and on the left it asks for a diagonal covariance $L^2$ instead of the identity.
+
+The diagonal pieces have a PSGD history of their own. Together, $L$ and $R$ act on $\operatorname{vec}(W)$ as the diagonal matrix $R\otimes L$. Diagonal Lie-group preconditioners are in Li's first PSGD paper (2015). In 2022 Li generalised them to a family of *matrix-free* preconditioners built from subgroups of the permutation group, with the diagonal as the simplest member, and in the same paper introduced the X-shape matrix (*XMat*), a diagonal plus an anti-diagonal ([Li, 2022](https://arxiv.org/abs/2211.04422), *Black Box Lie Group Preconditioners for SGD*). $R\otimes L$ is an XMat with its anti-diagonal switched off. XMat covers only these outer scalings: the dense factor $P_L$ is outside the matrix-free family, which is why Dimuon's whole preconditioner lands in the Kronecker family instead.
+
+## 3. What the corner fixes, and what freeing it buys
+
+Each of Dimuon's choices restricts the family:
+
+- **Structure.** Dense on the short side and diagonal on the long side is the shape of Li's upstream default, `max_skew=1`. Dimuon's diagonal $R^2$ is set by a formula; PSGD fits it. Since a diagonal is a special case of a dense factor, dense $\otimes$ dense (`max_skew=inf`, the [What to Run](what-to-run.qmd) setting) contains every Dimuon preconditioner.
+- **Target.** Dimuon's $L^2$ comes from the row energies. PSGD's $A = I$ whitens fully.
+- **Fit.** A point-mass fit sees only the latest momentum. The online fit averages over the gradient stream.
+
+The cleanest test holds the structure fixed. PSGD at `max_skew=1` has Dimuon's shape and changes only the target, the fit, and who sets the diagonal. At 5k steps, three seeds, each learning rate bracketed:
+
+| Corner | Structure | Target | Fit | 5k loss |
+|---|---|---|---|---|
+| Muon | dense $\otimes$ identity | $I$ | one sample | 2.9089 (seed 0) |
+| Dimuon, weight decay 0.05 | dense $\otimes$ diag, diag by formula | $L^2$ | one sample | 2.9083 ± 0.0007 |
+| PSGD, `max_skew=1` | dense $\otimes$ diag, both fitted | $I$ | online | 2.9053 ± 0.0013 |
+| PSGD, `max_skew=inf` | dense $\otimes$ dense | $I$ | online | **2.9040 ± 0.0021** |
+
+With the structure held at Dimuon's, PSGD is ahead on every seed by 0.0037, 0.0039 and 0.0014 (mean 0.0030 ± 0.0014). That is the value of PSGD's target and online fit alone. Making the long side dense as well adds 0.0013 on average, which is inside the seed spread at 5k. Each row down the table frees one more choice, and each one helps.
+
+`max_skew=1` PSGD's learning rate: 2.9279 at 0.002, 2.9157 at 0.003, 2.9083 at 0.004, 2.9040 at 0.006 and 2.9069 at 0.008 (seed 0); seeds 1 and 2 at 0.004 give 2.9086 and 2.9119. Everything except the structure is the recipe in §4.
+
+One hybrid did not help: a dense factor fitted online on the short side, with Dimuon's formula diagonals kept outside it. It reached 2.9222 at best, behind every row above. Fixed scalings wrapped around a fitted factor appear to work against the fit; letting PSGD fit the diagonal itself, as `max_skew=1` does, avoids that.
+
+The rest of the post measures that version against Dimuon.
+
+## 4. Benchmark
+
+The testbed is the one from [What to Run](what-to-run.qmd): a 60M-parameter decoder (d512, 8 layers, FFN 1536, 32k vocabulary) on FineWeb-Edu, 262k tokens per step, 5% warmup and cosine decay to zero, one TPU v5p chip per run. Seeds share the data order. Spreads are sample standard deviations over three seeds. Losses are final held-out cross-entropy. Every method uses the same schedule and the same AdamW for the embedding, head and vector parameters. Only the hidden matrices change optimizer.
+
+- **PSGD:** Kronecker `KronWhiten`, dense on both sides, fitted with Li's `Q0.5EQ1.5` chart on the raw gradient, Nesterov momentum 0.95, weight decay 0.3, joint update-RMS clip, plus the online eigenbasis clip ([rotation post](whitening-up-to-a-rotation.qmd), §11).
+- **Dimuon:** the PR's algorithm (Polar Express coefficients, $\delta=10^{-4}$, Frobenius rescale), stepping on the Nesterov momentum $0.05\,G + 0.95\,M$ as our Muon baseline does. Its weight decay is tuned (§6) to 0.05 at both horizons; the seed-0 learning-rate sweeps use 0.1. Plain-EMA Dimuon is 0.002 worse at its best learning rate (2.9110 against 2.9089).
+
+![Final validation loss against the hidden-matrix learning rate. Lines are seed 0 (Dimuon at weight decay 0.1); open markers are three-seed means ± std, including Dimuon at its tuned weight decay 0.05.](../assets/images/dimuon_sweeps.png)
+
+### 5k steps
+
+| Method | lr | seed 0 | seed 1 | seed 2 | mean ± std |
+|---|---|---|---|---|---|
+| PSGD Kron | 0.006 | 2.9016 | 2.9049 | 2.9056 | **2.9040 ± 0.0021** |
+| PSGD Kron | 0.004 | 2.9026 | 2.9055 | 2.9093 | 2.9058 ± 0.0034 |
+| Dimuon + Nesterov, wd 0.05 | 0.03 | 2.9077 | 2.9091 | 2.9081 | 2.9083 ± 0.0007 |
+| Dimuon + Nesterov, wd 0.1 | 0.03 | 2.9089 | 2.9138 | 2.9121 | 2.9116 ± 0.0025 |
+| Dimuon, no Nesterov | 0.03 | 2.9110 | | | |
+| Dimuon without the diagonal ($L=R=I$), Nesterov | 0.02 | 2.9097 | | | |
+| Muon (matched recipe) | 0.02 | 2.9089 | | | |
+
+At each method's best setting (PSGD lr 0.006; Dimuon lr 0.03, weight decay 0.05), PSGD is ahead by 0.0061, 0.0042 and 0.0025 (mean 0.0043 ± 0.0018), on every seed.
+
+**Learning-rate sweeps (seed 0):**
+- PSGD: 2.9132 at 0.002, 2.9026 at 0.004, 2.9016 at 0.006, 2.9026 at 0.008. It is flat from 0.004 to 0.008.
+- Dimuon with Nesterov: 2.9212 at 0.01, 2.9137 at 0.015, 2.9095 at 0.02, 2.9089 at 0.03, 2.9136 at 0.04.
+- Plain-EMA Dimuon, from 0.0025 to 0.04: its best is also at 0.03.
+
+At 5k the diagonal conditioning makes no measurable difference: on seed 0, Dimuon with and without it and Muon land within 0.001 of each other, well inside the seed spread.
+
+### 20k steps
+
+| Method | lr | seed 0 | seed 1 | seed 2 | mean ± std |
+|---|---|---|---|---|---|
+| PSGD Kron | 0.003 | 2.7893 | 2.7902 | 2.7919 | **2.7905 ± 0.0013** |
+| PSGD Kron | 0.004 | 2.7914 | 2.7922 | 2.7993 | 2.7943 ± 0.0043 |
+| Dimuon + Nesterov, wd 0.05 | 0.015 | 2.7927 | 2.7917 | 2.7922 | 2.7922 ± 0.0005 |
+| Dimuon + Nesterov, wd 0.05 | 0.02 | 2.7922 | 2.7930 | 2.7923 | 2.7925 ± 0.0004 |
+| Dimuon + Nesterov, wd 0.1 | 0.015 | 2.7972 | 2.7971 | 2.7965 | 2.7969 ± 0.0004 |
+| Dimuon + Nesterov, wd 0.1 | 0.02 | 2.7996 | 2.8007 | 2.8022 | 2.8008 ± 0.0013 |
+| Dimuon + Nesterov, wd 0.1 | 0.03 | 2.8098 | 2.8095 | 2.8079 | 2.8091 ± 0.0010 |
+
+**Learning-rate brackets (seed 0):**
+- PSGD: 2.7931 at 0.002, 2.7961 at 0.006.
+- Dimuon: 2.7976 at 0.01, 2.8195 at 0.04.
+
+Both optima sit inside their brackets.
+
+With Dimuon at weight decay 0.05, PSGD is ahead by 0.0034, 0.0015 and 0.0003 (mean 0.0017 ± 0.0016): on every seed, but by about one paired standard deviation. At weight decay 0.1 Dimuon is 0.0065 behind, so most of the earlier gap was weight decay.
+
+Both methods were re-tuned at 20k on seed 0:
+
+- PSGD weight decay: 2.7900 at 0.2, 2.7893 at 0.3, 2.7937 at 0.45.
+- Dimuon learning rate at weight decay 0.05: 2.7971 at 0.01, 2.7927 at 0.015, 2.7922 at 0.02, 2.7946 at 0.03. Seeds 1 and 2 at 0.02 put its mean at 2.7925, level with 0.015, so the comparison uses 0.015.
+
+Both methods' best learning rates drop from 5k to 20k: Dimuon's from 0.03 to 0.015, PSGD's from 0.006 to 0.003.
+
+### On a per-row hyperball
+
+Weight decay is one way to control weight norms. A hard constraint is another: after every step, each output unit's weight row is retracted to norm 1, and weight decay is switched off. Both methods were re-swept from scratch under this constraint, since the learning rate now acts as an angular step (5k steps, seed 0):
+
+| lr | 0.002 | 0.003 | 0.004 | 0.005 | 0.008 |
+|---|---|---|---|---|---|
+| PSGD Kron | 2.9336 | 2.9116 | 2.9069 | **2.9057** | 2.9930 |
+
+| lr | 0.0025 | 0.005 | 0.01 | 0.015 | 0.02 | 0.04 | 0.08 |
+|---|---|---|---|---|---|---|---|
+| Dimuon + Nesterov | 3.0507 | 2.9716 | 2.9332 | **2.9272** | 2.9363 | 2.9822 | 3.0506 |
+
+On the sphere PSGD is ahead by 0.022, against 0.004 with weight decay. Against each method's best seed-0 weight-decay result, the constraint costs PSGD 0.004 (2.9016) and Dimuon 0.020 (2.9077). Weight decay is the better norm control for both. This is one seed per point, so only the size of the gap is meaningful.
+
+## 5. What did not pay
+
+- **Simplified-AdEMAMix momentum.** The quasi-hyperbolic limit of Simplified AdEMAMix ($\beta=0.99$, $\nu = S/(\alpha+S)$) was tried as the momentum for both methods.
+  - Dimuon became worse at 5k: 2.932–2.937 across three seeds, against 2.9116 with Nesterov.
+  - PSGD at $\beta=0.99$ was unstable across seeds (2.92 to 3.22). At $\beta=0.98$ it reached 2.9101, still behind Nesterov.
+  - At this horizon, plain Nesterov 0.95 is the better momentum for both.
+- **A fitted dense factor inside Dimuon's formula diagonals** (§3): 2.9222.
+
+## 6. Where the evidence stops
+
+One model size (60M), one dataset, two horizons, one chip per run. Weight decay was tuned for every method. For Dimuon at 5k (seed 0, lr 0.03) it gives 2.9443 at 0, 2.9077 at 0.05, 2.9089 at 0.1, 2.9324 at 0.2, 2.9588 at 0.3 and 3.0030 at 0.5; over three seeds 0.05 beats 0.1 at both 5k (2.9083 against 2.9116) and 20k (2.7922 against 2.7969). The Dimuon numbers use the PR's algorithm with our Nesterov momentum and our shared schedule, not the original LoRA recipe, whose rank-dependent step size and BF16/FP16 arithmetic the PR also leaves out. I make no claim about step time: neither Polar Express nor PSGD's factor updates have tuned kernels in this harness. The 20k margin of 0.002 could reverse with other seeds or at another scale.
+
+## Reproducing
+
+The identity check is the code block in §2. Benchmark runs use the series harness (`src/implementations/tpu_bench/lm.py`) with `--body_arm dimuon --dimuon_pe 1 --dimuon_nest 1 --body_shape_mult 1 --anvil_shape_mult 1` for Dimuon, and the `What to Run` recipe for PSGD. The hyperball runs add `--row_sphere 1 --wd_body 0`. The `max_skew=1` PSGD runs add `--dv_skew 1`. The sweep data and figure script are [`dimuon_sweeps.json`](../assets/images/dimuon_sweeps.json) and [`plot_dimuon.py`](../src/implementations/plot_dimuon.py).
+
+## Appendix: Dimuon's algorithm
+
+Dimuon was added to NVIDIA's Emerging-Optimizers by George Grigorev ([PR 333](https://github.com/NVIDIA-NeMo/Emerging-Optimizers/pull/333)), ported from a reverse-engineered reconstruction ([anpaure/dimuon](https://github.com/anpaure/dimuon)). Per matrix, each step:
+
+1. takes the row and column energies of the momentum from the previous step, $e_r = \operatorname{diag}(MM^\top)$ and $e_c = \operatorname{diag}(M^\top M)$;
+2. updates the momentum $M \leftarrow \beta M + (1-\beta)G$;
+3. builds $L = (e_r/\max e_r + \delta)^{-1/4}$ and $R = (e_c/\max e_c + \delta)^{-1/4}$ with $\delta = 10^{-4}$;
+4. sets $D = L\,\operatorname{polar}(LMR)\,R$, with five Polar Express steps;
+5. rescales $D$ to Frobenius norm $\sqrt{\min(m,n)}$ and steps $W \leftarrow W - \eta D$.
+
+The only extra state is two energy vectors per matrix.
+
+Prior work. Diagonal Lie-group preconditioners are in Li's first PSGD paper (2015); the matrix-free family and the XMat preconditioner are Li (2022), [arXiv:2211.04422](https://arxiv.org/abs/2211.04422). Dimuon's algorithm is from the reconstruction at [anpaure/dimuon](https://github.com/anpaure/dimuon) and George Grigorev's port in [Emerging-Optimizers PR 333](https://github.com/NVIDIA-NeMo/Emerging-Optimizers/pull/333). The whitening criterion and Kronecker PSGD are Xi-Lin Li's. Polar Express is Amsel et al. (2025).

@@ -1,0 +1,312 @@
+---
+title: "Noise-Aware Preconditioning: PRISM and PSGD's Noisy-Secant Criterion"
+author: "HessianFree"
+date: "2026-03-23"
+date-modified: "2026-11-28"
+description: "PRISM adds an innovation Gram to Muon's preconditioner for SNR-aware spectral damping. PSGD's 2015 noisy-secant Riccati equation yields the same inverse-square-root SNR shape from a different statistic; we separate that analogy from the one-sided structure of PRISM's factor."
+categories: ["Muon"]
+image: "../assets/images/prism_benchmark.png"
+image-alt: "Task score versus PRISM gamma for aligned, misaligned and drifting noisy-gradient streams"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026prism"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## What PRISM Adds to Muon
+
+Muon orthogonalizes the momentum matrix $M_t$ via the matrix sign $UV^\top$. The EMA attenuates gradient noise, but Muon's Gram does not separately estimate the uncertainty left after that averaging: a direction present in $M_t$ is normalized without a signal-to-noise correction.
+
+PRISM ([Yang, 2026](https://arxiv.org/abs/2602.03096)) adds the paper's innovation term $D_t = G_t - M_t$ and orthogonalizes the augmented Gram:
+
+$$
+\Delta W_t \propto M_t\bigl(M_t^\top M_t + \gamma^2 D_t^\top D_t\bigr)^{-1/2}
+$$
+
+The spectral gain along the $k$-th principal direction becomes:
+
+$$
+\rho_k \approx \frac{\|M_t v_k\|}{\sqrt{\|M_t v_k\|^2 + \gamma^2\|D_t v_k\|^2}}
+$$
+
+High-SNR directions get gain $\approx 1$; low-SNR directions are damped. That SNR-aware spectral shaping inside Muon's framework is the paper's contribution.
+
+PRISM is not derived from PSGD; it builds on preconditioned spectral descent (Carlson et al., 2015). Li's 2015 noisy-secant criterion reaches a gain of the same inverse-square-root shape from a different statistic, and comparing the two clarifies what each estimates.
+
+## What Kind of PSGD Statement This Is
+
+PRISM's right factor is an SPD preconditioner applied to the momentum. For
+
+$$
+H_t=M_t^\top M_t+\gamma^2D_t^\top D_t\succ0,
+\qquad
+\operatorname{vec}(M_tH_t^{-1/2})
+=(H_t^{-1/2}\otimes I)\operatorname{vec}(M_t),
+$$
+
+and $H_t^{-1/2}\otimes I\succ0$. In the vocabulary of the [generalized-PSGD post](generalized-psgd.qmd) this is "PSGD-form relative to the momentum". That label is weak on its own: any direction with positive inner product with $\operatorname{vec}(M_t)$ is $P\operatorname{vec}(M_t)$ for some SPD $P$. The informative part is the structure: PRISM's $P$ is one-sided, of the form $H^{-1/2}\otimes I$, and $H$ is an instantaneous augmented Gram, so the factor is an instantaneous whitening corner for the matrix $[M_t;\gamma D_t]$.
+
+The comparison with Criterion 3's noise-aware Riccati equation below is a statistical analogy. It does not identify PRISM's EMA/innovation generator with Li's raw-gradient or stochastic-secant fitting dynamics.
+
+## Muon's Limitation: No Explicit Uncertainty Correction
+
+Reading momentum as an EMA estimate of the mean update, Muon uses $P = (M_t^\top M_t)^{-1/2}$: the instantaneous momentum Gram, not the current gradient's raw second moment, which decomposes as
+
+$$
+\mathbb{E}[G^\top G]
+= \underbrace{\mathbb{E}[G]^\top\mathbb{E}[G]}_{\text{signal}}
++ \underbrace{\mathbb{E}\!\left[(G-\mathbb EG)^\top(G-\mathbb EG)\right]}_{\text{noise second moment}}.
+$$
+
+An EMA attenuates covariance rather than removing it, so Muon does not literally use only the first term; the calculation below says how much noise remains. The limitation is that Muon's Gram has no explicit estimate of the noise that attenuation leaves out.
+
+Li's 2015 paper analyzed a related failure. In its linear stochastic-secant model, Criterion 1, $c_1(P)=\mathbb E\lVert\delta\hat g-P^{-1}\delta\theta\rVert^2$, fits $P^{-1}$ directly and gives the unbiased $P=H_0^{-1}$ (Li 2015, Sec. IV-A1, eqs. 17–25), which the paper notes "may significantly amplify the gradient noise". Measured against the noisy second moment, that choice over-compensates by the positive-semidefinite residual $P\,R_g\,P - R_\theta = H_0^{-1}\mathbb{E}[\varepsilon\varepsilon^\top]H_0^{-1} \succeq 0$ (Sec. IV-C). (Criterion 2, $\mathbb E\lVert P\delta\hat g-\delta\theta\rVert^2$, instead shrinks $P$ below $H_0^{-1}$ when noise is present, for symmetric $H_0$ commuting with $\mathbb E[\varepsilon\varepsilon^\top]$; otherwise its minimizer is not symmetric and the comparison is not defined.) That calculation is about that criterion under those assumptions, not a theorem about every signal-only method. Criterion 3 avoids the failure by fitting the noisy secant statistic itself.
+
+PRISM addresses the limitation by adding $\gamma^2 D_t^\top D_t$, with $\gamma$ controlling the innovation weight. Criterion 3 instead puts the full noisy secant second moment into its population objective, so it has no analogous mixing coefficient at the population optimum. An online PSGD implementation still has fitting hyperparameters (probe scale, damping, fitting rate, structure), so "no $\gamma$" does not mean "no tuning".
+
+## What the EMA and Innovation Estimate
+
+PRISM's two Gram terms admit an exact calibration. Assume $0<\beta<1$ and
+
+$$
+G_t=\mu+\varepsilon_t,\qquad
+M_t=\beta M_{t-1}+(1-\beta)G_t,\qquad
+\mathbb E[\varepsilon_t]=0,\quad \operatorname{Cov}(\varepsilon_t)=\Sigma,
+$$
+
+with IID innovations and the EMA at stationarity; $\Sigma$ is the covariance after vectorizing the matrix. The centered EMA is a geometric sum, so
+
+$$
+\operatorname{Cov}(M_t)
+=(1-\beta)^2\sum_{j=0}^\infty \beta^{2j}\Sigma
+=\frac{1-\beta}{1+\beta}\,\Sigma.
+$$
+
+Because PRISM uses the *updated* momentum,
+
+$$
+D_t=G_t-M_t=\beta(G_t-M_{t-1}).
+$$
+
+$G_t$ is independent of $M_{t-1}$ under the IID assumption, hence
+
+$$
+\operatorname{Cov}(D_t)
+=\beta^2\!\left(\Sigma+\frac{1-\beta}{1+\beta}\Sigma\right)
+=\frac{2\beta^2}{1+\beta}\,\Sigma.
+$$
+
+For any right-side direction $v$, therefore,
+
+$$
+\begin{aligned}
+\mathbb E\|M_tv\|^2
+&=\|\mu v\|^2+\frac{1-\beta}{1+\beta}\,\mathbb E\|\varepsilon_tv\|^2,\\
+\mathbb E\|D_tv\|^2
+&=\frac{2\beta^2}{1+\beta}\,\mathbb E\|\varepsilon_tv\|^2.
+\end{aligned}
+$$
+
+Consequently
+
+$$
+\mathbb E\!\left[M_t^\top M_t+\gamma^2D_t^\top D_t\right]
+=\mathbb E[G_t^\top G_t]
+\quad\text{when}\quad
+\boxed{\gamma^2=\frac1\beta}.
+$$
+
+For the common $\beta=0.9$, $\gamma=1/\sqrt{0.9}\approx1.054$ is the value at which PRISM's augmented Gram is, in expectation, the raw gradient second moment (PRISM's own language-model runs use $\beta=0.95$, giving $\gamma\approx1.026$).
+
+The IID assumption is not needed. Write $C=\mathbb E[M_{t-1}^\top G_t]$ and use only stationarity, $\mathbb E[M_t^\top M_t]=\mathbb E[M_{t-1}^\top M_{t-1}]=:\bar M$, with $\bar G:=\mathbb E[G_t^\top G_t]$. Expanding the EMA gives $(1-\beta^2)\bar M=(1-\beta)^2\bar G+\beta(1-\beta)(C+C^\top)$, and expanding $D_t=\beta(G_t-M_{t-1})$ gives $\mathbb E[D_t^\top D_t]=\beta^2(\bar G+\bar M-C-C^\top)$. Eliminating $C+C^\top$,
+
+$$
+\mathbb E[D_t^\top D_t]=\beta\,(\bar G-\bar M),
+\qquad\text{so}\qquad
+\mathbb E\!\left[M_t^\top M_t+\tfrac1\beta D_t^\top D_t\right]=\mathbb E[G_t^\top G_t]
+$$
+
+for any second-order stationary gradient process, temporally correlated or not. Only nonstationarity (and the convention $D_t=G_t-M_t$) changes the calibration. In the benchmark streams below, the $\gamma$ that matches the traces is 1.053–1.055 under IID noise, AR(1) noise with $\rho=0.5$, and a slowly drifting mean.
+
+This is an equality of expected Gram statistics, not of expected inverse square roots, and it says nothing about which $\gamma$ gives the best direction. Two effects push the other way: by Jensen's inequality, matching $\mathbb E[H_t]$ does not match $\mathbb E[H_t^{-1/2}]$; and the momentum still carries a $(1-\beta)/(1+\beta)$ share of the noise, which a single-sample innovation Gram partly double-counts. In the benchmark below, $\gamma\approx1$ is never the best choice. With aligned eigenbases and a stationary mean the selected $\gamma$ is 0.1 or 0.3 and $\gamma=1.054$ is below Muon in all 32 settings; with a drifting mean the selected $\gamma$ is 0.3 or 0.5 and $\gamma=1.054$ is within 0.007 of Muon; with misaligned bases the score rises monotonically in $\gamma$ to the $\gamma\to\infty$ limit. The calibration says what $\gamma\approx1$ estimates, not that it is the right operating point.
+
+## PSGD's Criterion 3
+
+Li's 2015 paper starts from a stochastic secant model,
+
+$$
+\delta\hat{g} = H_0\,\delta\theta + \varepsilon
+$$
+
+where $\varepsilon$ is stochastic noise. Criterion 3 (Li, 2015, Sec. IV-B, eq. 31), the balanced criterion, minimizes
+
+$$
+c_3(P) = \mathbb{E}\bigl[\delta\hat{g}^\top P\,\delta\hat{g} + \delta\theta^\top P^{-1}\delta\theta\bigr]
+$$
+
+and setting the gradient to zero gives the Riccati-type optimality condition (his eq. 33)
+
+$$
+P\, R_g\, P = R_\theta, \quad R_g = \mathbb{E}[\delta\hat{g}\,\delta\hat{g}^\top], \quad R_\theta = \mathbb{E}[\delta\theta\,\delta\theta^\top]
+$$
+
+This plays the same Riccati role as the raw gradient second moment in gradient-whitening PSGD, but it is a different statistical object: $R_g$ is the total noisy second moment, signal plus noise, of stochastic secant differences, paired with $R_\theta$, not the mean or the momentum.
+
+## The Gain Law Under Criterion 3's Assumptions
+
+Take $R_\theta = I$, so $P = R_g^{-1/2}$, and substitute the secant model. Expanding the outer product gives four terms:
+$$
+(H_0\delta\theta + \varepsilon)(H_0\delta\theta + \varepsilon)^\top
+= H_0\,\delta\theta\,\delta\theta^\top H_0^\top
++ H_0\,\delta\theta\,\varepsilon^\top
++ \varepsilon\,\delta\theta^\top H_0^\top
++ \varepsilon\,\varepsilon^\top
+$$
+
+If $\varepsilon$ is zero-mean and independent of $\delta\theta$, the cross terms vanish in expectation (e.g., $\mathbb{E}[H_0\,\delta\theta\,\varepsilon^\top] = H_0\,\mathbb{E}[\delta\theta]\,\mathbb{E}[\varepsilon]^\top + H_0\,\operatorname{Cov}(\delta\theta,\varepsilon) = 0$), leaving
+
+$$
+R_g = H_0 R_\theta H_0^\top + R_\varepsilon = H_0 H_0^\top + R_\varepsilon
+$$
+
+The algebraic expansion is verified in Lean; the probabilistic step is not.
+
+With a common eigenbasis for signal and noise, write $R_g u_k = (s_k + n_k)\,u_k$. (In general $s(u)=u^\top H_0H_0^\top u$ and $n(u)=u^\top R_\varepsilon u$ are Rayleigh energies, and a scalar per-direction gain is exact only when the two matrices are simultaneously diagonalizable.) The optimal preconditioner scales direction $k$ by $p_k = 1/\sqrt{s_k + n_k}$, so the gain on the signal component (amplitude $\sqrt{s_k}$) is
+
+$$
+\rho_k^{\text{PSGD}} = \frac{\sqrt{s_k}}{\sqrt{s_k + n_k}} = \frac{1}{\sqrt{1 + 1/\text{SNR}_k}}
+$$
+
+with $\text{SNR}_k = s_k / n_k$: $\rho_k \to 1$ on signal-dominated directions, $\rho_k \to 0$ on noisy ones, and for $s_k>0$, $n_k\ge0$ one has $0 < \rho_k \leq 1$, with $\rho_k = 1$ iff $n_k = 0$.
+
+The statistics differ. In Criterion 3, $s_k$ is curvature-signal energy in the secant pairs $(\delta\theta,\delta\hat g)$ and $\rho_k$ is the gain on the signal component of $\delta\hat g$; PRISM's $\rho_k$ is the gain on the gradient mean carried by the momentum. Under the stochastic-secant, independence, $R_\theta=I$, and common-eigenbasis assumptions, fitting Criterion 3 to the full noisy second moment yields an inverse-square-root SNR gain of the same shape PRISM describes, for a different statistic. It is not an unconditional gain law for every PSGD mode or statistic.
+
+## What Each Side Contributes
+
+PRISM packages covariance awareness for Muon with almost no extra memory or compute: the innovation Gram $D_t^\top D_t$ is a cheap single-sample covariance proxy (the paper calls $D_t$ a rank-1 proxy in the single-sample sense; the Gram itself can have rank up to $\min(m,n)$), and the Muon stack of augmented matrix, polar factor, and Newton–Schulz is kept.
+
+PSGD contributes the noisy secant model with an explicit signal-plus-noise decomposition and a criterion whose optimum is the Riccati equation in the noisy second moment. It does not require the fitted second moment to be instantaneous, low rank, or behind a polar front-end. It also supplies Li's Lie-group framework for structured preconditioners (2018, 2024): Kronecker, low-rank, triangular, diagonal. The [generalized-PSGD post](generalized-psgd.qmd) gives a calculus for composing that core with momentum, innovation states, and schedules without conflating their criteria.
+
+## Bidirectional PRISM
+
+[Cesista's Bidirectional-PRISM write-up](https://leloykun.github.io/ponder/shampoo-prism/)
+defines left and right factors
+
+$$
+L_t = \widetilde{L}_t^{-1/4}, \quad \widetilde{L}_t = M_t M_t^\top + \gamma_L^2 D_t D_t^\top
+$$
+
+$$
+R_t = \widetilde{R}_t^{-1/4}, \quad \widetilde{R}_t = M_t^\top M_t + \gamma_R^2 D_t^\top D_t
+$$
+
+These negative powers need positive-definite augmented Grams; the cited implementation adds an `eps_gram` identity ridge. The update $\Delta W_t=L_tM_tR_t$ is a two-sided Kronecker-style preconditioner, the setting of Kronecker PSGD on matrix Lie groups (Li, 2018). This compares the applied operator; it does not claim Bidirectional-PRISM fits Li's criterion.
+
+## Benchmark: Noisy Gradient Streams
+
+[`exp_prism_benchmark.py`](../src/implementations/exp_prism_benchmark.py) compares Muon, PRISM and one-sided whitening PSGD on synthetic streams $G_t=S_t+E_t$ with momentum $\beta=0.9$. The signal is $S=U\operatorname{diag}(s)V^\top$; the rows of the noise have covariance $C=W\operatorname{diag}(\nu)W^\top$. Four variants: IID noise with $W=V$ (aligned); IID noise with $W$ an independent random rotation (misaligned); AR(1) noise with $\rho=0.5$; and a drifting mean whose frames rotate each step.
+
+All methods act on the momentum $M_t$: Muon ($\gamma=0$); PRISM over a $\gamma$ grid up to the limit $\gamma\to\infty$; PRISM-EMA, with the innovation Gram replaced by its EMA $B_t=\mathrm{EMA}_\beta(D^\top D)$; the PSGD whitening fitter that Li (2024, v5) and his reference code label $Q^{0.5}\mathcal{E}Q^{1.5}$, fed raw gradients; the same fitter fed the momentum (`psgd.py`'s `whiten_grad=False`), whose fixed point is $\mathbb E[M^\top M]^{-1/2}$; and, in the misaligned variant, the same fitter fed the innovation $D_t$, whose fixed point $\mathbb E[D^\top D]^{-1/2}$ is proportional to $C^{-1/2}$, applied to the momentum once ($MP$) or twice ($MP^2$). Hyperparameters are selected on separate seeds from those reported (Protocol box).
+
+The score is set by a task, not by any method's fixed point. On the noisy quadratic $L(W)=\tfrac12\operatorname{tr}(\Delta H\Delta^\top)$ with gradient mean $S_t$ and the noisy-quadratic-model convention that gradient-noise covariance is proportional to curvature, $H=W\operatorname{diag}(\nu/\max\nu)W^\top$, a method that emits directions $X_t$ and takes one tuned step size achieves at best the expected decrease $\tfrac12(\sum_t\langle S_t,X_t\rangle)^2/\sum_t\operatorname{tr}(X_tHX_t^\top)$. I report it as a fraction of the Newton decrease $\tfrac12\sum_t\operatorname{tr}(S_tH^{-1}S_t^\top)$; higher is better. The last column is a fixed-point metric: directional error, after an oracle per-step scalar, against $S\,(S^\top S+nC)^{-1/2}=S\,\mathbb E[G^\top G]^{-1/2}$, where $n$ is the number of rows, so $\mathbb E[E^\top E]=nC$. That target is raw-gradient PSGD's own population fixed point, so lower is better and PSGD is favored by construction.
+
+| variant | size | noise | Muon | PRISM, best $\gamma$ | PRISM-EMA | PSGD (raw $G$) | PSGD (momentum) | fixed-point error: PSGD / PRISM |
+|---|---|---|---|---|---|---|---|---|
+| IID aligned | $32\times16$ | 0.25 | 0.915 | 0.914 ($\gamma=0.1$) | 0.914 | 0.861 | 0.914 | 0.265 / 0.310 |
+| IID aligned | $32\times16$ | 1.0 | 0.808 | 0.806 ($\gamma=0.1$) | 0.806 | 0.747 | 0.806 | 0.459 / 0.513 |
+| IID aligned | $64\times32$ | 0.25 | 0.875 | 0.874 ($\gamma=0.1$) | 0.874 | 0.812 | 0.874 | 0.358 / 0.403 |
+| IID aligned | $64\times32$ | 1.0 | 0.692 | 0.691 ($\gamma=0.1$) | 0.691 | 0.646 | 0.690 | 0.582 / 0.631 |
+| IID aligned | $128\times64$ | 0.25 | 0.804 | 0.802 ($\gamma=0.1$) | 0.802 | 0.743 | 0.802 | 0.463 / 0.512 |
+| IID aligned | $128\times64$ | 1.0 | 0.537 | 0.538 ($\gamma=0.1$) | 0.538 | 0.515 | 0.537 | 0.710 / 0.748 |
+| IID aligned | $256\times128$ | 0.25 | 0.688 | 0.687 ($\gamma=0.1$) | 0.687 | 0.644 | 0.687 | 0.588 / 0.632 |
+| IID aligned | $256\times128$ | 1.0 | 0.369 | 0.372 ($\gamma=0.1$) | 0.374 | 0.367 | 0.370 | 0.820 / 0.845 |
+| IID misaligned | $64\times32$ | 0.5 | 0.101 | 0.537 ($\gamma=\infty$) | 0.619 | 0.332 | 0.154 | 0.323 / 0.365 |
+| IID misaligned | $256\times128$ | 0.5 | 0.084 | 0.402 ($\gamma=\infty$) | 0.439 | 0.298 | 0.094 | 0.467 / 0.501 |
+| AR(1) | $64\times32$ | 0.5 | 0.635 | 0.635 ($\gamma=0.1$) | 0.635 | 0.610 | 0.634 | 0.636 / 0.678 |
+| AR(1) | $256\times128$ | 0.5 | 0.308 | 0.312 ($\gamma=0.3$) | 0.316 | 0.314 | 0.309 | 0.855 / 0.875 |
+| drifting mean | $64\times32$ | 0.5 | 0.606 | 0.615 ($\gamma=0.5$) | 0.624 | 0.623 | 0.614 | 0.451 / 0.523 |
+| drifting mean | $256\times128$ | 0.5 | 0.421 | 0.435 ($\gamma=0.3$) | 0.447 | 0.446 | 0.425 | 0.697 / 0.739 |
+
+The table is a subset; [`prism_benchmark.json`](../assets/images/prism_benchmark.json) has all 64 settings, the full $\gamma$ curves on the held-out seeds, every selected configuration, and per-seed values.
+
+- **Misaligned bases: the statistic decides.** Muon reaches only 0.06–0.11 of the Newton decrease, momentum-fitted PSGD 0.06–0.19, raw-gradient PSGD 0.17–0.34, PRISM 0.20–0.57 and PRISM-EMA 0.20–0.67. PRISM has no interior optimum in $\gamma$: the score rises monotonically and flattens by $\gamma\approx50$–100 at the $\gamma\to\infty$ limit $M(D^\top D)^{-1/2}$ (up to scale), which drops the momentum Gram altogether. The table reports that limit.
+
+  Raw-gradient PSGD is not under-fitted here: it sits at its own fixed point, whose population score at $64\times32$ is 0.31, 0.32, 0.32 and 0.29 across the four noise levels (`population_misaligned_64x32` in the JSON), against measured 0.32, 0.33, 0.33 and 0.29. Its deficit is the statistic: the signal term in $(S^\top S+nC)^{-1/2}$ points along a basis unrelated to the curvature, while the task's Newton direction is $SH^{-1}\propto SC^{-1}$.
+
+  Fed the innovation instead, the same fitter ties PRISM-EMA's $\gamma\to\infty$ limit in all 16 misaligned settings (within 0.002), and applying the fitted factor twice, $P^2\propto C^{-1}$, reaches 0.61–0.98 of the Newton decrease, 0.31–0.44 above PRISM-EMA everywhere (table below).
+
+| misaligned setting | Muon | PRISM, $\gamma\to\infty$ | PRISM-EMA | PSGD (raw $G$) | PSGD on $D_t$, $MP$ | PSGD on $D_t$, $MP^2$ |
+|---|---|---|---|---|---|---|
+| $64\times32$, noise 0.5 | 0.101 | 0.537 | 0.619 | 0.332 | 0.619 | 0.954 |
+| $64\times32$, noise 2.0 | 0.081 | 0.403 | 0.442 | 0.293 | 0.440 | 0.861 |
+| $256\times128$, noise 0.5 | 0.084 | 0.402 | 0.439 | 0.298 | 0.438 | 0.854 |
+| $256\times128$, noise 2.0 | 0.056 | 0.199 | 0.202 | 0.165 | 0.201 | 0.605 |
+
+$MP^2$ uses a power PRISM could equally adopt ($M(D^\top D)^{-1}$); the point is which statistic and power the task rewards, not that one family can reach it and the other cannot.
+
+- **Drifting mean: PSGD and PRISM-EMA lead.** In all 16 drifting settings raw-gradient PSGD is above the best PRISM (by 0.003 to 0.014) and above Muon, and within 0.003 of PRISM-EMA. Momentum-fitted PSGD is also above Muon there (by 0.004 to 0.024), and it is the best method of all in three small, low-noise drift settings: 0.716 against PRISM-EMA's 0.698 ($32\times16$, noise 0.25), 0.679 against 0.672 ($32\times16$, noise 0.5) and 0.676 against 0.672 ($64\times32$, noise 0.25).
+- **Time-averaging helps inside PRISM too.** The EMA-averaged innovation Gram is never worse than the single-sample one (by at most $2\times10^{-5}$) and is better by up to 0.11 when the bases are misaligned and up to 0.016 under drift.
+- **Aligned bases and a stationary mean: raw-gradient PSGD over-damps.** In the 32 aligned IID and AR(1) settings, Muon and the best PRISM are within 0.005 of each other, and raw-gradient PSGD is below the best PRISM by up to 0.062, ahead only in a few high-noise settings (by at most 0.004). The reason is a statistic mismatch: raw-gradient whitening divides by the full gradient noise $n\nu$ ($n$ rows), while the momentum it is applied to carries only about a nineteenth of that noise. Fitting the same PSGD on the momentum removes the gap and lands within 0.005 of Muon in all of these settings, usually at the largest stable learning rate in the grid (0.8), so this task rewards an almost instantaneous fit, which is Muon itself.
+- **Fixed-point metric.** Raw-gradient PSGD has lower error than the best PRISM in all 64 settings (by 0.012 to 0.074), but that metric rewards hitting $\mathbb E[G^\top G]^{-1/2}$, which is what PSGD fits, so it is not evidence of a better direction.
+
+Against the task score the ranking depends on the stream: with misaligned bases PRISM-EMA and innovation-fitted PSGD tie and the squared innovation preconditioner leads, raw-gradient PSGD and PRISM-EMA lead when the mean drifts, and PRISM and Muon lead when bases align and the mean is stationary, with momentum-fitted PSGD within 0.005 of Muon. All of this is one synthetic family with one curvature convention, not an optimizer benchmark.
+
+![Task score (fraction of the Newton decrease, held-out seeds) against PRISM's $\gamma$ (0 to $\infty$) for three variants at $64\times32$, one curve per noise level; dashed lines are the tuned raw-gradient PSGD at the same noise levels, and the dotted line marks $\gamma=1/\sqrt\beta$.](../assets/images/prism_benchmark.png){fig-alt="Three panels of task score versus PRISM gamma for aligned, misaligned and drifting streams, with tuned PSGD levels as dashed lines"}
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Streams.** Signal singular values $s$ log-spaced from 8 to 0.25; noise spectrum $\nu$ log-spaced from 4 to 0.05, times a noise scale in $\{0.25,0.5,1,2\}$. Every stream type (aligned and misaligned IID, AR(1), drifting) runs at four sizes from $32\times16$ to $256\times128$. The drifting mean's frames rotate by a Stiefel step of 0.02 per observation.
+
+**Grids.** PRISM and PRISM-EMA: $\gamma\in\{0.1,0.3,0.5,0.75,1,1.054,1.5,2,3\}$, extended through 5,10,20,50,100,1000 and $\gamma\to\infty$ because the misaligned variant selected the top of the initial grid. Both PSGD variants: learning rate from $\{0.0125,\dots,1.6\}$ (eight values, doubling) and $\beta_L\in\{0,0.02,0.05,0.1,0.3,0.6,0.9,0.97,0.99,0.999\}$; PSGD is initialized from the first observed $G$.
+
+**Selection.** Every hyperparameter is selected on seeds 0–9; every reported number is a mean over held-out seeds 10–19, using observations 151–300 of each run.
+
+**Edge selections**, flagged in the JSON: PRISM's $\gamma\to\infty$ in the misaligned variant (a monotone supremum); PSGD's $\beta_L$ at 0 or 0.999 in many settings, where the score barely depends on it; and momentum-fitted PSGD in the misaligned variant, which kept selecting the smallest rate as the grid was extended down to 0.0016 (13 of 16 settings). There the fit barely leaves its scalar start, so its score tends to that of the unpreconditioned momentum, a monotone limit like PRISM's $\gamma$.
+
+**Innovation arms.** Run with `exp_prism_benchmark.py innov <i> <dir>` for the 16 misaligned settings and merged into the JSON under `innovation` with `merge_innov`; learning rate from $\{0.003125,\dots,0.4\}$ (doubling, extended past any edge; every selection is interior: 0.05 for $MP$, 0.025 or 0.05 for $MP^2$) and $\beta_L\in\{0,0.9,0.999\}$ ($MP$ selects 0.999 and $MP^2$ mostly 0, the ends of that short ladder). The momentum-fitted PSGD extension down to 0.0016 is the script's `entry_lowlr` subcommand.
+
+**Older scripts.** [`run_prism_extended.py`](../src/implementations/run_prism_extended.py) and [`run_prism_final.py`](../src/implementations/run_prism_final.py) use only the fixed-point metric, initialize PSGD from the clean signal, and tune PSGD on a subset of its evaluation seeds; their CSVs remain in the repository, but no number above comes from them.
+:::
+
+## Summary
+
+PRISM appends an innovation Gram to Muon's momentum Gram to obtain SNR-aware damping; at $\gamma^2=1/\beta$ the augmented Gram estimates the raw gradient second moment for any stationary stream. PSGD's Criterion 3 fits a preconditioner from noisy secant statistics, and under the stated assumptions its optimum yields a gain law of the same shape. In PSGD the noise enters through the fitted objective; in PRISM, through an added term with its own weight $\gamma$.
+
+## Formal Verification
+
+The algebraic claims are verified in Lean 4 ([`lean-proofs/`](../lean-proofs/README.md)):
+
+| Claim | Lean theorem |
+|-------|--------------|
+| SNR gain formula $\sqrt{s}/\sqrt{s+n} = 1/\sqrt{1+n/s}$ | [`snr_gain_formula`](../lean-proofs/PsgdProofs/StochasticClaims.lean) |
+| $0 < \rho \leq 1$ for $n \ge 0$, with $\rho = 1$ iff $n = 0$ | [`snr_gain_bounds_nonneg`](../lean-proofs/PsgdProofs/AuditScalars.lean) |
+| Monotonicity in noise: $n_1 < n_2 \Rightarrow \rho(n_1) > \rho(n_2)$ | [`snr_gain_monotone_in_noise`](../lean-proofs/PsgdProofs/StochasticClaims.lean) |
+| Riccati algebraic expansion of $(H\delta\theta+\varepsilon)(H\delta\theta+\varepsilon)^\top$ | [`riccati_algebraic_expansion`](../lean-proofs/PsgdProofs/StochasticClaims.lean) |
+| Signal factorization $(Hv)(Hv)^\top = H\,vv^\top H^\top$ | [`signal_outer_product_factors`](../lean-proofs/PsgdProofs/MomentFramework.lean) |
+
+The probabilistic step (independence kills cross terms under $\mathbb{E}$), the stationary-EMA covariance calculation, and the identification of empirical PRISM statistics with any population model are not formalized. The Lean results prove the scalar gain identities and the matrix expansion, not the probabilistic equivalence. The $\gamma^2=1/\beta$ calibration and the benchmark come from [`exp_prism_benchmark.py`](../src/implementations/exp_prism_benchmark.py) and [`prism_benchmark.json`](../assets/images/prism_benchmark.json).
+
+## References
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202)
+
+Li, X. (2018). Preconditioner on Matrix Lie Group for SGD. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232)
+
+Carlson, D., et al. (2015). Preconditioned Spectral Descent for Deep Learning. NeurIPS.
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858v5](https://arxiv.org/abs/2402.11858v5)
+
+Jordan, K. (2024). Muon: An optimizer for hidden layers in neural networks. [kellerjordan.github.io/posts/muon](https://kellerjordan.github.io/posts/muon/)
+
+Yang, Y. (2026). PRISM: Structured Optimization via Anisotropic Spectral Shaping. [arXiv:2602.03096](https://arxiv.org/abs/2602.03096)
+
+Cesista, F. L. (2026). [Bidirectional-PRISM: Kronecker-Factored Optimization via Anisotropic Spectral Shaping](https://leloykun.github.io/ponder/shampoo-prism/).

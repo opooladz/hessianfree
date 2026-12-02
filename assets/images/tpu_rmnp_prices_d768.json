@@ -1,0 +1,4030 @@
+{
+ "protocol": "Muon momentum buffers (beta 0.95 EMA) of every body matrix (7 kinds x 12 layers) of TPU run ppop_d768_b256_s1 (d768 L12 FF2048, 134M params, FineWeb-Edu, batch 256x1024 tokens, 2000 steps, Muon lr 0.04, seed 1) at steps 1000 and 2000; exp_rmnp_lm.matrix_prices / r_avg (verbatim copies) in float64 on the torch (out, in) layout (rows = output units)",
+ "snapshots": {
+  "1000": {
+   "summary": {
+    "n": 84,
+    "r_avg_global": 9.123060629564465,
+    "r_avg_range": [
+     1.7935999880007027,
+     26.408906394579393
+    ],
+    "price_one_sided_pct_mean": 92.1508378934867,
+    "price_one_sided_pct_range": [
+     14.870261539059767,
+     231.58008878466492
+    ],
+    "price_two_sided_pct_mean": 85.08215444473561,
+    "pin_recovery_pct_mean": 9.599948696327358,
+    "over_dense2_mean_pct": {
+     "muon_best_pin": 19.52535302788506,
+     "dense1_left_pin": 29.110372973742837,
+     "diag2": 134.34289792121365,
+     "rmnp": 143.65441367077625
+    },
+    "over_dense2_range_pct": {
+     "muon_best_pin": [
+      4.799202505630018,
+      46.79596178712023
+     ],
+     "dense1_left_pin": [
+      6.887967440216716,
+      79.25132515561494
+     ],
+     "diag2": [
+      72.09760281032808,
+      340.72932963245285
+     ],
+     "rmnp": [
+      76.77405685883231,
+      358.60476723642023
+     ]
+    },
+    "by_kind": {
+     "wd": {
+      "shape_torch": [
+       768,
+       2048
+      ],
+      "r_avg_mean": 19.081220675202864,
+      "price_one_sided_pct_mean": 21.58197107585782,
+      "price_one_sided_pct_range": [
+       14.870261539059767,
+       46.45787199786166
+      ],
+      "price_two_sided_pct_mean": 15.823909475177777,
+      "over_dense2_muon_best_pin_pct_mean": 5.996626289504872,
+      "over_dense2_dense1_left_pin_pct_mean": 73.09176591050932,
+      "over_dense2_diag2_pct_mean": 100.60414290204342,
+      "over_dense2_rmnp_pct_mean": 110.68973474605384,
+      "over_dense2_muon_best_pin_pct_range": [
+       4.799202505630018,
+       9.768570587242762
+      ],
+      "over_dense2_diag2_pct_range": [
+       93.09662730612116,
+       128.39078800859224
+      ],
+      "over_dense2_rmnp_pct_range": [
+       96.58480851164286,
+       162.52767635088134
+      ]
+     },
+     "wg": {
+      "shape_torch": [
+       2048,
+       768
+      ],
+      "r_avg_mean": 8.44918282964444,
+      "price_one_sided_pct_mean": 134.44283948578394,
+      "price_one_sided_pct_range": [
+       101.6935925523454,
+       221.78320999092725
+      ],
+      "price_two_sided_pct_mean": 130.4093498593942,
+      "over_dense2_muon_best_pin_pct_mean": 11.79544492834725,
+      "over_dense2_dense1_left_pin_pct_mean": 11.79544492834725,
+      "over_dense2_diag2_pct_mean": 160.23309500697846,
+      "over_dense2_rmnp_pct_mean": 164.77423076581618,
+      "over_dense2_muon_best_pin_pct_range": [
+       6.887967440216716,
+       38.62428160785669
+      ],
+      "over_dense2_diag2_pct_range": [
+       109.18105969297274,
+       340.72932963245285
+      ],
+      "over_dense2_rmnp_pct_range": [
+       116.6119050060484,
+       346.0696631846238
+      ]
+     },
+     "wk": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 9.741564936952031,
+      "price_one_sided_pct_mean": 63.22873667279831,
+      "price_one_sided_pct_range": [
+       46.65905854662344,
+       107.05016889693029
+      ],
+      "price_two_sided_pct_mean": 61.36494050745165,
+      "over_dense2_muon_best_pin_pct_mean": 25.560690410486174,
+      "over_dense2_dense1_left_pin_pct_mean": 25.560690410486174,
+      "over_dense2_diag2_pct_mean": 103.47952256043885,
+      "over_dense2_rmnp_pct_mean": 105.82342253861954,
+      "over_dense2_muon_best_pin_pct_range": [
+       18.896232638896368,
+       39.686731715374265
+      ],
+      "over_dense2_diag2_pct_range": [
+       72.09760281032808,
+       185.240166769061
+      ],
+      "over_dense2_rmnp_pct_range": [
+       76.77405685883231,
+       189.22161394328432
+      ]
+     },
+     "wo": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 8.091765646662601,
+      "price_one_sided_pct_mean": 73.52895344847386,
+      "price_one_sided_pct_range": [
+       59.00344488447638,
+       130.9775710510555
+      ],
+      "price_two_sided_pct_mean": 61.208763614385994,
+      "over_dense2_muon_best_pin_pct_mean": 23.551742511750337,
+      "over_dense2_dense1_left_pin_pct_mean": 23.551742511750337,
+      "over_dense2_diag2_pct_mean": 99.71833006139441,
+      "over_dense2_rmnp_pct_mean": 115.08886185760953,
+      "over_dense2_muon_best_pin_pct_range": [
+       20.18609530120567,
+       33.783690295270006
+      ],
+      "over_dense2_diag2_pct_range": [
+       77.5072460951967,
+       174.85434493166858
+      ],
+      "over_dense2_rmnp_pct_range": [
+       91.37511099739848,
+       209.01031830648125
+      ]
+     },
+     "wq": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 6.836841784588017,
+      "price_one_sided_pct_mean": 73.05949327051148,
+      "price_one_sided_pct_range": [
+       50.54360707506739,
+       121.59647964049137
+      ],
+      "price_two_sided_pct_mean": 68.7457693395616,
+      "over_dense2_muon_best_pin_pct_mean": 26.40985684108911,
+      "over_dense2_dense1_left_pin_pct_mean": 26.40985684108911,
+      "over_dense2_diag2_pct_mean": 114.6211132516194,
+      "over_dense2_rmnp_pct_mean": 120.09787997118012,
+      "over_dense2_muon_best_pin_pct_range": [
+       19.218774077758685,
+       43.9717506936005
+      ],
+      "over_dense2_diag2_pct_range": [
+       72.25406255639096,
+       210.44210523147424
+      ],
+      "over_dense2_rmnp_pct_range": [
+       82.26383116676118,
+       219.03633121380338
+      ]
+     },
+     "wu": {
+      "shape_torch": [
+       2048,
+       768
+      ],
+      "r_avg_mean": 8.299399870113772,
+      "price_one_sided_pct_mean": 136.16685185098305,
+      "price_one_sided_pct_range": [
+       103.34553647789156,
+       220.4253604543303
+      ],
+      "price_two_sided_pct_mean": 132.00711496815333,
+      "over_dense2_muon_best_pin_pct_mean": 12.248392023943113,
+      "over_dense2_dense1_left_pin_pct_mean": 12.248392023943113,
+      "over_dense2_diag2_pct_mean": 162.96459463898807,
+      "over_dense2_rmnp_pct_mean": 167.65843421161676,
+      "over_dense2_muon_best_pin_pct_range": [
+       7.424127375093368,
+       39.137639333898115
+      ],
+      "over_dense2_diag2_pct_range": [
+       113.80997371867488,
+       340.72624994443095
+      ],
+      "over_dense2_rmnp_pct_range": [
+       118.44216811757715,
+       345.83228236328904
+      ]
+     },
+     "wv": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 3.3614486637875136,
+      "price_one_sided_pct_mean": 143.0470194499984,
+      "price_one_sided_pct_range": [
+       79.14020555471207,
+       231.58008878466492
+      ],
+      "price_two_sided_pct_mean": 126.01523334902477,
+      "over_dense2_muon_best_pin_pct_mean": 31.11471819007456,
+      "over_dense2_dense1_left_pin_pct_mean": 31.11471819007456,
+      "over_dense2_diag2_pct_mean": 198.7794870270329,
+      "over_dense2_rmnp_pct_mean": 221.44833160453788,
+      "over_dense2_muon_best_pin_pct_range": [
+       22.18464007787504,
+       46.79596178712023
+      ],
+      "over_dense2_diag2_pct_range": [
+       98.13960832875006,
+       312.7367004003367
+      ],
+      "over_dense2_rmnp_pct_range": [
+       118.88181539179045,
+       358.60476723642023
+      ]
+     }
+    }
+   },
+   "matrices": [
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.8605378780937272,
+     "c_muon_best_pin": 0.9403234354591877,
+     "c_dense1_left_pin": 1.5355417400372802,
+     "c_rmnp": 2.0773384202844807,
+     "c_diag2": 1.8991470126100092,
+     "r_avg": 10.104016827755371,
+     "price_rmnp_over_dense1_left_pct": 35.28374814702508,
+     "price_diag2_over_dense1_left_pct": 23.679282893599577,
+     "pin_recovery_pct": 32.88898108293498,
+     "over_dense2_muon_best_pin_pct": 9.271591570402734,
+     "over_dense2_dense1_left_pin_pct": 78.43976181952954,
+     "over_dense2_diag2_pct": 120.69301781544122,
+     "over_dense2_rmnp_pct": 141.39999797408373,
+     "seconds": 1.820141077041626,
+     "name": "wd_L0"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7292820302103378,
+     "c_muon_best_pin": 0.7665031160661583,
+     "c_dense1_left_pin": 1.2516943470769326,
+     "c_rmnp": 1.4581847547552558,
+     "c_diag2": 1.4082190038857698,
+     "r_avg": 22.29106011642538,
+     "price_rmnp_over_dense1_left_pct": 16.496871473498132,
+     "price_diag2_over_dense1_left_pct": 12.505022266367778,
+     "pin_recovery_pct": 24.197613550806718,
+     "over_dense2_muon_best_pin_pct": 5.103798573658163,
+     "over_dense2_dense1_left_pin_pct": 71.63378435581663,
+     "over_dense2_diag2_pct": 93.09662730612116,
+     "over_dense2_rmnp_pct": 99.94798916609663,
+     "seconds": 2.3342041969299316,
+     "name": "wd_L1"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7483021097920746,
+     "c_muon_best_pin": 0.7963737224005153,
+     "c_dense1_left_pin": 1.3004728429614136,
+     "c_rmnp": 1.5765282341209066,
+     "c_diag2": 1.5351294244143285,
+     "r_avg": 18.772189318157867,
+     "price_rmnp_over_dense1_left_pct": 21.227309178626484,
+     "price_diag2_over_dense1_left_pct": 18.04394322595458,
+     "pin_recovery_pct": 14.99655903574062,
+     "over_dense2_muon_best_pin_pct": 6.424091550643635,
+     "over_dense2_dense1_left_pin_pct": 73.78981375887966,
+     "over_dense2_diag2_pct": 105.1483490860241,
+     "over_dense2_rmnp_pct": 110.6807148464362,
+     "seconds": 2.7468857765197754,
+     "name": "wd_L10"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.8357278522887628,
+     "c_muon_best_pin": 0.9173665174568385,
+     "c_dense1_left_pin": 1.4980532499221675,
+     "c_rmnp": 2.1940169112308148,
+     "c_diag2": 1.908725427449589,
+     "r_avg": 6.547580507962583,
+     "price_rmnp_over_dense1_left_pct": 46.45787199786166,
+     "price_diag2_over_dense1_left_pct": 27.41372361421454,
+     "pin_recovery_pct": 40.992295954760216,
+     "over_dense2_muon_best_pin_pct": 9.768570587242762,
+     "over_dense2_dense1_left_pin_pct": 79.25132515561494,
+     "over_dense2_diag2_pct": 128.39078800859224,
+     "over_dense2_rmnp_pct": 162.52767635088134,
+     "seconds": 2.5071780681610107,
+     "name": "wd_L11"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7166352777261813,
+     "c_muon_best_pin": 0.7533010964320235,
+     "c_dense1_left_pin": 1.230135539291709,
+     "c_rmnp": 1.4477572324427024,
+     "c_diag2": 1.3844465426103345,
+     "r_avg": 18.70585150779932,
+     "price_rmnp_over_dense1_left_pct": 17.690871143865674,
+     "price_diag2_over_dense1_left_pct": 12.544227720424619,
+     "pin_recovery_pct": 29.092085865006464,
+     "over_dense2_muon_best_pin_pct": 5.116384839744353,
+     "over_dense2_dense1_left_pin_pct": 71.65433764226867,
+     "over_dense2_diag2_pct": 93.18704864810141,
+     "over_dense2_rmnp_pct": 102.02148532741853,
+     "seconds": 2.5797152519226074,
+     "name": "wd_L2"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.6999579010161381,
+     "c_muon_best_pin": 0.7368429113887034,
+     "c_dense1_left_pin": 1.2032594356594157,
+     "c_rmnp": 1.4306709802174178,
+     "c_diag2": 1.361453627309137,
+     "r_avg": 16.742383411942324,
+     "price_rmnp_over_dense1_left_pct": 18.89962694814647,
+     "price_diag2_over_dense1_left_pct": 13.147139092495632,
+     "pin_recovery_pct": 30.43704445295941,
+     "over_dense2_muon_best_pin_pct": 5.2696041174789015,
+     "over_dense2_dense1_left_pin_pct": 71.90454367507363,
+     "over_dense2_diag2_pct": 94.50507313835546,
+     "over_dense2_rmnp_pct": 104.39386113657605,
+     "seconds": 2.7961387634277344,
+     "name": "wd_L3"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.708442562156315,
+     "c_muon_best_pin": 0.7498617233952657,
+     "c_dense1_left_pin": 1.2245190666416135,
+     "c_rmnp": 1.515258315596054,
+     "c_diag2": 1.3966022378782201,
+     "r_avg": 12.047305970836453,
+     "price_rmnp_over_dense1_left_pct": 23.743137765247447,
+     "price_diag2_over_dense1_left_pct": 14.053123052511127,
+     "pin_recovery_pct": 40.81185397036899,
+     "over_dense2_muon_best_pin_pct": 5.846509435130715,
+     "over_dense2_dense1_left_pin_pct": 72.84662611383706,
+     "over_dense2_diag2_pct": 97.13697517372842,
+     "over_dense2_rmnp_pct": 113.88583867462758,
+     "seconds": 2.7672901153564453,
+     "name": "wd_L4"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.685056455431208,
+     "c_muon_best_pin": 0.7186943200100672,
+     "c_dense1_left_pin": 1.1736229100407938,
+     "c_rmnp": 1.358852129631416,
+     "c_diag2": 1.328613674225075,
+     "r_avg": 23.507298593225368,
+     "price_rmnp_over_dense1_left_pct": 15.782686074540235,
+     "price_diag2_over_dense1_left_pct": 13.206180865955815,
+     "pin_recovery_pct": 16.324884093973683,
+     "over_dense2_muon_best_pin_pct": 4.910232479699193,
+     "over_dense2_dense1_left_pin_pct": 71.31769224801454,
+     "over_dense2_diag2_pct": 93.9422165416689,
+     "over_dense2_rmnp_pct": 98.35622580566563,
+     "seconds": 2.7952280044555664,
+     "name": "wd_L5"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.6780448145226664,
+     "c_muon_best_pin": 0.7108502673075855,
+     "c_dense1_left_pin": 1.1608136256164077,
+     "c_rmnp": 1.3365154472745406,
+     "c_diag2": 1.3129435483613114,
+     "r_avg": 25.733537649918947,
+     "price_rmnp_over_dense1_left_pct": 15.136092287410301,
+     "price_diag2_over_dense1_left_pct": 13.105456327161972,
+     "pin_recovery_pct": 13.415853456029371,
+     "over_dense2_muon_best_pin_pct": 4.838242558939654,
+     "over_dense2_dense1_left_pin_pct": 71.20013319969173,
+     "over_dense2_diag2_pct": 93.63669188822047,
+     "over_dense2_rmnp_pct": 97.11314335696645,
+     "seconds": 2.790687084197998,
+     "name": "wd_L6"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.6729262222679743,
+     "c_muon_best_pin": 0.7052213143881003,
+     "c_dense1_left_pin": 1.151621583990482,
+     "c_rmnp": 1.3228707254701295,
+     "c_diag2": 1.3014787988142449,
+     "r_avg": 26.408906394579393,
+     "price_rmnp_over_dense1_left_pct": 14.870261539059767,
+     "price_diag2_over_dense1_left_pct": 13.012713282473653,
+     "pin_recovery_pct": 12.49169862753852,
+     "over_dense2_muon_best_pin_pct": 4.799202505630018,
+     "over_dense2_dense1_left_pin_pct": 71.1363810595986,
+     "over_dense2_diag2_pct": 93.40586764888572,
+     "over_dense2_rmnp_pct": 96.58480851164286,
+     "seconds": 2.635423183441162,
+     "name": "wd_L7"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.6888664030695272,
+     "c_muon_best_pin": 0.7233877569547325,
+     "c_dense1_left_pin": 1.181287260477032,
+     "c_rmnp": 1.3652556787828845,
+     "c_diag2": 1.343717502929263,
+     "r_avg": 25.58365198188609,
+     "price_rmnp_over_dense1_left_pct": 15.57355475344428,
+     "price_diag2_over_dense1_left_pct": 13.750274627243321,
+     "pin_recovery_pct": 11.707539833175982,
+     "over_dense2_muon_best_pin_pct": 5.011327846935371,
+     "over_dense2_dense1_left_pin_pct": 71.48278029140648,
+     "over_dense2_diag2_pct": 95.06213351990716,
+     "over_dense2_rmnp_pct": 98.18874497281723,
+     "seconds": 2.7918972969055176,
+     "name": "wd_L8"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7185797719434897,
+     "c_muon_best_pin": 0.7588199474903975,
+     "c_dense1_left_pin": 1.2391477853313326,
+     "c_rmnp": 1.4599840147172964,
+     "c_diag2": 1.4302965756714054,
+     "r_avg": 22.530865821945294,
+     "price_rmnp_over_dense1_left_pct": 17.82162160156829,
+     "price_diag2_over_dense1_left_pct": 15.425826733730716,
+     "pin_recovery_pct": 13.443192327833644,
+     "over_dense2_muon_best_pin_pct": 5.59995940855296,
+     "over_dense2_dense1_left_pin_pct": 72.44401160638033,
+     "over_dense2_diag2_pct": 99.04492604947505,
+     "over_dense2_rmnp_pct": 103.17633082943394,
+     "seconds": 2.6603851318359375,
+     "name": "wd_L9"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.3101914802705287,
+     "c_muon_best_pin": 0.4300007111337969,
+     "c_dense1_left_pin": 0.4300007111337969,
+     "c_rmnp": 1.383670091270146,
+     "c_diag2": 1.3671048315732834,
+     "r_avg": 6.722098476112496,
+     "price_rmnp_over_dense1_left_pct": 221.78320999092725,
+     "price_diag2_over_dense1_left_pct": 217.93083038597624,
+     "pin_recovery_pct": 1.737002366008043,
+     "over_dense2_muon_best_pin_pct": 38.62428160785669,
+     "over_dense2_dense1_left_pin_pct": 38.62428160785669,
+     "over_dense2_diag2_pct": 340.72932963245285,
+     "over_dense2_rmnp_pct": 346.0696631846238,
+     "seconds": 1.5104737281799316,
+     "name": "wg_L0"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5353500881119139,
+     "c_muon_best_pin": 0.6212821697810526,
+     "c_dense1_left_pin": 0.6212821697810526,
+     "c_rmnp": 1.7506613928371502,
+     "c_diag2": 1.6998701626238546,
+     "r_avg": 4.555793682086167,
+     "price_rmnp_over_dense1_left_pct": 181.78201113579436,
+     "price_diag2_over_dense1_left_pct": 173.60678372967143,
+     "pin_recovery_pct": 4.497269754605066,
+     "over_dense2_muon_best_pin_pct": 16.05156767083127,
+     "over_dense2_dense1_left_pin_pct": 16.05156767083127,
+     "over_dense2_diag2_pct": 217.5249617720246,
+     "over_dense2_rmnp_pct": 227.01244133748568,
+     "seconds": 1.6766886711120605,
+     "name": "wg_L1"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6618504026791753,
+     "c_muon_best_pin": 0.7074384429186601,
+     "c_dense1_left_pin": 0.7074384429186601,
+     "c_rmnp": 1.433646765533564,
+     "c_diag2": 1.4122356381752514,
+     "r_avg": 12.287508067958381,
+     "price_rmnp_over_dense1_left_pct": 102.65321737659681,
+     "price_diag2_over_dense1_left_pct": 99.62664629148908,
+     "pin_recovery_pct": 2.9483450810941187,
+     "over_dense2_muon_best_pin_pct": 6.887967440216716,
+     "over_dense2_dense1_left_pin_pct": 6.887967440216716,
+     "over_dense2_diag2_pct": 113.37686469004343,
+     "over_dense2_rmnp_pct": 116.6119050060484,
+     "seconds": 1.7623581886291504,
+     "name": "wg_L10"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7117673406770555,
+     "c_muon_best_pin": 0.7656001145732729,
+     "c_dense1_left_pin": 0.7656001145732729,
+     "c_rmnp": 1.5441663756677066,
+     "c_diag2": 1.488882465776756,
+     "r_avg": 11.526917753686773,
+     "price_rmnp_over_dense1_left_pct": 101.6935925523454,
+     "price_diag2_over_dense1_left_pct": 94.47260226791153,
+     "pin_recovery_pct": 7.100732802528296,
+     "over_dense2_muon_best_pin_pct": 7.563254285453728,
+     "over_dense2_dense1_left_pin_pct": 7.563254285453728,
+     "over_dense2_diag2_pct": 109.18105969297274,
+     "over_dense2_rmnp_pct": 116.94819183454625,
+     "seconds": 2.4007654190063477,
+     "name": "wg_L11"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6434287940260032,
+     "c_muon_best_pin": 0.720307433317278,
+     "c_dense1_left_pin": 0.720307433317278,
+     "c_rmnp": 1.8514797914284167,
+     "c_diag2": 1.804013298143282,
+     "r_avg": 4.981220430003763,
+     "price_rmnp_over_dense1_left_pct": 157.04021724469484,
+     "price_diag2_over_dense1_left_pct": 150.45046249698464,
+     "pin_recovery_pct": 4.1962211103174,
+     "over_dense2_muon_best_pin_pct": 11.948274619517242,
+     "over_dense2_dense1_left_pin_pct": 11.948274619517242,
+     "over_dense2_diag2_pct": 180.37497154197538,
+     "over_dense2_rmnp_pct": 187.7520882836947,
+     "seconds": 1.681612253189087,
+     "name": "wg_L2"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6599533870407339,
+     "c_muon_best_pin": 0.7275932404769856,
+     "c_dense1_left_pin": 0.7275932404769856,
+     "c_rmnp": 1.7508335107991513,
+     "c_diag2": 1.7162060315032148,
+     "r_avg": 5.940208195182318,
+     "price_rmnp_over_dense1_left_pct": 140.63355916437098,
+     "price_diag2_over_dense1_left_pct": 135.87437815916596,
+     "pin_recovery_pct": 3.38410051874073,
+     "over_dense2_muon_best_pin_pct": 10.249186497784695,
+     "over_dense2_dense1_left_pin_pct": 10.249186497784695,
+     "over_dense2_diag2_pct": 160.04958307718883,
+     "over_dense2_rmnp_pct": 165.29654141938445,
+     "seconds": 1.6923701763153076,
+     "name": "wg_L3"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6703554131390895,
+     "c_muon_best_pin": 0.7347901321153012,
+     "c_dense1_left_pin": 0.7347901321153012,
+     "c_rmnp": 1.7113808753439892,
+     "c_diag2": 1.6836223640691341,
+     "r_avg": 6.590838788373762,
+     "price_rmnp_over_dense1_left_pct": 132.9074385385791,
+     "price_diag2_over_dense1_left_pct": 129.12969166071284,
+     "pin_recovery_pct": 2.8423893496146793,
+     "over_dense2_muon_best_pin_pct": 9.61202337048069,
+     "over_dense2_dense1_left_pin_pct": 9.61202337048069,
+     "over_dense2_diag2_pct": 151.1536911718509,
+     "over_dense2_rmnp_pct": 155.29455596249525,
+     "seconds": 1.7972655296325684,
+     "name": "wg_L4"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6583107266272679,
+     "c_muon_best_pin": 0.7179557763169295,
+     "c_dense1_left_pin": 0.7179557763169295,
+     "c_rmnp": 1.6148827196808615,
+     "c_diag2": 1.5955107107485793,
+     "r_avg": 7.778444357829195,
+     "price_rmnp_over_dense1_left_pct": 124.92788176524103,
+     "price_diag2_over_dense1_left_pct": 122.22966419094146,
+     "pin_recovery_pct": 2.159820158777627,
+     "over_dense2_muon_best_pin_pct": 9.060318672800905,
+     "over_dense2_dense1_left_pin_pct": 9.060318672800905,
+     "over_dense2_diag2_pct": 142.3643799521361,
+     "over_dense2_rmnp_pct": 145.3070646371527,
+     "seconds": 2.4824328422546387,
+     "name": "wg_L5"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6508105195180479,
+     "c_muon_best_pin": 0.7057780166421385,
+     "c_dense1_left_pin": 0.7057780166421385,
+     "c_rmnp": 1.541756225644396,
+     "c_diag2": 1.526606146197473,
+     "r_avg": 8.706761128113673,
+     "price_rmnp_over_dense1_left_pct": 118.4477540090536,
+     "price_diag2_over_dense1_left_pct": 116.30117546882047,
+     "pin_recovery_pct": 1.8122576980809946,
+     "over_dense2_muon_best_pin_pct": 8.446006245380952,
+     "over_dense2_dense1_left_pin_pct": 8.446006245380952,
+     "over_dense2_diag2_pct": 134.56998625774946,
+     "over_dense2_rmnp_pct": 136.89786495555268,
+     "seconds": 2.477739095687866,
+     "name": "wg_L6"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6384236072431594,
+     "c_muon_best_pin": 0.6901549517838377,
+     "c_dense1_left_pin": 0.6901549517838377,
+     "c_rmnp": 1.4758438347945446,
+     "c_diag2": 1.4626965721094503,
+     "r_avg": 9.996460016956664,
+     "price_rmnp_over_dense1_left_pct": 113.84238872443697,
+     "price_diag2_over_dense1_left_pct": 111.93741613080233,
+     "pin_recovery_pct": 1.6733420784464885,
+     "over_dense2_muon_best_pin_pct": 8.10298114821671,
+     "over_dense2_dense1_left_pin_pct": 8.10298114821671,
+     "over_dense2_diag2_pct": 129.11066500589885,
+     "over_dense2_rmnp_pct": 131.16999716967436,
+     "seconds": 2.517695188522339,
+     "name": "wg_L7"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6412202618776693,
+     "c_muon_best_pin": 0.6906377658590037,
+     "c_dense1_left_pin": 0.6906377658590037,
+     "c_rmnp": 1.4562919715403373,
+     "c_diag2": 1.4419582167568177,
+     "r_avg": 10.70241314530027,
+     "price_rmnp_over_dense1_left_pct": 110.86190815658998,
+     "price_diag2_over_dense1_left_pct": 108.78647071425846,
+     "pin_recovery_pct": 1.8720924768857528,
+     "over_dense2_muon_best_pin_pct": 7.706790773676792,
+     "over_dense2_dense1_left_pin_pct": 7.706790773676792,
+     "over_dense2_diag2_pct": 124.87720717595032,
+     "over_dense2_rmnp_pct": 127.11259423960088,
+     "seconds": 2.5275542736053467,
+     "name": "wg_L8"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6445167459068508,
+     "c_muon_best_pin": 0.6915193336106321,
+     "c_dense1_left_pin": 0.6915193336106321,
+     "c_rmnp": 1.4296532605856123,
+     "c_diag2": 1.414613971191387,
+     "r_avg": 11.601529914129829,
+     "price_rmnp_over_dense1_left_pct": 106.74089517077695,
+     "price_diag2_over_dense1_left_pct": 104.56607681599566,
+     "pin_recovery_pct": 2.0374743450499935,
+     "over_dense2_muon_best_pin_pct": 7.2926868079505835,
+     "over_dense2_dense1_left_pin_pct": 7.2926868079505835,
+     "over_dense2_diag2_pct": 119.48444011349784,
+     "over_dense2_rmnp_pct": 121.81786115953514,
+     "seconds": 2.2587666511535645,
+     "name": "wg_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.10122193435711431,
+     "c_muon_best_pin": 0.1284914525656153,
+     "c_dense1_left_pin": 0.1284914525656153,
+     "c_rmnp": 0.2246292448153282,
+     "c_diag2": 0.22358814925820414,
+     "r_avg": 9.368219386727821,
+     "price_rmnp_over_dense1_left_pct": 74.82037935606593,
+     "price_diag2_over_dense1_left_pct": 74.01013436596249,
+     "pin_recovery_pct": 1.0829201844159992,
+     "over_dense2_muon_best_pin_pct": 26.94032511994213,
+     "over_dense2_dense1_left_pin_pct": 26.94032511994213,
+     "over_dense2_diag2_pct": 120.88903030580092,
+     "over_dense2_rmnp_pct": 121.91755793050629,
+     "seconds": 0.5715928077697754,
+     "name": "wk_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.09028467333112357,
+     "c_muon_best_pin": 0.12611570941614864,
+     "c_dense1_left_pin": 0.12611570941614864,
+     "c_rmnp": 0.2611227893516976,
+     "c_diag2": 0.2575281527765988,
+     "r_avg": 6.115957477409758,
+     "price_rmnp_over_dense1_left_pct": 107.05016889693029,
+     "price_diag2_over_dense1_left_pct": 104.19990020975396,
+     "pin_recovery_pct": 2.6625541244317192,
+     "over_dense2_muon_best_pin_pct": 39.686731715374265,
+     "over_dense2_dense1_left_pin_pct": 39.686731715374265,
+     "over_dense2_diag2_pct": 185.240166769061,
+     "over_dense2_rmnp_pct": 189.22161394328432,
+     "seconds": 0.571843147277832,
+     "name": "wk_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.14968152245389618,
+     "c_muon_best_pin": 0.1804171540660065,
+     "c_dense1_left_pin": 0.1804171540660065,
+     "c_rmnp": 0.2645980996098163,
+     "c_diag2": 0.2609367290787609,
+     "r_avg": 13.51750606794736,
+     "price_rmnp_over_dense1_left_pct": 46.65905854662344,
+     "price_diag2_over_dense1_left_pct": 44.629666967973534,
+     "pin_recovery_pct": 4.349405328489567,
+     "over_dense2_muon_best_pin_pct": 20.53401856703942,
+     "over_dense2_dense1_left_pin_pct": 20.53401856703942,
+     "over_dense2_diag2_pct": 74.3279496366245,
+     "over_dense2_rmnp_pct": 76.77405685883231,
+     "seconds": 0.5887153148651123,
+     "name": "wk_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.13925594980876804,
+     "c_muon_best_pin": 0.16557007804813761,
+     "c_dense1_left_pin": 0.16557007804813761,
+     "c_rmnp": 0.24649672074625348,
+     "c_diag2": 0.23965615139164345,
+     "r_avg": 12.415409040627372,
+     "price_rmnp_over_dense1_left_pct": 48.877577187942954,
+     "price_diag2_over_dense1_left_pct": 44.74605207467871,
+     "pin_recovery_pct": 8.452802595713376,
+     "over_dense2_muon_best_pin_pct": 18.896232638896368,
+     "over_dense2_dense1_left_pin_pct": 18.896232638896368,
+     "over_dense2_diag2_pct": 72.09760281032808,
+     "over_dense2_rmnp_pct": 77.00983052052918,
+     "seconds": 0.5776882171630859,
+     "name": "wk_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.12394878052613402,
+     "c_muon_best_pin": 0.16045783295145605,
+     "c_dense1_left_pin": 0.16045783295145605,
+     "c_rmnp": 0.30287666929150886,
+     "c_diag2": 0.2986710147471404,
+     "r_avg": 6.426205213229839,
+     "price_rmnp_over_dense1_left_pct": 88.75779618882137,
+     "price_diag2_over_dense1_left_pct": 86.13676207225019,
+     "pin_recovery_pct": 2.9530184717466867,
+     "over_dense2_muon_best_pin_pct": 29.454950884026054,
+     "over_dense2_dense1_left_pin_pct": 29.454950884026054,
+     "over_dense2_diag2_pct": 140.96325391774795,
+     "over_dense2_rmnp_pct": 144.3563123460087,
+     "seconds": 0.5830051898956299,
+     "name": "wk_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1729778010358362,
+     "c_muon_best_pin": 0.21991037370579525,
+     "c_dense1_left_pin": 0.21991037370579525,
+     "c_rmnp": 0.3756702970121413,
+     "c_diag2": 0.37125210796476,
+     "r_avg": 7.125813937750162,
+     "price_rmnp_over_dense1_left_pct": 70.82882025143924,
+     "price_diag2_over_dense1_left_pct": 68.81973401647512,
+     "pin_recovery_pct": 2.836537765039638,
+     "over_dense2_muon_best_pin_pct": 27.13213625616382,
+     "over_dense2_dense1_left_pin_pct": 27.13213625616382,
+     "over_dense2_diag2_pct": 114.6241342771185,
+     "over_dense2_rmnp_pct": 117.17832852685692,
+     "seconds": 0.5786066055297852,
+     "name": "wk_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18926244121925456,
+     "c_muon_best_pin": 0.23867857798000847,
+     "c_dense1_left_pin": 0.23867857798000847,
+     "c_rmnp": 0.39087818983649236,
+     "c_diag2": 0.38725396686879965,
+     "r_avg": 8.142621095488211,
+     "price_rmnp_over_dense1_left_pct": 63.767604593836666,
+     "price_diag2_over_dense1_left_pct": 62.24915120000243,
+     "pin_recovery_pct": 2.3812300987404376,
+     "over_dense2_muon_best_pin_pct": 26.109848548084017,
+     "over_dense2_dense1_left_pin_pct": 26.109848548084017,
+     "over_dense2_diag2_pct": 104.6121588488749,
+     "over_dense2_rmnp_pct": 106.52707812411249,
+     "seconds": 0.5723140239715576,
+     "name": "wk_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.19794087399927057,
+     "c_muon_best_pin": 0.244370028911911,
+     "c_dense1_left_pin": 0.244370028911911,
+     "c_rmnp": 0.39145974244763054,
+     "c_diag2": 0.38814066857922364,
+     "r_avg": 8.672418361231317,
+     "price_rmnp_over_dense1_left_pct": 60.19138852282967,
+     "price_diag2_over_dense1_left_pct": 58.833172098669344,
+     "pin_recovery_pct": 2.256496248869842,
+     "over_dense2_muon_best_pin_pct": 23.456072500120175,
+     "over_dense2_dense1_left_pin_pct": 23.456072500120175,
+     "over_dense2_diag2_pct": 96.08919610037387,
+     "over_dense2_rmnp_pct": 97.76599675369377,
+     "seconds": 0.5778579711914062,
+     "name": "wk_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1889068041207516,
+     "c_muon_best_pin": 0.23603025835923816,
+     "c_dense1_left_pin": 0.23603025835923816,
+     "c_rmnp": 0.3607542626098664,
+     "c_diag2": 0.35796954521595836,
+     "r_avg": 9.908270009801809,
+     "price_rmnp_over_dense1_left_pct": 52.84237924308767,
+     "price_diag2_over_dense1_left_pct": 51.66256551358282,
+     "pin_recovery_pct": 2.2327036488599887,
+     "over_dense2_muon_best_pin_pct": 24.945345117566372,
+     "over_dense2_dense1_left_pin_pct": 24.945345117566372,
+     "over_dense2_diag2_pct": 89.49531589510124,
+     "over_dense2_rmnp_pct": 90.96943823117552,
+     "seconds": 0.5872316360473633,
+     "name": "wk_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1874547610717809,
+     "c_muon_best_pin": 0.23383546312329456,
+     "c_dense1_left_pin": 0.23383546312329456,
+     "c_rmnp": 0.3492105914011757,
+     "c_diag2": 0.34660166528285424,
+     "r_avg": 11.175154776416699,
+     "price_rmnp_over_dense1_left_pct": 49.34030396281134,
+     "price_diag2_over_dense1_left_pct": 48.224593760656994,
+     "pin_recovery_pct": 2.261255226549238,
+     "over_dense2_muon_best_pin_pct": 24.74234411883162,
+     "over_dense2_dense1_left_pin_pct": 24.74234411883162,
+     "over_dense2_diag2_pct": 84.89883281765896,
+     "over_dense2_rmnp_pct": 86.29059587739927,
+     "seconds": 0.576667308807373,
+     "name": "wk_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.19485352111706633,
+     "c_muon_best_pin": 0.2404395634384616,
+     "c_dense1_left_pin": 0.2404395634384616,
+     "c_rmnp": 0.3553375228066075,
+     "c_diag2": 0.3523796886363437,
+     "r_avg": 11.602435094158698,
+     "price_rmnp_over_dense1_left_pct": 47.7866278431973,
+     "price_diag2_over_dense1_left_pct": 46.556450027215355,
+     "pin_recovery_pct": 2.574313927357547,
+     "over_dense2_muon_best_pin_pct": 23.3950313343363,
+     "over_dense2_dense1_left_pin_pct": 23.3950313343363,
+     "over_dense2_diag2_pct": 80.84337743357331,
+     "over_dense2_rmnp_pct": 82.36135573507228,
+     "seconds": 0.5852327346801758,
+     "name": "wk_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18397499729961622,
+     "c_muon_best_pin": 0.22341049445958544,
+     "c_dense1_left_pin": 0.22341049445958544,
+     "c_rmnp": 0.3302515042595394,
+     "c_diag2": 0.3268743604090877,
+     "r_avg": 12.428768782635311,
+     "price_rmnp_over_dense1_left_pct": 47.8227354799939,
+     "price_diag2_over_dense1_left_pct": 46.31110378219886,
+     "pin_recovery_pct": 3.160905963707197,
+     "over_dense2_muon_best_pin_pct": 21.435248125453555,
+     "over_dense2_dense1_left_pin_pct": 21.435248125453555,
+     "over_dense2_diag2_pct": 77.67325191300304,
+     "over_dense2_rmnp_pct": 79.50890561596346,
+     "seconds": 0.5868544578552246,
+     "name": "wk_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.6298956216796703,
+     "c_muon_best_pin": 0.8042469847524152,
+     "c_dense1_left_pin": 0.8042469847524152,
+     "c_rmnp": 1.5221308264939941,
+     "c_diag2": 1.4352596283325676,
+     "r_avg": 6.2329446204655525,
+     "price_rmnp_over_dense1_left_pct": 89.26161432393522,
+     "price_diag2_over_dense1_left_pct": 78.46005711471926,
+     "pin_recovery_pct": 12.10101037386186,
+     "over_dense2_muon_best_pin_pct": 27.679405455751883,
+     "over_dense2_dense1_left_pin_pct": 27.679405455751883,
+     "over_dense2_diag2_pct": 127.85673990006879,
+     "over_dense2_rmnp_pct": 141.64810392475863,
+     "seconds": 0.5801582336425781,
+     "name": "wo_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.334907569147127,
+     "c_muon_best_pin": 0.44805170508320963,
+     "c_dense1_left_pin": 0.44805170508320963,
+     "c_rmnp": 1.034898945454036,
+     "c_diag2": 0.9205080053059109,
+     "r_avg": 3.6262168211711248,
+     "price_rmnp_over_dense1_left_pct": 130.9775710510555,
+     "price_diag2_over_dense1_left_pct": 105.44682563700084,
+     "pin_recovery_pct": 19.492456005389396,
+     "over_dense2_muon_best_pin_pct": 33.783690295270006,
+     "over_dense2_dense1_left_pin_pct": 33.783690295270006,
+     "over_dense2_diag2_pct": 174.85434493166858,
+     "over_dense2_rmnp_pct": 209.01031830648125,
+     "seconds": 0.568634033203125,
+     "name": "wo_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18248365420219295,
+     "c_muon_best_pin": 0.2197504908007353,
+     "c_dense1_left_pin": 0.2197504908007353,
+     "c_rmnp": 0.3559611174716361,
+     "c_diag2": 0.34083701407605793,
+     "r_avg": 8.037877187680982,
+     "price_rmnp_over_dense1_left_pct": 61.9842195458,
+     "price_diag2_over_dense1_left_pct": 55.1018215404675,
+     "pin_recovery_pct": 11.103468037130176,
+     "over_dense2_muon_best_pin_pct": 20.422013555937717,
+     "over_dense2_dense1_left_pin_pct": 20.422013555937717,
+     "over_dense2_diag2_pct": 86.7767365609681,
+     "over_dense2_rmnp_pct": 95.0646588199232,
+     "seconds": 0.6013262271881104,
+     "name": "wo_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17474242270085133,
+     "c_muon_best_pin": 0.21178123146739003,
+     "c_dense1_left_pin": 0.21178123146739003,
+     "c_rmnp": 0.3705605043371258,
+     "c_diag2": 0.3561499342108821,
+     "r_avg": 5.707241381425984,
+     "price_rmnp_over_dense1_left_pct": 74.97325035348305,
+     "price_diag2_over_dense1_left_pct": 68.16878990795833,
+     "pin_recovery_pct": 9.075850938092078,
+     "over_dense2_muon_best_pin_pct": 21.19623168436147,
+     "over_dense2_dense1_left_pin_pct": 21.19623168436147,
+     "over_dense2_diag2_pct": 103.81423623763628,
+     "over_dense2_rmnp_pct": 112.06098588406515,
+     "seconds": 0.5764956474304199,
+     "name": "wo_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.31954641251787613,
+     "c_muon_best_pin": 0.40200302055761256,
+     "c_dense1_left_pin": 0.40200302055761256,
+     "c_rmnp": 0.7111979355214667,
+     "c_diag2": 0.6469418108710931,
+     "r_avg": 7.866812190663729,
+     "price_rmnp_over_dense1_left_pct": 76.91358003603415,
+     "price_diag2_over_dense1_left_pct": 60.929589527394484,
+     "pin_recovery_pct": 20.78175336676714,
+     "over_dense2_muon_best_pin_pct": 25.804266550832775,
+     "over_dense2_dense1_left_pin_pct": 25.804266550832775,
+     "over_dense2_diag2_pct": 102.45628976820441,
+     "over_dense2_rmnp_pct": 122.56483179315327,
+     "seconds": 0.5878841876983643,
+     "name": "wo_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.2941785027013418,
+     "c_muon_best_pin": 0.36320190246163475,
+     "c_dense1_left_pin": 0.36320190246163475,
+     "c_rmnp": 0.6134098067068525,
+     "c_diag2": 0.5759916159404892,
+     "r_avg": 8.860528209154289,
+     "price_rmnp_over_dense1_left_pct": 68.88948063030793,
+     "price_diag2_over_dense1_left_pct": 58.58716929527415,
+     "pin_recovery_pct": 14.954839607981128,
+     "over_dense2_muon_best_pin_pct": 23.463101187365616,
+     "over_dense2_dense1_left_pin_pct": 23.463101187365616,
+     "over_dense2_diag2_pct": 95.79663729720315,
+     "over_dense2_rmnp_pct": 108.51619036541334,
+     "seconds": 0.6072843074798584,
+     "name": "wo_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.2941443030515362,
+     "c_muon_best_pin": 0.3619658966551279,
+     "c_dense1_left_pin": 0.3619658966551279,
+     "c_rmnp": 0.6067137771256071,
+     "c_diag2": 0.5635776387475468,
+     "r_avg": 9.090095436935366,
+     "price_rmnp_over_dense1_left_pct": 67.61628173597495,
+     "price_diag2_over_dense1_left_pct": 55.69909871495701,
+     "pin_recovery_pct": 17.624723979280077,
+     "over_dense2_muon_best_pin_pct": 23.057252137808312,
+     "over_dense2_dense1_left_pin_pct": 23.057252137808312,
+     "over_dense2_diag2_pct": 91.5990324819597,
+     "over_dense2_rmnp_pct": 106.26399043985785,
+     "seconds": 0.5991575717926025,
+     "name": "wo_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.27004910471641885,
+     "c_muon_best_pin": 0.332123370110436,
+     "c_dense1_left_pin": 0.332123370110436,
+     "c_rmnp": 0.5555886163001995,
+     "c_diag2": 0.5150084004957941,
+     "r_avg": 9.146407850489192,
+     "price_rmnp_over_dense1_left_pct": 67.28380665156382,
+     "price_diag2_over_dense1_left_pct": 55.06539040734955,
+     "pin_recovery_pct": 18.159519878963756,
+     "over_dense2_muon_best_pin_pct": 22.986288163851516,
+     "over_dense2_dense1_left_pin_pct": 22.986288163851516,
+     "over_dense2_diag2_pct": 90.70916788878428,
+     "over_dense2_rmnp_pct": 105.73614449995249,
+     "seconds": 0.5995213985443115,
+     "name": "wo_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.22287201731820414,
+     "c_muon_best_pin": 0.27134221131493375,
+     "c_dense1_left_pin": 0.27134221131493375,
+     "c_rmnp": 0.4457191773482346,
+     "c_diag2": 0.4131654533536757,
+     "r_avg": 9.316431148673985,
+     "price_rmnp_over_dense1_left_pct": 64.26459237147955,
+     "price_diag2_over_dense1_left_pct": 52.26729794507889,
+     "pin_recovery_pct": 18.668591807212692,
+     "over_dense2_muon_best_pin_pct": 21.747994467841423,
+     "over_dense2_dense1_left_pin_pct": 21.747994467841423,
+     "over_dense2_diag2_pct": 85.38238147850626,
+     "over_dense2_rmnp_pct": 99.98884683305118,
+     "seconds": 0.6016311645507812,
+     "name": "wo_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.221423604682552,
+     "c_muon_best_pin": 0.2693071499546365,
+     "c_dense1_left_pin": 0.2693071499546365,
+     "c_rmnp": 0.43613559663415286,
+     "c_diag2": 0.3930429428767131,
+     "r_avg": 10.01159228551905,
+     "price_rmnp_over_dense1_left_pct": 61.94727719171875,
+     "price_diag2_over_dense1_left_pct": 45.94597393456478,
+     "pin_recovery_pct": 25.830519084207715,
+     "over_dense2_muon_best_pin_pct": 21.62531196289285,
+     "over_dense2_dense1_left_pin_pct": 21.62531196289285,
+     "over_dense2_diag2_pct": 77.5072460951967,
+     "over_dense2_rmnp_pct": 96.96888109983875,
+     "seconds": 0.5781204700469971,
+     "name": "wo_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.20918101922470947,
+     "c_muon_best_pin": 0.25241718665756774,
+     "c_dense1_left_pin": 0.25241718665756774,
+     "c_rmnp": 0.4013520222660116,
+     "c_diag2": 0.37157738087718306,
+     "r_avg": 10.031687103898564,
+     "price_rmnp_over_dense1_left_pct": 59.00344488447638,
+     "price_diag2_over_dense1_left_pct": 47.20763898746305,
+     "pin_recovery_pct": 19.991724076633986,
+     "over_dense2_muon_best_pin_pct": 20.6692593778848,
+     "over_dense2_dense1_left_pin_pct": 20.6692593778848,
+     "over_dense2_diag2_pct": 77.63436771384205,
+     "over_dense2_rmnp_pct": 91.8682793274209,
+     "seconds": 0.5975015163421631,
+     "name": "wo_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.19056000939798265,
+     "c_muon_best_pin": 0.2290266345010459,
+     "c_dense1_left_pin": 0.2290266345010459,
+     "c_rmnp": 0.3646844295020423,
+     "c_diag2": 0.3472628034234684,
+     "r_avg": 9.173353523873418,
+     "price_rmnp_over_dense1_left_pct": 59.23232260585694,
+     "price_diag2_over_dense1_left_pct": 51.625510360404185,
+     "pin_recovery_pct": 12.84233322415858,
+     "over_dense2_muon_best_pin_pct": 20.18609530120567,
+     "over_dense2_dense1_left_pin_pct": 20.18609530120567,
+     "over_dense2_diag2_pct": 82.23278038269484,
+     "over_dense2_rmnp_pct": 91.37511099739848,
+     "seconds": 0.5937795639038086,
+     "name": "wo_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.09950722393591528,
+     "c_muon_best_pin": 0.12787655770979606,
+     "c_dense1_left_pin": 0.12787655770979606,
+     "c_rmnp": 0.22904642408986373,
+     "c_diag2": 0.22786085094249597,
+     "r_avg": 8.93748143319303,
+     "price_rmnp_over_dense1_left_pct": 79.11525630026988,
+     "price_diag2_over_dense1_left_pct": 78.18813316792978,
+     "pin_recovery_pct": 1.1718639055169613,
+     "over_dense2_muon_best_pin_pct": 28.509823359308278,
+     "over_dense2_dense1_left_pin_pct": 28.509823359308278,
+     "over_dense2_diag2_pct": 128.9892551813556,
+     "over_dense2_rmnp_pct": 130.1806994810491,
+     "seconds": 0.5882153511047363,
+     "name": "wq_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.08454660374684185,
+     "c_muon_best_pin": 0.12172322556630945,
+     "c_dense1_left_pin": 0.12172322556630945,
+     "c_rmnp": 0.2697343827597963,
+     "c_diag2": 0.26246825657340833,
+     "r_avg": 4.405461731547299,
+     "price_rmnp_over_dense1_left_pct": 121.59647964049137,
+     "price_diag2_over_dense1_left_pct": 115.62709610453693,
+     "pin_recovery_pct": 4.909174635321132,
+     "over_dense2_muon_best_pin_pct": 43.9717506936005,
+     "over_dense2_dense1_left_pin_pct": 43.9717506936005,
+     "over_dense2_diag2_pct": 210.44210523147424,
+     "over_dense2_rmnp_pct": 219.03633121380338,
+     "seconds": 0.5682723522186279,
+     "name": "wq_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1459572612956409,
+     "c_muon_best_pin": 0.1767823755148466,
+     "c_dense1_left_pin": 0.1767823755148466,
+     "c_rmnp": 0.27193331729923276,
+     "c_diag2": 0.2632492941368191,
+     "r_avg": 8.897435844351135,
+     "price_rmnp_over_dense1_left_pct": 53.82377146323343,
+     "price_diag2_over_dense1_left_pct": 48.91150397213142,
+     "pin_recovery_pct": 9.126576153173387,
+     "over_dense2_muon_best_pin_pct": 21.119274194086504,
+     "over_dense2_dense1_left_pin_pct": 21.119274194086504,
+     "over_dense2_diag2_pct": 80.36053280254387,
+     "over_dense2_rmnp_pct": 86.31023553423867,
+     "seconds": 0.6049160957336426,
+     "name": "wq_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.13882758701485304,
+     "c_muon_best_pin": 0.1655085473208415,
+     "c_dense1_left_pin": 0.1655085473208415,
+     "c_rmnp": 0.2530324788096402,
+     "c_diag2": 0.23913615858209306,
+     "r_avg": 8.68995873716992,
+     "price_rmnp_over_dense1_left_pct": 52.88181964350873,
+     "price_diag2_over_dense1_left_pct": 44.485685152273746,
+     "pin_recovery_pct": 15.877166383145836,
+     "over_dense2_muon_best_pin_pct": 19.218774077758685,
+     "over_dense2_dense1_left_pin_pct": 19.218774077758685,
+     "over_dense2_diag2_pct": 72.25406255639096,
+     "over_dense2_rmnp_pct": 82.26383116676118,
+     "seconds": 0.5785648822784424,
+     "name": "wq_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.12251446837544777,
+     "c_muon_best_pin": 0.16152607945397907,
+     "c_dense1_left_pin": 0.16152607945397907,
+     "c_rmnp": 0.3436581295851072,
+     "c_diag2": 0.33120930360016737,
+     "r_avg": 3.7906047147021895,
+     "price_rmnp_over_dense1_left_pct": 112.7570549268609,
+     "price_diag2_over_dense1_left_pct": 105.05004809117115,
+     "pin_recovery_pct": 6.835055102041165,
+     "over_dense2_muon_best_pin_pct": 31.842452239175145,
+     "over_dense2_dense1_left_pin_pct": 31.842452239175145,
+     "over_dense2_diag2_pct": 170.34301172100797,
+     "over_dense2_rmnp_pct": 180.5041185274222,
+     "seconds": 0.5872399806976318,
+     "name": "wq_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.16406255589997124,
+     "c_muon_best_pin": 0.21059879665722112,
+     "c_dense1_left_pin": 0.21059879665722112,
+     "c_rmnp": 0.4011428304672547,
+     "c_diag2": 0.38993179091787933,
+     "r_avg": 4.407169046075244,
+     "price_rmnp_over_dense1_left_pct": 90.47726617363847,
+     "price_diag2_over_dense1_left_pct": 85.1538551535732,
+     "pin_recovery_pct": 5.883700121806181,
+     "over_dense2_muon_best_pin_pct": 28.36493708267167,
+     "over_dense2_dense1_left_pin_pct": 28.36493708267167,
+     "over_dense2_diag2_pct": 137.67262967402527,
+     "over_dense2_rmnp_pct": 144.50602288058406,
+     "seconds": 0.604956865310669,
+     "name": "wq_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17809714890880554,
+     "c_muon_best_pin": 0.22529626433145364,
+     "c_dense1_left_pin": 0.22529626433145364,
+     "c_rmnp": 0.4018719182805975,
+     "c_diag2": 0.3928736204142492,
+     "r_avg": 5.106810854111911,
+     "price_rmnp_over_dense1_left_pct": 78.37486985108971,
+     "price_diag2_over_dense1_left_pct": 74.38088535558559,
+     "pin_recovery_pct": 5.096001439099804,
+     "over_dense2_muon_best_pin_pct": 26.501892765737846,
+     "over_dense2_dense1_left_pin_pct": 26.501892765737846,
+     "over_dense2_diag2_pct": 120.59512059646713,
+     "over_dense2_rmnp_pct": 125.64758658004995,
+     "seconds": 0.5960509777069092,
+     "name": "wq_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1818657787213773,
+     "c_muon_best_pin": 0.22506245501641592,
+     "c_dense1_left_pin": 0.22506245501641592,
+     "c_rmnp": 0.38088739804807226,
+     "c_diag2": 0.3740328455594397,
+     "r_avg": 6.059238445747018,
+     "price_rmnp_over_dense1_left_pct": 69.2363117696777,
+     "price_diag2_over_dense1_left_pct": 66.19068939426525,
+     "pin_recovery_pct": 4.398880150554596,
+     "over_dense2_muon_best_pin_pct": 23.751954105239864,
+     "over_dense2_dense1_left_pin_pct": 23.751954105239864,
+     "over_dense2_diag2_pct": 105.66422566637287,
+     "over_dense2_rmnp_pct": 109.43324287061219,
+     "seconds": 0.5933666229248047,
+     "name": "wq_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17399473459349765,
+     "c_muon_best_pin": 0.21605853929231628,
+     "c_dense1_left_pin": 0.21605853929231628,
+     "c_rmnp": 0.3425716406042263,
+     "c_diag2": 0.33724117048025914,
+     "r_avg": 7.179598567999438,
+     "price_rmnp_over_dense1_left_pct": 58.5550109365241,
+     "price_diag2_over_dense1_left_pct": 56.087869326927596,
+     "pin_recovery_pct": 4.213374005293895,
+     "over_dense2_muon_best_pin_pct": 24.175331970298938,
+     "over_dense2_dense1_left_pin_pct": 24.175331970298938,
+     "over_dense2_diag2_pct": 93.82262990207876,
+     "over_dense2_rmnp_pct": 96.88621118597258,
+     "seconds": 0.5993595123291016,
+     "name": "wq_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17418801069643497,
+     "c_muon_best_pin": 0.21639443102883082,
+     "c_dense1_left_pin": 0.21639443102883082,
+     "c_rmnp": 0.33765209096032706,
+     "c_diag2": 0.33192608311432237,
+     "r_avg": 7.2642293928164134,
+     "price_rmnp_over_dense1_left_pct": 56.03548083700025,
+     "price_diag2_over_dense1_left_pct": 53.38938323699234,
+     "pin_recovery_pct": 4.7221823753151435,
+     "over_dense2_muon_best_pin_pct": 24.230381966960298,
+     "over_dense2_dense1_left_pin_pct": 24.230381966960298,
+     "over_dense2_diag2_pct": 90.55621669208014,
+     "over_dense2_rmnp_pct": 93.84347384778856,
+     "seconds": 0.5767147541046143,
+     "name": "wq_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18074709446591175,
+     "c_muon_best_pin": 0.22282786437802088,
+     "c_dense1_left_pin": 0.22282786437802088,
+     "c_rmnp": 0.3354531046030118,
+     "c_diag2": 0.32991868517360334,
+     "r_avg": 8.8469442803793,
+     "price_rmnp_over_dense1_left_pct": 50.54360707506739,
+     "price_diag2_over_dense1_left_pct": 48.05988743575896,
+     "pin_recovery_pct": 4.914013429274274,
+     "over_dense2_muon_best_pin_pct": 23.281574753084293,
+     "over_dense2_dense1_left_pin_pct": 23.281574753084293,
+     "over_dense2_diag2_pct": 82.53056080844763,
+     "over_dense2_rmnp_pct": 85.5925294922387,
+     "seconds": 0.589106559753418,
+     "name": "wq_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17363960118403104,
+     "c_muon_best_pin": 0.21175372785795765,
+     "c_dense1_left_pin": 0.21175372785795765,
+     "c_rmnp": 0.3246544430960684,
+     "c_diag2": 0.31641130468177836,
+     "r_avg": 8.4571683669633,
+     "price_rmnp_over_dense1_left_pct": 53.31699062877582,
+     "price_diag2_over_dense1_left_pct": 49.42419568359335,
+     "pin_recovery_pct": 7.3012278061348175,
+     "over_dense2_muon_best_pin_pct": 21.950134885147282,
+     "over_dense2_dense1_left_pin_pct": 21.950134885147282,
+     "over_dense2_diag2_pct": 82.22300818718851,
+     "over_dense2_rmnp_pct": 86.97027687364073,
+     "seconds": 0.5824666023254395,
+     "name": "wq_L9"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.2740043143403243,
+     "c_muon_best_pin": 0.3812431346461609,
+     "c_dense1_left_pin": 0.3812431346461609,
+     "c_rmnp": 1.2215996883973488,
+     "c_diag2": 1.207608939278062,
+     "r_avg": 6.90737327366233,
+     "price_rmnp_over_dense1_left_pct": 220.4253604543303,
+     "price_diag2_over_dense1_left_pct": 216.75558968396038,
+     "pin_recovery_pct": 1.6648586908538756,
+     "over_dense2_muon_best_pin_pct": 39.137639333898115,
+     "over_dense2_dense1_left_pin_pct": 39.137639333898115,
+     "over_dense2_diag2_pct": 340.72624994443095,
+     "over_dense2_rmnp_pct": 345.83228236328904,
+     "seconds": 1.609736680984497,
+     "name": "wu_L0"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.41300819673515443,
+     "c_muon_best_pin": 0.479976699836446,
+     "c_dense1_left_pin": 0.479976699836446,
+     "c_rmnp": 1.3484098960623365,
+     "c_diag2": 1.309336992716537,
+     "r_avg": 4.412290371451526,
+     "price_rmnp_over_dense1_left_pct": 180.93236536727983,
+     "price_diag2_over_dense1_left_pct": 172.7917820099807,
+     "pin_recovery_pct": 4.499241106351735,
+     "over_dense2_muon_best_pin_pct": 16.214812110432703,
+     "over_dense2_dense1_left_pin_pct": 16.214812110432703,
+     "over_dense2_diag2_pct": 217.0244569156002,
+     "over_dense2_rmnp_pct": 226.4850205689786,
+     "seconds": 1.6630935668945312,
+     "name": "wu_L1"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5893602985503984,
+     "c_muon_best_pin": 0.6331151578130105,
+     "c_dense1_left_pin": 0.6331151578130105,
+     "c_rmnp": 1.287411414177716,
+     "c_diag2": 1.2699725362811043,
+     "r_avg": 12.623718314752416,
+     "price_rmnp_over_dense1_left_pct": 103.34553647789156,
+     "price_diag2_over_dense1_left_pct": 100.59108056550251,
+     "pin_recovery_pct": 2.6652877388452065,
+     "over_dense2_muon_best_pin_pct": 7.424127375093368,
+     "over_dense2_dense1_left_pin_pct": 7.424127375093368,
+     "over_dense2_diag2_pct": 115.48321788976158,
+     "over_dense2_rmnp_pct": 118.44216811757715,
+     "seconds": 1.7953870296478271,
+     "name": "wu_L10"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6639448103824349,
+     "c_muon_best_pin": 0.7200216863808125,
+     "c_dense1_left_pin": 0.7200216863808125,
+     "c_rmnp": 1.47227946715676,
+     "c_diag2": 1.4195802245851898,
+     "r_avg": 11.27710423110755,
+     "price_rmnp_over_dense1_left_pct": 104.47710048251042,
+     "price_diag2_over_dense1_left_pct": 97.15798168812202,
+     "pin_recovery_pct": 7.005476569110577,
+     "over_dense2_muon_best_pin_pct": 8.446014656862387,
+     "over_dense2_dense1_left_pin_pct": 8.446014656862387,
+     "over_dense2_diag2_pct": 113.80997371867488,
+     "over_dense2_rmnp_pct": 121.74726635919048,
+     "seconds": 1.8504023551940918,
+     "name": "wu_L11"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.49843970472182814,
+     "c_muon_best_pin": 0.5590860195432209,
+     "c_dense1_left_pin": 0.5590860195432209,
+     "c_rmnp": 1.4331474358597214,
+     "c_diag2": 1.3965086073853359,
+     "r_avg": 4.995484763716431,
+     "price_rmnp_over_dense1_left_pct": 156.3375555394173,
+     "price_diag2_over_dense1_left_pct": 149.78421183314475,
+     "pin_recovery_pct": 4.19179107902853,
+     "over_dense2_muon_best_pin_pct": 12.167231913283992,
+     "over_dense2_dense1_left_pin_pct": 12.167231913283992,
+     "over_dense2_diag2_pct": 180.176036169652,
+     "over_dense2_rmnp_pct": 187.52674040274138,
+     "seconds": 1.599555492401123,
+     "name": "wu_L2"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.518831915545753,
+     "c_muon_best_pin": 0.5744536307530185,
+     "c_dense1_left_pin": 0.5744536307530185,
+     "c_rmnp": 1.4063255527051661,
+     "c_diag2": 1.3751290258467797,
+     "r_avg": 5.537453700677634,
+     "price_rmnp_over_dense1_left_pct": 144.81097819186803,
+     "price_diag2_over_dense1_left_pct": 139.38033502272438,
+     "pin_recovery_pct": 3.7501598545576362,
+     "over_dense2_muon_best_pin_pct": 10.720565474226394,
+     "over_dense2_dense1_left_pin_pct": 10.720565474226394,
+     "over_dense2_diag2_pct": 165.04326057125806,
+     "over_dense2_rmnp_pct": 171.05609939702134,
+     "seconds": 2.492419481277466,
+     "name": "wu_L3"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5385736740699826,
+     "c_muon_best_pin": 0.5934267102585343,
+     "c_dense1_left_pin": 0.5934267102585343,
+     "c_rmnp": 1.4047769723434307,
+     "c_diag2": 1.3797847527479994,
+     "r_avg": 6.310044118561409,
+     "price_rmnp_over_dense1_left_pct": 136.7229091746512,
+     "price_diag2_over_dense1_left_pct": 132.5114001267111,
+     "pin_recovery_pct": 3.080324338739933,
+     "over_dense2_muon_best_pin_pct": 10.18487141676073,
+     "over_dense2_dense1_left_pin_pct": 10.18487141676073,
+     "over_dense2_diag2_pct": 156.1923872589267,
+     "over_dense2_rmnp_pct": 160.83283308810468,
+     "seconds": 2.5687825679779053,
+     "name": "wu_L4"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5318154654761793,
+     "c_muon_best_pin": 0.5826112381039271,
+     "c_dense1_left_pin": 0.5826112381039271,
+     "c_rmnp": 1.331440230670422,
+     "c_diag2": 1.3131221303373748,
+     "r_avg": 7.252714265441453,
+     "price_rmnp_over_dense1_left_pct": 128.52978857797413,
+     "price_diag2_over_dense1_left_pct": 125.38565074900562,
+     "pin_recovery_pct": 2.446232786776166,
+     "over_dense2_muon_best_pin_pct": 9.551390646803789,
+     "over_dense2_dense1_left_pin_pct": 9.551390646803789,
+     "over_dense2_diag2_pct": 146.913114713884,
+     "over_dense2_rmnp_pct": 150.3575614293712,
+     "seconds": 2.4747583866119385,
+     "name": "wu_L5"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5299801638261771,
+     "c_muon_best_pin": 0.5773719697154563,
+     "c_dense1_left_pin": 0.5773719697154563,
+     "c_rmnp": 1.2820707263579045,
+     "c_diag2": 1.2678173772906676,
+     "r_avg": 8.216127316497811,
+     "price_rmnp_over_dense1_left_pct": 122.05281752589094,
+     "price_diag2_over_dense1_left_pct": 119.58415783770735,
+     "pin_recovery_pct": 2.0226158954994244,
+     "over_dense2_muon_best_pin_pct": 8.942184844643137,
+     "over_dense2_dense1_left_pin_pct": 8.942184844643137,
+     "over_dense2_diag2_pct": 139.2197791211081,
+     "over_dense2_rmnp_pct": 141.90919092179422,
+     "seconds": 2.5552704334259033,
+     "name": "wu_L6"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5260955257068607,
+     "c_muon_best_pin": 0.5707724012441905,
+     "c_dense1_left_pin": 0.5707724012441905,
+     "c_rmnp": 1.2278088357817074,
+     "c_diag2": 1.2169751765736279,
+     "r_avg": 10.01627435852436,
+     "price_rmnp_over_dense1_left_pct": 115.11356069517113,
+     "price_diag2_over_dense1_left_pct": 113.21549078421117,
+     "pin_recovery_pct": 1.6488673441230517,
+     "over_dense2_muon_best_pin_pct": 8.49216033101632,
+     "over_dense2_dense1_left_pin_pct": 8.49216033101632,
+     "over_dense2_diag2_pct": 131.32209211216974,
+     "over_dense2_rmnp_pct": 133.38134916316315,
+     "seconds": 1.6656382083892822,
+     "name": "wu_L7"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5387088244878937,
+     "c_muon_best_pin": 0.5821210014130433,
+     "c_dense1_left_pin": 0.5821210014130433,
+     "c_rmnp": 1.2381110745712745,
+     "c_diag2": 1.2255834385516176,
+     "r_avg": 10.506114650241944,
+     "price_rmnp_over_dense1_left_pct": 112.6896421132166,
+     "price_diag2_over_dense1_left_pct": 110.53757476136926,
+     "pin_recovery_pct": 1.9097295115066641,
+     "over_dense2_muon_best_pin_pct": 8.058560571458624,
+     "over_dense2_dense1_left_pin_pct": 8.058560571458624,
+     "over_dense2_diag2_pct": 127.5038727491942,
+     "over_dense2_rmnp_pct": 129.82936575212872,
+     "seconds": 2.0339372158050537,
+     "name": "wu_L8"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5558606295628731,
+     "c_muon_best_pin": 0.5983347496722092,
+     "c_dense1_left_pin": 0.5983347496722092,
+     "c_rmnp": 1.2479145228576625,
+     "c_diag2": 1.2349038351067185,
+     "r_avg": 11.538099076730399,
+     "price_rmnp_over_dense1_left_pct": 108.56460761159501,
+     "price_diag2_over_dense1_left_pct": 106.39012455540086,
+     "pin_recovery_pct": 2.002939175144147,
+     "over_dense2_muon_best_pin_pct": 7.641145612837819,
+     "over_dense2_dense1_left_pin_pct": 7.641145612837819,
+     "over_dense2_diag2_pct": 122.16069450319637,
+     "over_dense2_rmnp_pct": 124.50133297604081,
+     "seconds": 2.197610378265381,
+     "name": "wu_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.437136392799595,
+     "c_muon_best_pin": 0.5739547518134899,
+     "c_dense1_left_pin": 0.5739547518134899,
+     "c_rmnp": 1.0838333858613907,
+     "c_diag2": 1.0717823499829597,
+     "r_avg": 6.412275304922727,
+     "price_rmnp_over_dense1_left_pct": 88.83603323029703,
+     "price_diag2_over_dense1_left_pct": 86.73638411329713,
+     "pin_recovery_pct": 2.3635106618919015,
+     "over_dense2_muon_best_pin_pct": 31.298780258869733,
+     "over_dense2_dense1_left_pin_pct": 31.298780258869733,
+     "over_dense2_diag2_pct": 145.18259464027693,
+     "over_dense2_rmnp_pct": 147.93940832061395,
+     "seconds": 0.574439287185669,
+     "name": "wv_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.21480313532050468,
+     "c_muon_best_pin": 0.3153223284426242,
+     "c_dense1_left_pin": 0.3153223284426242,
+     "c_rmnp": 0.9633922270814262,
+     "c_diag2": 0.8864001070145018,
+     "r_avg": 2.069439756661541,
+     "price_rmnp_over_dense1_left_pct": 205.5261680451292,
+     "price_diag2_over_dense1_left_pct": 181.10921018261809,
+     "pin_recovery_pct": 11.880218511712666,
+     "over_dense2_muon_best_pin_pct": 46.79596178712023,
+     "over_dense2_dense1_left_pin_pct": 46.79596178712023,
+     "over_dense2_diag2_pct": 312.6569687597515,
+     "over_dense2_rmnp_pct": 348.50007689318056,
+     "seconds": 0.5714740753173828,
+     "name": "wv_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.14756354404586783,
+     "c_muon_best_pin": 0.18292132192449434,
+     "c_dense1_left_pin": 0.18292132192449434,
+     "c_rmnp": 0.3416072447551857,
+     "c_diag2": 0.32034938629628484,
+     "r_avg": 4.750571393344614,
+     "price_rmnp_over_dense1_left_pct": 86.75091627437135,
+     "price_diag2_over_dense1_left_pct": 75.12960376949255,
+     "pin_recovery_pct": 13.396184160318857,
+     "over_dense2_muon_best_pin_pct": 23.961052241762435,
+     "over_dense2_dense1_left_pin_pct": 23.961052241762435,
+     "over_dense2_diag2_pct": 117.09249961949222,
+     "over_dense2_rmnp_pct": 131.4984008848435,
+     "seconds": 0.5855047702789307,
+     "name": "wv_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.13914966652506564,
+     "c_muon_best_pin": 0.17001951921321481,
+     "c_dense1_left_pin": 0.17001951921321481,
+     "c_rmnp": 0.3045733162016862,
+     "c_diag2": 0.2757106042435269,
+     "r_avg": 5.111409066953257,
+     "price_rmnp_over_dense1_left_pct": 79.14020555471207,
+     "price_diag2_over_dense1_left_pct": 62.16408887603607,
+     "pin_recovery_pct": 21.450685602452584,
+     "over_dense2_muon_best_pin_pct": 22.18464007787504,
+     "over_dense2_dense1_left_pin_pct": 22.18464007787504,
+     "over_dense2_diag2_pct": 98.13960832875006,
+     "over_dense2_rmnp_pct": 118.88181539179045,
+     "seconds": 0.5977423191070557,
+     "name": "wv_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.23923795416739693,
+     "c_muon_best_pin": 0.3308873783320207,
+     "c_dense1_left_pin": 0.3308873783320207,
+     "c_rmnp": 1.0971566628505645,
+     "c_diag2": 0.9874228381357839,
+     "r_avg": 1.7935999880007027,
+     "price_rmnp_over_dense1_left_pct": 231.58008878466492,
+     "price_diag2_over_dense1_left_pct": 198.416592108563,
+     "pin_recovery_pct": 14.320530253764202,
+     "over_dense2_muon_best_pin_pct": 38.308898135993864,
+     "over_dense2_dense1_left_pin_pct": 38.308898135993864,
+     "over_dense2_diag2_pct": 312.7367004003367,
+     "over_dense2_rmnp_pct": 358.60476723642023,
+     "seconds": 0.5771815776824951,
+     "name": "wv_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.24096678768551497,
+     "c_muon_best_pin": 0.3262382494470221,
+     "c_dense1_left_pin": 0.3262382494470221,
+     "c_rmnp": 1.0345970792874495,
+     "c_diag2": 0.9347780331410499,
+     "r_avg": 1.814476972680666,
+     "price_rmnp_over_dense1_left_pct": 217.12930076136206,
+     "price_diag2_over_dense1_left_pct": 186.53232253591057,
+     "pin_recovery_pct": 14.09159340455824,
+     "over_dense2_muon_best_pin_pct": 35.387226007591835,
+     "over_dense2_dense1_left_pin_pct": 35.387226007591835,
+     "over_dense2_diag2_pct": 287.9281630964952,
+     "over_dense2_rmnp_pct": 329.35256315808095,
+     "seconds": 0.5739262104034424,
+     "name": "wv_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.24265410872748197,
+     "c_muon_best_pin": 0.3199895265105926,
+     "c_dense1_left_pin": 0.3199895265105926,
+     "c_rmnp": 0.8787974543717468,
+     "c_diag2": 0.810446143335692,
+     "r_avg": 2.043476891062848,
+     "price_rmnp_over_dense1_left_pct": 174.63319314066862,
+     "price_diag2_over_dense1_left_pct": 153.2727093206483,
+     "pin_recovery_pct": 12.231628727543386,
+     "over_dense2_muon_best_pin_pct": 31.87064014232863,
+     "over_dense2_dense1_left_pin_pct": 31.87064014232863,
+     "over_dense2_diag2_pct": 233.99234308695813,
+     "over_dense2_rmnp_pct": 262.1605498379175,
+     "seconds": 0.5771157741546631,
+     "name": "wv_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.22583344796528035,
+     "c_muon_best_pin": 0.2962067932998757,
+     "c_dense1_left_pin": 0.2962067932998757,
+     "c_rmnp": 0.7585801818734322,
+     "c_diag2": 0.7092793709754888,
+     "r_avg": 2.5488357435450433,
+     "price_rmnp_over_dense1_left_pct": 156.0981716261504,
+     "price_diag2_over_dense1_left_pct": 139.45412023600147,
+     "pin_recovery_pct": 10.662553710117006,
+     "over_dense2_muon_best_pin_pct": 31.16161311295861,
+     "over_dense2_dense1_left_pin_pct": 31.16161311295861,
+     "over_dense2_diag2_pct": 214.071886766983,
+     "over_dense2_rmnp_pct": 235.90249305765212,
+     "seconds": 0.5701847076416016,
+     "name": "wv_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1911059221331827,
+     "c_muon_best_pin": 0.2497791494191343,
+     "c_dense1_left_pin": 0.2497791494191343,
+     "c_rmnp": 0.6127104393738917,
+     "c_diag2": 0.5754545362992269,
+     "r_avg": 2.705590828293452,
+     "price_rmnp_over_dense1_left_pct": 145.3008751125786,
+     "price_diag2_over_dense1_left_pct": 130.38533746209657,
+     "pin_recovery_pct": 10.2652772317617,
+     "over_dense2_muon_best_pin_pct": 30.701940908488393,
+     "over_dense2_dense1_left_pin_pct": 30.701940908488393,
+     "over_dense2_diag2_pct": 201.11810763153105,
+     "over_dense2_rmnp_pct": 220.6130048376474,
+     "seconds": 0.5873827934265137,
+     "name": "wv_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1858822033755444,
+     "c_muon_best_pin": 0.23951243657031232,
+     "c_dense1_left_pin": 0.23951243657031232,
+     "c_rmnp": 0.52832322778876,
+     "c_diag2": 0.500406019379908,
+     "r_avg": 3.194931227078784,
+     "price_rmnp_over_dense1_left_pct": 120.58279534627134,
+     "price_diag2_over_dense1_left_pct": 108.92694615171128,
+     "pin_recovery_pct": 9.666262223469413,
+     "over_dense2_muon_best_pin_pct": 28.85173094619331,
+     "over_dense2_dense1_left_pin_pct": 28.85173094619331,
+     "over_dense2_diag2_pct": 169.2059865295012,
+     "over_dense2_rmnp_pct": 184.22474997316976,
+     "seconds": 0.6009383201599121,
+     "name": "wv_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17356226404271521,
+     "c_muon_best_pin": 0.22104345900868894,
+     "c_dense1_left_pin": 0.22104345900868894,
+     "c_rmnp": 0.4665901544839044,
+     "c_diag2": 0.4421832431445586,
+     "r_avg": 3.599535812916168,
+     "price_rmnp_over_dense1_left_pct": 111.08525743146434,
+     "price_diag2_over_dense1_left_pct": 100.04357746101726,
+     "pin_recovery_pct": 9.939824802818144,
+     "over_dense2_muon_best_pin_pct": 27.356865403811614,
+     "over_dense2_dense1_left_pin_pct": 27.356865403811614,
+     "over_dense2_diag2_pct": 154.76922969599735,
+     "over_dense2_rmnp_pct": 168.83156719427927,
+     "seconds": 0.5758483409881592,
+     "name": "wv_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.15928054673242278,
+     "c_muon_best_pin": 0.19989273660824544,
+     "c_dense1_left_pin": 0.19989273660824544,
+     "c_rmnp": 0.3995880353472116,
+     "c_diag2": 0.3798200027245828,
+     "r_avg": 4.293240979990366,
+     "price_rmnp_over_dense1_left_pct": 99.90122809231121,
+     "price_diag2_over_dense1_left_pct": 90.01190797090494,
+     "pin_recovery_pct": 9.899097648998149,
+     "over_dense2_muon_best_pin_pct": 25.497269257900992,
+     "over_dense2_dense1_left_pin_pct": 25.497269257900992,
+     "over_dense2_diag2_pct": 138.45975576832163,
+     "over_dense2_rmnp_pct": 150.87058246885863,
+     "seconds": 0.5837230682373047,
+     "name": "wv_L9"
+    }
+   ]
+  },
+  "2000": {
+   "summary": {
+    "n": 84,
+    "r_avg_global": 8.277883597778407,
+    "r_avg_range": [
+     1.6559026573476654,
+     25.406246534127508
+    ],
+    "price_one_sided_pct_mean": 99.57692142570501,
+    "price_one_sided_pct_range": [
+     15.633145980653083,
+     255.1183851284745
+    ],
+    "price_two_sided_pct_mean": 91.23722984465459,
+    "pin_recovery_pct_mean": 10.038316369495321,
+    "over_dense2_mean_pct": {
+     "muon_best_pin": 20.131535657291767,
+     "dense1_left_pin": 29.74057376967409,
+     "diag2": 143.39983027545114,
+     "rmnp": 154.45630373481248
+    },
+    "over_dense2_range_pct": {
+     "muon_best_pin": [
+      4.85741448998649,
+      49.42100560835557
+     ],
+     "dense1_left_pin": [
+      6.972426133992252,
+      80.7017181733081
+     ],
+     "diag2": [
+      75.03220293452145,
+      362.69366230562633
+     ],
+     "rmnp": [
+      80.92461509989808,
+      410.0102856729409
+     ]
+    },
+    "by_kind": {
+     "wd": {
+      "shape_torch": [
+       768,
+       2048
+      ],
+      "r_avg_mean": 17.537034632069375,
+      "price_one_sided_pct_mean": 23.70403332386337,
+      "price_one_sided_pct_range": [
+       15.633145980653083,
+       49.65310859631941
+      ],
+      "price_two_sided_pct_mean": 17.127447558473055,
+      "over_dense2_muon_best_pin_pct_mean": 6.262232896026508,
+      "over_dense2_dense1_left_pin_pct_mean": 73.52549968270277,
+      "over_dense2_diag2_pct_mean": 103.39018569987168,
+      "over_dense2_rmnp_pct_mean": 114.92861443377677,
+      "over_dense2_muon_best_pin_pct_range": [
+       4.85741448998649,
+       10.65675129220368
+      ],
+      "over_dense2_diag2_pct_range": [
+       93.36278918331992,
+       137.88699408132044
+      ],
+      "over_dense2_rmnp_pct_range": [
+       98.08335838522869,
+       170.42573853331584
+      ]
+     },
+     "wg": {
+      "shape_torch": [
+       2048,
+       768
+      ],
+      "r_avg_mean": 7.86207941060868,
+      "price_one_sided_pct_mean": 138.66664783907757,
+      "price_one_sided_pct_range": [
+       103.81274970495379,
+       223.56165972434692
+      ],
+      "price_two_sided_pct_mean": 133.94073538840198,
+      "over_dense2_muon_best_pin_pct_mean": 11.73756199158211,
+      "over_dense2_dense1_left_pin_pct_mean": 11.73756199158211,
+      "over_dense2_diag2_pct_mean": 163.9490897018374,
+      "over_dense2_rmnp_pct_mean": 169.25855276154493,
+      "over_dense2_muon_best_pin_pct_range": [
+       6.972426133992252,
+       38.49959335862658
+      ],
+      "over_dense2_diag2_pct_range": [
+       111.23187737942831,
+       342.05580065480956
+      ],
+      "over_dense2_rmnp_pct_range": [
+       119.00676927646177,
+       348.1315829826435
+      ]
+     },
+     "wk": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 8.885875107883843,
+      "price_one_sided_pct_mean": 68.79667639981733,
+      "price_one_sided_pct_range": [
+       51.26445445676012,
+       110.62132163663514
+      ],
+      "price_two_sided_pct_mean": 66.4295546782067,
+      "over_dense2_muon_best_pin_pct_mean": 26.161533839226337,
+      "over_dense2_dense1_left_pin_pct_mean": 26.161533839226337,
+      "over_dense2_diag2_pct_mean": 110.80841418588373,
+      "over_dense2_rmnp_pct_mean": 113.79825558078005,
+      "over_dense2_muon_best_pin_pct_range": [
+       19.490210656532668,
+       39.728405340482155
+      ],
+      "over_dense2_diag2_pct_range": [
+       75.03220293452145,
+       189.6539871938889
+      ],
+      "over_dense2_rmnp_pct_range": [
+       80.92461509989808,
+       194.29781402991821
+      ]
+     },
+     "wo": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 6.9977780236861316,
+      "price_one_sided_pct_mean": 79.48843142677869,
+      "price_one_sided_pct_range": [
+       66.87238223832074,
+       137.3253110130072
+      ],
+      "price_two_sided_pct_mean": 66.69314583953172,
+      "over_dense2_muon_best_pin_pct_mean": 24.12700978066363,
+      "over_dense2_dense1_left_pin_pct_mean": 24.12700978066363,
+      "over_dense2_diag2_pct_mean": 107.3905652015174,
+      "over_dense2_rmnp_pct_mean": 123.39572688106102,
+      "over_dense2_muon_best_pin_pct_range": [
+       20.801517247734388,
+       33.73178275847384
+      ],
+      "over_dense2_diag2_pct_range": [
+       85.73536475076529,
+       183.5967562361312
+      ],
+      "over_dense2_rmnp_pct_range": [
+       101.93690179535584,
+       217.37936935478723
+      ]
+     },
+     "wq": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 6.085033307168694,
+      "price_one_sided_pct_mean": 79.98288588518906,
+      "price_one_sided_pct_range": [
+       55.4730670107854,
+       125.4679099945386
+      ],
+      "price_two_sided_pct_mean": 74.24054742636496,
+      "over_dense2_muon_best_pin_pct_mean": 27.05918881381334,
+      "over_dense2_dense1_left_pin_pct_mean": 27.05918881381334,
+      "over_dense2_diag2_pct_mean": 122.75648170978833,
+      "over_dense2_rmnp_pct_mean": 130.07244409215073,
+      "over_dense2_muon_best_pin_pct_range": [
+       19.881472849768823,
+       44.69823238196982
+      ],
+      "over_dense2_diag2_pct_range": [
+       75.77364995153272,
+       216.39604408882332
+      ],
+      "over_dense2_rmnp_pct_range": [
+       89.31432089558355,
+       226.248080350668
+      ]
+     },
+     "wu": {
+      "shape_torch": [
+       2048,
+       768
+      ],
+      "r_avg_mean": 7.645489467755663,
+      "price_one_sided_pct_mean": 141.85229156883543,
+      "price_one_sided_pct_range": [
+       107.27889818912318,
+       223.2366375888604
+      ],
+      "price_two_sided_pct_mean": 136.87470183233168,
+      "over_dense2_muon_best_pin_pct_mean": 12.364410396778789,
+      "over_dense2_dense1_left_pin_pct_mean": 12.364410396778789,
+      "over_dense2_diag2_pct_mean": 168.58889165215663,
+      "over_dense2_rmnp_pct_mean": 174.20454459015477,
+      "over_dense2_muon_best_pin_pct_range": [
+       7.789324218861268,
+       39.04869507425306
+      ],
+      "over_dense2_diag2_pct_range": [
+       117.30517898801492,
+       343.471866855936
+      ],
+      "over_dense2_rmnp_pct_range": [
+       123.66632345527653,
+       349.45632656920293
+      ]
+     },
+     "wv": {
+      "shape_torch": [
+       768,
+       768
+      ],
+      "r_avg_mean": 2.931895235276464,
+      "price_one_sided_pct_mean": 164.54748353637362,
+      "price_one_sided_pct_range": [
+       89.64056102792541,
+       255.1183851284745
+      ],
+      "price_two_sided_pct_mean": 143.35447618927222,
+      "over_dense2_muon_best_pin_pct_mean": 33.208811882951636,
+      "over_dense2_dense1_left_pin_pct_mean": 33.208811882951636,
+      "over_dense2_diag2_pct_mean": 226.9151837771025,
+      "over_dense2_rmnp_pct_mean": 255.535987804219,
+      "over_dense2_muon_best_pin_pct_range": [
+       23.51384717800887,
+       49.42100560835557
+      ],
+      "over_dense2_diag2_pct_range": [
+       108.84639737616446,
+       362.69366230562633
+      ],
+      "over_dense2_rmnp_pct_range": [
+       134.23235273555045,
+       410.0102856729409
+      ]
+     }
+    }
+   },
+   "matrices": [
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.9135929159320355,
+     "c_muon_best_pin": 0.9956032645377263,
+     "c_dense1_left_pin": 1.6258133229110718,
+     "c_rmnp": 2.1765360909195253,
+     "c_diag2": 2.0071739059081257,
+     "r_avg": 10.873590035189347,
+     "price_rmnp_over_dense1_left_pct": 33.87367788463969,
+     "price_diag2_over_dense1_left_pct": 23.45660338877131,
+     "pin_recovery_pct": 30.752711681751258,
+     "over_dense2_muon_best_pin_pct": 8.976683944842645,
+     "over_dense2_dense1_left_pin_pct": 77.95817968361088,
+     "over_dense2_diag2_pct": 119.70112408987248,
+     "over_dense2_rmnp_pct": 138.23916023900554,
+     "seconds": 1.635540246963501,
+     "name": "wd_L0"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.8247867381978061,
+     "c_muon_best_pin": 0.8648500487305133,
+     "c_dense1_left_pin": 1.4122942156072829,
+     "c_rmnp": 1.6337652705381982,
+     "c_diag2": 1.5948306417934046,
+     "r_avg": 22.998659147373985,
+     "price_rmnp_over_dense1_left_pct": 15.68165135022403,
+     "price_diag2_over_dense1_left_pct": 12.924815818751446,
+     "pin_recovery_pct": 17.580007805958513,
+     "over_dense2_muon_best_pin_pct": 4.85741448998649,
+     "over_dense2_dense1_left_pin_pct": 71.23144083199075,
+     "over_dense2_diag2_pct": 93.36278918331992,
+     "over_dense2_rmnp_pct": 98.08335838522869,
+     "seconds": 1.6149466037750244,
+     "name": "wd_L1"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.8873138102953082,
+     "c_muon_best_pin": 0.947762389523335,
+     "c_dense1_left_pin": 1.5476895011553895,
+     "c_rmnp": 1.9022269986626716,
+     "c_diag2": 1.854566601343243,
+     "r_avg": 18.05790568043029,
+     "price_rmnp_over_dense1_left_pct": 22.907533923478248,
+     "price_diag2_over_dense1_left_pct": 19.828079208314193,
+     "pin_recovery_pct": 13.44297786680513,
+     "over_dense2_muon_best_pin_pct": 6.812536729019111,
+     "over_dense2_dense1_left_pin_pct": 74.42414207892253,
+     "over_dense2_diag2_pct": 109.00909912875377,
+     "over_dense2_rmnp_pct": 114.3804115963876,
+     "seconds": 2.429792881011963,
+     "name": "wd_L10"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 1.0030519217965421,
+     "c_muon_best_pin": 1.109944670434069,
+     "c_dense1_left_pin": 1.8125320568567382,
+     "c_rmnp": 2.7125105673909164,
+     "c_diag2": 2.386130065836711,
+     "r_avg": 6.736987669512377,
+     "price_rmnp_over_dense1_left_pct": 49.65310859631941,
+     "price_diag2_over_dense1_left_pct": 31.646226990031632,
+     "pin_recovery_pct": 36.26536608751734,
+     "over_dense2_muon_best_pin_pct": 10.65675129220368,
+     "over_dense2_dense1_left_pin_pct": 80.7017181733081,
+     "over_dense2_diag2_pct": 137.88699408132044,
+     "over_dense2_rmnp_pct": 170.42573853331584,
+     "seconds": 2.4992616176605225,
+     "name": "wd_L11"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.8035814076939459,
+     "c_muon_best_pin": 0.8449957621745412,
+     "c_dense1_left_pin": 1.3798723014278618,
+     "c_rmnp": 1.638767926522941,
+     "c_diag2": 1.5588855390335778,
+     "r_avg": 16.296024839552018,
+     "price_rmnp_over_dense1_left_pct": 18.76228871520789,
+     "price_diag2_over_dense1_left_pct": 12.973174214778938,
+     "pin_recovery_pct": 30.855054989834738,
+     "over_dense2_muon_best_pin_pct": 5.153722334049874,
+     "over_dense2_dense1_left_pin_pct": 71.7153095151504,
+     "over_dense2_diag2_pct": 93.99223577199773,
+     "over_dense2_rmnp_pct": 103.93303165459575,
+     "seconds": 2.491441249847412,
+     "name": "wd_L2"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.793949039836661,
+     "c_muon_best_pin": 0.8385447814501624,
+     "c_dense1_left_pin": 1.36933789401769,
+     "c_rmnp": 1.682793078002842,
+     "c_diag2": 1.5620746026952932,
+     "r_avg": 12.075551752218969,
+     "price_rmnp_over_dense1_left_pct": 22.891003407892445,
+     "price_diag2_over_dense1_left_pct": 14.075175274095892,
+     "pin_recovery_pct": 38.51219615282134,
+     "over_dense2_muon_best_pin_pct": 5.616952647574977,
+     "over_dense2_dense1_left_pin_pct": 72.47176144950105,
+     "over_dense2_diag2_pct": 96.74746417183886,
+     "over_dense2_rmnp_pct": 111.95227824055844,
+     "seconds": 1.5619051456451416,
+     "name": "wd_L3"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.8041054175733964,
+     "c_muon_best_pin": 0.8579781311698598,
+     "c_dense1_left_pin": 1.4010724212219015,
+     "c_rmnp": 1.905149327451123,
+     "c_diag2": 1.6183714265640703,
+     "r_avg": 6.811905261623797,
+     "price_rmnp_over_dense1_left_pct": 35.97793365953251,
+     "price_diag2_over_dense1_left_pct": 15.509477029935278,
+     "pin_recovery_pct": 56.89169595812523,
+     "over_dense2_muon_best_pin_pct": 6.699707826747238,
+     "over_dense2_dense1_left_pin_pct": 74.23989325305294,
+     "over_dense2_diag2_pct": 101.26358947411894,
+     "over_dense2_rmnp_pct": 136.9278064560766,
+     "seconds": 2.5199291706085205,
+     "name": "wd_L4"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7766476020188117,
+     "c_muon_best_pin": 0.8169417974917379,
+     "c_dense1_left_pin": 1.3340603689379096,
+     "c_rmnp": 1.5638475932562952,
+     "c_diag2": 1.5294160408327082,
+     "r_avg": 21.317833500375002,
+     "price_rmnp_over_dense1_left_pct": 17.224649623714328,
+     "price_diag2_over_dense1_left_pct": 14.643690528812266,
+     "pin_recovery_pct": 14.984102151771394,
+     "over_dense2_muon_best_pin_pct": 5.188221191720133,
+     "over_dense2_dense1_left_pin_pct": 71.77164591381774,
+     "over_dense2_diag2_pct": 96.92535415768441,
+     "over_dense2_rmnp_pct": 101.35871007536005,
+     "seconds": 2.537609100341797,
+     "name": "wd_L5"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7716626094370973,
+     "c_muon_best_pin": 0.8107549196222886,
+     "c_dense1_left_pin": 1.3239572396838641,
+     "c_rmnp": 1.5389060842005007,
+     "c_diag2": 1.5164088303497731,
+     "r_avg": 23.901971665349976,
+     "price_rmnp_over_dense1_left_pct": 16.235331328975718,
+     "price_diag2_over_dense1_left_pct": 14.536088092381503,
+     "pin_recovery_pct": 10.466329280028441,
+     "over_dense2_muon_best_pin_pct": 5.065984759026732,
+     "over_dense2_dense1_left_pin_pct": 71.57203465509981,
+     "over_dense2_diag2_pct": 96.51189675445644,
+     "over_dense2_rmnp_pct": 99.42732294922033,
+     "seconds": 1.5503551959991455,
+     "name": "wd_L6"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7718547873077807,
+     "c_muon_best_pin": 0.8102609942738024,
+     "c_dense1_left_pin": 1.323150662967319,
+     "c_rmnp": 1.5300007376529792,
+     "c_diag2": 1.5115830692616221,
+     "r_avg": 25.406246534127508,
+     "price_rmnp_over_dense1_left_pct": 15.633145980653083,
+     "price_diag2_over_dense1_left_pct": 14.24119048330607,
+     "pin_recovery_pct": 8.903873213169241,
+     "over_dense2_muon_best_pin_pct": 4.975833226348449,
+     "over_dense2_dense1_left_pin_pct": 71.4248178187054,
+     "over_dense2_diag2_pct": 95.83775265992765,
+     "over_dense2_rmnp_pct": 98.22390983537223,
+     "seconds": 2.1201372146606445,
+     "name": "wd_L7"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.7989059807542275,
+     "c_muon_best_pin": 0.8411665820165154,
+     "c_dense1_left_pin": 1.373619276414293,
+     "c_rmnp": 1.6045152835847507,
+     "c_diag2": 1.5797470301627587,
+     "r_avg": 23.86789652948791,
+     "price_rmnp_over_dense1_left_pct": 16.80931617188648,
+     "price_diag2_over_dense1_left_pct": 15.006178006364573,
+     "pin_recovery_pct": 10.72701677500509,
+     "over_dense2_muon_best_pin_pct": 5.289809098986933,
+     "over_dense2_dense1_left_pin_pct": 71.93753827171162,
+     "over_dense2_diag2_pct": 97.73879132452588,
+     "over_dense2_rmnp_pct": 100.83906269796195,
+     "seconds": 1.8691675662994385,
+     "name": "wd_L8"
+    },
+    {
+     "shape": [
+      768,
+      2048
+     ],
+     "c_dense2": 0.8433839129789114,
+     "c_muon_best_pin": 0.8927486679814799,
+     "c_dense1_left_pin": 1.4578524700693203,
+     "c_rmnp": 1.7319106460479765,
+     "c_diag2": 1.7011486821758068,
+     "r_avg": 22.09984296959131,
+     "price_rmnp_over_dense1_left_pct": 18.798759243836578,
+     "price_diag2_over_dense1_left_pct": 16.688671666133537,
+     "pin_recovery_pct": 11.22461089231121,
+     "over_dense2_muon_best_pin_pct": 5.853177211811829,
+     "over_dense2_dense1_left_pin_pct": 72.8575145475621,
+     "over_dense2_diag2_pct": 101.70513760064377,
+     "over_dense2_rmnp_pct": 105.3525825422381,
+     "seconds": 1.8694064617156982,
+     "name": "wd_L9"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.33612204266228857,
+     "c_muon_best_pin": 0.465527662275979,
+     "c_dense1_left_pin": 0.465527662275979,
+     "c_rmnp": 1.5062690305361102,
+     "c_diag2": 1.4858469868680804,
+     "r_avg": 6.338735487859832,
+     "price_rmnp_over_dense1_left_pct": 223.56165972434692,
+     "price_diag2_over_dense1_left_pct": 219.17480039826825,
+     "pin_recovery_pct": 1.9622592404653363,
+     "over_dense2_muon_best_pin_pct": 38.49959335862658,
+     "over_dense2_dense1_left_pin_pct": 38.49959335862658,
+     "over_dense2_diag2_pct": 342.05580065480956,
+     "over_dense2_rmnp_pct": 348.1315829826435,
+     "seconds": 1.6644937992095947,
+     "name": "wg_L0"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6308663762877401,
+     "c_muon_best_pin": 0.7288631955213398,
+     "c_dense1_left_pin": 0.7288631955213398,
+     "c_rmnp": 2.087711446983494,
+     "c_diag2": 2.022399703337292,
+     "r_avg": 4.252419510752314,
+     "price_rmnp_over_dense1_left_pct": 186.4339233771023,
+     "price_diag2_over_dense1_left_pct": 177.4731548752045,
+     "pin_recovery_pct": 4.806404510284707,
+     "over_dense2_muon_best_pin_pct": 15.533688736155286,
+     "over_dense2_dense1_left_pin_pct": 15.533688736155286,
+     "over_dense2_diag2_pct": 220.57497107990886,
+     "over_dense2_rmnp_pct": 230.9276774692589,
+     "seconds": 1.8956491947174072,
+     "name": "wg_L1"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7471527843781559,
+     "c_muon_best_pin": 0.7992474603769892,
+     "c_dense1_left_pin": 0.7992474603769892,
+     "c_rmnp": 1.6363151746257278,
+     "c_diag2": 1.610955088405571,
+     "r_avg": 11.865980185960005,
+     "price_rmnp_over_dense1_left_pct": 104.73198298983776,
+     "price_diag2_over_dense1_left_pct": 101.55898745623982,
+     "pin_recovery_pct": 3.0296337785429115,
+     "over_dense2_muon_best_pin_pct": 6.972426133992252,
+     "over_dense2_dense1_left_pin_pct": 6.972426133992252,
+     "over_dense2_diag2_pct": 115.61253897304884,
+     "over_dense2_rmnp_pct": 119.00676927646177,
+     "seconds": 1.6652798652648926,
+     "name": "wg_L10"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.8173062593471131,
+     "c_muon_best_pin": 0.8807534354403393,
+     "c_dense1_left_pin": 0.8807534354403393,
+     "c_rmnp": 1.7950877948918007,
+     "c_diag2": 1.7264113555584863,
+     "r_avg": 11.119125223992711,
+     "price_rmnp_over_dense1_left_pct": 103.81274970495379,
+     "price_diag2_over_dense1_left_pct": 96.01528487883262,
+     "pin_recovery_pct": 7.511085919872415,
+     "over_dense2_muon_best_pin_pct": 7.762962214911901,
+     "over_dense2_dense1_left_pin_pct": 7.762962214911901,
+     "over_dense2_diag2_pct": 111.23187737942831,
+     "over_dense2_rmnp_pct": 119.63465645372233,
+     "seconds": 1.5728862285614014,
+     "name": "wg_L11"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7499532015183675,
+     "c_muon_best_pin": 0.8355186595253342,
+     "c_dense1_left_pin": 0.8355186595253342,
+     "c_rmnp": 2.186043970362546,
+     "c_diag2": 2.1216570358871363,
+     "r_avg": 4.66416888426088,
+     "price_rmnp_over_dense1_left_pct": 161.6391561625275,
+     "price_diag2_over_dense1_left_pct": 153.93293275969071,
+     "pin_recovery_pct": 4.767547409792365,
+     "over_dense2_muon_best_pin_pct": 11.409439660198723,
+     "over_dense2_dense1_left_pin_pct": 11.409439660198723,
+     "over_dense2_diag2_pct": 182.90525750028064,
+     "over_dense2_rmnp_pct": 191.49071781234426,
+     "seconds": 1.6929688453674316,
+     "name": "wg_L2"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7639090105682084,
+     "c_muon_best_pin": 0.8414510506423782,
+     "c_dense1_left_pin": 0.8414510506423782,
+     "c_rmnp": 2.0873880251800854,
+     "c_diag2": 2.036432510365371,
+     "r_avg": 5.3199069009581565,
+     "price_rmnp_over_dense1_left_pct": 148.07004799465605,
+     "price_diag2_over_dense1_left_pct": 142.0143760959979,
+     "pin_recovery_pct": 4.089734541638516,
+     "over_dense2_muon_best_pin_pct": 10.150690592914044,
+     "over_dense2_dense1_left_pin_pct": 10.150690592914044,
+     "over_dense2_diag2_pct": 166.58050660387394,
+     "over_dense2_rmnp_pct": 173.25087102028695,
+     "seconds": 2.178297519683838,
+     "name": "wg_L3"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7631679181674617,
+     "c_muon_best_pin": 0.8360949514251399,
+     "c_dense1_left_pin": 0.8360949514251399,
+     "c_rmnp": 1.9980483135015843,
+     "c_diag2": 1.9581070654787245,
+     "r_avg": 5.9960206616590375,
+     "price_rmnp_over_dense1_left_pct": 138.9738522037327,
+     "price_diag2_over_dense1_left_pct": 134.1967335338042,
+     "pin_recovery_pct": 3.4374226476253438,
+     "over_dense2_muon_best_pin_pct": 9.555830574323997,
+     "over_dense2_dense1_left_pin_pct": 9.555830574323997,
+     "over_dense2_diag2_pct": 156.57617660089556,
+     "over_dense2_rmnp_pct": 161.80978863725682,
+     "seconds": 1.7891316413879395,
+     "name": "wg_L4"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7413854293422875,
+     "c_muon_best_pin": 0.8084723172333395,
+     "c_dense1_left_pin": 0.8084723172333395,
+     "c_rmnp": 1.8578449808135544,
+     "c_diag2": 1.8303055268274857,
+     "r_avg": 7.135208355804487,
+     "price_rmnp_over_dense1_left_pct": 129.7969814441213,
+     "price_diag2_over_dense1_left_pct": 126.39062436806071,
+     "pin_recovery_pct": 2.6243731080349013,
+     "over_dense2_muon_best_pin_pct": 9.04885437937018,
+     "over_dense2_dense1_left_pin_pct": 9.04885437937018,
+     "over_dense2_diag2_pct": 146.87638229567347,
+     "over_dense2_rmnp_pct": 150.59097566318815,
+     "seconds": 2.245053768157959,
+     "name": "wg_L5"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7317165060081398,
+     "c_muon_best_pin": 0.7947157421125655,
+     "c_dense1_left_pin": 0.7947157421125655,
+     "c_rmnp": 1.7808336523277322,
+     "c_diag2": 1.7582654009411849,
+     "r_avg": 7.959707741678462,
+     "price_rmnp_over_dense1_left_pct": 124.0843559476755,
+     "price_diag2_over_dense1_left_pct": 121.24456680161495,
+     "pin_recovery_pct": 2.288595628652864,
+     "over_dense2_muon_best_pin_pct": 8.609787477409304,
+     "over_dense2_dense1_left_pin_pct": 8.609787477409304,
+     "over_dense2_diag2_pct": 140.29325380854883,
+     "over_dense2_rmnp_pct": 143.37754276489176,
+     "seconds": 2.4547131061553955,
+     "name": "wg_L6"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7139228961331158,
+     "c_muon_best_pin": 0.7722639845432854,
+     "c_dense1_left_pin": 0.7722639845432854,
+     "c_rmnp": 1.6889597994501553,
+     "c_diag2": 1.6688739186434294,
+     "r_avg": 8.826217900641256,
+     "price_rmnp_over_dense1_left_pct": 118.70239105466004,
+     "price_diag2_over_dense1_left_pct": 116.10148240052868,
+     "pin_recovery_pct": 2.1911173237729353,
+     "over_dense2_muon_best_pin_pct": 8.171903258204443,
+     "over_dense2_dense1_left_pin_pct": 8.171903258204443,
+     "over_dense2_diag2_pct": 133.76108648184558,
+     "over_dense2_rmnp_pct": 136.5745388750268,
+     "seconds": 2.4442665576934814,
+     "name": "wg_L7"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7149494645431476,
+     "c_muon_best_pin": 0.7706625496794637,
+     "c_dense1_left_pin": 0.7706625496794637,
+     "c_rmnp": 1.656580315368864,
+     "c_diag2": 1.636273634536662,
+     "r_avg": 9.760168995183715,
+     "price_rmnp_over_dense1_left_pct": 114.95534148608544,
+     "price_diag2_over_dense1_left_pct": 112.32037747483979,
+     "pin_recovery_pct": 2.292163180224738,
+     "over_dense2_muon_best_pin_pct": 7.79259065141293,
+     "over_dense2_dense1_left_pin_pct": 7.79259065141293,
+     "over_dense2_diag2_pct": 128.8656353609888,
+     "over_dense2_rmnp_pct": 131.70593133144288,
+     "seconds": 2.457206964492798,
+     "name": "wg_L8"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7244367915431167,
+     "c_muon_best_pin": 0.7776320175220721,
+     "c_dense1_left_pin": 0.7776320175220721,
+     "c_rmnp": 1.627096486079457,
+     "c_diag2": 1.608652389339838,
+     "r_avg": 11.107293078553317,
+     "price_rmnp_over_dense1_left_pct": 109.23733197923193,
+     "price_diag2_over_dense1_left_pct": 106.86550361774145,
+     "pin_recovery_pct": 2.171261709267494,
+     "over_dense2_muon_best_pin_pct": 7.342976861465681,
+     "over_dense2_dense1_left_pin_pct": 7.342976861465681,
+     "over_dense2_diag2_pct": 122.05558968274666,
+     "over_dense2_rmnp_pct": 124.60158085201505,
+     "seconds": 2.488769769668579,
+     "name": "wg_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.10271467867333434,
+     "c_muon_best_pin": 0.1317404487258863,
+     "c_dense1_left_pin": 0.1317404487258863,
+     "c_rmnp": 0.23507235449743077,
+     "c_diag2": 0.233904366515986,
+     "r_avg": 8.871572634967459,
+     "price_rmnp_over_dense1_left_pct": 78.43597526113504,
+     "price_diag2_over_dense1_left_pct": 77.54939259594691,
+     "pin_recovery_pct": 1.1303265653757142,
+     "over_dense2_muon_best_pin_pct": 28.25863881136526,
+     "over_dense2_dense1_left_pin_pct": 28.25863881136526,
+     "over_dense2_diag2_pct": 127.72243416140843,
+     "over_dense2_rmnp_pct": 128.85955301971623,
+     "seconds": 0.579277753829956,
+     "name": "wk_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.10009801560885603,
+     "c_muon_best_pin": 0.13986536098772145,
+     "c_dense1_left_pin": 0.13986536098772145,
+     "c_rmnp": 0.2945862718241896,
+     "c_diag2": 0.2899378933130128,
+     "r_avg": 5.7540244241899,
+     "price_rmnp_over_dense1_left_pct": 110.62132163663514,
+     "price_diag2_over_dense1_left_pct": 107.29785506968086,
+     "pin_recovery_pct": 3.004363460663648,
+     "over_dense2_muon_best_pin_pct": 39.728405340482155,
+     "over_dense2_dense1_left_pin_pct": 39.728405340482155,
+     "over_dense2_diag2_pct": 189.6539871938889,
+     "over_dense2_rmnp_pct": 194.29781402991821,
+     "seconds": 0.572359561920166,
+     "name": "wk_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.15674632067431998,
+     "c_muon_best_pin": 0.1901742859356725,
+     "c_dense1_left_pin": 0.1901742859356725,
+     "c_rmnp": 0.2876660961376341,
+     "c_diag2": 0.28331053197634026,
+     "r_avg": 12.25012826719474,
+     "price_rmnp_over_dense1_left_pct": 51.26445445676012,
+     "price_diag2_over_dense1_left_pct": 48.97415314716712,
+     "pin_recovery_pct": 4.467620564507898,
+     "over_dense2_muon_best_pin_pct": 21.32615624886504,
+     "over_dense2_dense1_left_pin_pct": 21.32615624886504,
+     "over_dense2_diag2_pct": 80.74461381775548,
+     "over_dense2_rmnp_pct": 83.52334836320208,
+     "seconds": 0.5825936794281006,
+     "name": "wk_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.14727207438919174,
+     "c_muon_best_pin": 0.1759757119258907,
+     "c_dense1_left_pin": 0.1759757119258907,
+     "c_rmnp": 0.26645143373828073,
+     "c_diag2": 0.25777355611076946,
+     "r_avg": 11.500954164918271,
+     "price_rmnp_over_dense1_left_pct": 51.413755240548426,
+     "price_diag2_over_dense1_left_pct": 46.48246243170568,
+     "pin_recovery_pct": 9.59138811349377,
+     "over_dense2_muon_best_pin_pct": 19.490210656532668,
+     "over_dense2_dense1_left_pin_pct": 19.490210656532668,
+     "over_dense2_diag2_pct": 75.03220293452145,
+     "over_dense2_rmnp_pct": 80.92461509989808,
+     "seconds": 0.5927391052246094,
+     "name": "wk_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.135259137840362,
+     "c_muon_best_pin": 0.17450394521219986,
+     "c_dense1_left_pin": 0.17450394521219986,
+     "c_rmnp": 0.3363131728703358,
+     "c_diag2": 0.3304995202526615,
+     "r_avg": 5.661768740513153,
+     "price_rmnp_over_dense1_left_pct": 92.7252546991835,
+     "price_diag2_over_dense1_left_pct": 89.39372393602235,
+     "pin_recovery_pct": 3.5929054861797844,
+     "over_dense2_muon_best_pin_pct": 29.014533138719308,
+     "over_dense2_dense1_left_pin_pct": 29.014533138719308,
+     "over_dense2_diag2_pct": 144.3454287300941,
+     "over_dense2_rmnp_pct": 148.64358759055926,
+     "seconds": 0.5785791873931885,
+     "name": "wk_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18757418819587562,
+     "c_muon_best_pin": 0.24041392807501796,
+     "c_dense1_left_pin": 0.24041392807501796,
+     "c_rmnp": 0.44196717046530437,
+     "c_diag2": 0.43394464058990545,
+     "r_avg": 5.725282480579815,
+     "price_rmnp_over_dense1_left_pct": 83.83592581516092,
+     "price_diag2_over_dense1_left_pct": 80.49896029921312,
+     "pin_recovery_pct": 3.980352675182543,
+     "over_dense2_muon_best_pin_pct": 28.170048548451707,
+     "over_dense2_dense1_left_pin_pct": 28.170048548451707,
+     "over_dense2_diag2_pct": 131.34560504495204,
+     "over_dense2_rmnp_pct": 135.62259536678744,
+     "seconds": 0.5706498622894287,
+     "name": "wk_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.20064668267357924,
+     "c_muon_best_pin": 0.2539799416944663,
+     "c_dense1_left_pin": 0.2539799416944663,
+     "c_rmnp": 0.4298888026747799,
+     "c_diag2": 0.4247166535429163,
+     "r_avg": 7.486425537872699,
+     "price_rmnp_over_dense1_left_pct": 69.26092659393122,
+     "price_diag2_over_dense1_left_pct": 67.22448659108815,
+     "pin_recovery_pct": 2.9402436597224164,
+     "over_dense2_muon_best_pin_pct": 26.580683174140454,
+     "over_dense2_dense1_left_pin_pct": 26.580683174140454,
+     "over_dense2_diag2_pct": 111.67389756144827,
+     "over_dense2_rmnp_pct": 114.25163722947852,
+     "seconds": 0.5907368659973145,
+     "name": "wk_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.20759996589646382,
+     "c_muon_best_pin": 0.257484019088924,
+     "c_dense1_left_pin": 0.257484019088924,
+     "c_rmnp": 0.42842280523261694,
+     "c_diag2": 0.42378210751244016,
+     "r_avg": 7.977456953019018,
+     "price_rmnp_over_dense1_left_pct": 66.38811478418705,
+     "price_diag2_over_dense1_left_pct": 64.58579022183272,
+     "pin_recovery_pct": 2.7148301593037867,
+     "over_dense2_muon_best_pin_pct": 24.02893130403442,
+     "over_dense2_dense1_left_pin_pct": 24.02893130403442,
+     "over_dense2_diag2_pct": 104.1339966904391,
+     "over_dense2_rmnp_pct": 106.36940058375728,
+     "seconds": 0.5778613090515137,
+     "name": "wk_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.19458900562030054,
+     "c_muon_best_pin": 0.2456321188131386,
+     "c_dense1_left_pin": 0.2456321188131386,
+     "c_rmnp": 0.39906047021946683,
+     "c_diag2": 0.39447365204483,
+     "r_avg": 8.405949987447896,
+     "price_rmnp_over_dense1_left_pct": 62.46265844535048,
+     "price_diag2_over_dense1_left_pct": 60.59530567536269,
+     "pin_recovery_pct": 2.9895505834442977,
+     "over_dense2_muon_best_pin_pct": 26.231242114694773,
+     "over_dense2_dense1_left_pin_pct": 26.231242114694773,
+     "over_dense2_diag2_pct": 102.72144913190122,
+     "over_dense2_rmnp_pct": 105.07863172811997,
+     "seconds": 0.5898184776306152,
+     "name": "wk_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.19024183122975394,
+     "c_muon_best_pin": 0.23750174676741292,
+     "c_dense1_left_pin": 0.23750174676741292,
+     "c_rmnp": 0.36501904011367736,
+     "c_diag2": 0.3620932920074935,
+     "r_avg": 10.616749220942474,
+     "price_rmnp_over_dense1_left_pct": 53.691097047443186,
+     "price_diag2_over_dense1_left_pct": 52.459212168276785,
+     "pin_recovery_pct": 2.2943931990770676,
+     "over_dense2_muon_best_pin_pct": 24.84202093312667,
+     "over_dense2_dense1_left_pin_pct": 24.84202093312667,
+     "over_dense2_diag2_pct": 90.33316156960011,
+     "over_dense2_rmnp_pct": 91.87107154832104,
+     "seconds": 0.5955426692962646,
+     "name": "wk_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.20157586687998091,
+     "c_muon_best_pin": 0.25023737735547674,
+     "c_dense1_left_pin": 0.25023737735547674,
+     "c_rmnp": 0.3836331493551555,
+     "c_diag2": 0.3798782765932237,
+     "r_avg": 10.753539297231406,
+     "price_rmnp_over_dense1_left_pct": 53.30769264344644,
+     "price_diag2_over_dense1_left_pct": 51.80716830067498,
+     "pin_recovery_pct": 2.814836411712402,
+     "over_dense2_muon_best_pin_pct": 24.140543820391496,
+     "over_dense2_dense1_left_pin_pct": 24.140543820391496,
+     "over_dense2_diag2_pct": 88.45424428679489,
+     "over_dense2_rmnp_pct": 90.31700336606873,
+     "seconds": 0.5758039951324463,
+     "name": "wk_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18824472786762256,
+     "c_muon_best_pin": 0.22989762370549868,
+     "c_dense1_left_pin": 0.22989762370549868,
+     "c_rmnp": 0.34979599385813587,
+     "c_diag2": 0.3455042777263525,
+     "r_avg": 11.626649585729295,
+     "price_rmnp_over_dense1_left_pct": 52.152940174026455,
+     "price_diag2_over_dense1_left_pct": 50.286145701508936,
+     "pin_recovery_pct": 3.5794616109624955,
+     "over_dense2_muon_best_pin_pct": 22.12699197991206,
+     "over_dense2_dense1_left_pin_pct": 22.12699197991206,
+     "over_dense2_diag2_pct": 83.53994910780078,
+     "over_dense2_rmnp_pct": 85.81980904353368,
+     "seconds": 0.5848824977874756,
+     "name": "wk_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.7172665863525075,
+     "c_muon_best_pin": 0.9150405376403563,
+     "c_dense1_left_pin": 0.9150405376403563,
+     "c_rmnp": 1.7460243054275033,
+     "c_diag2": 1.6444093338904033,
+     "r_avg": 5.871577468611978,
+     "price_rmnp_over_dense1_left_pct": 90.81387475248155,
+     "price_diag2_over_dense1_left_pct": 79.7089053705635,
+     "pin_recovery_pct": 12.228273941823643,
+     "over_dense2_muon_best_pin_pct": 27.573283776340716,
+     "over_dense2_dense1_left_pin_pct": 27.573283776340716,
+     "over_dense2_diag2_pct": 129.26055181974456,
+     "over_dense2_rmnp_pct": 143.42752592261462,
+     "seconds": 0.5681858062744141,
+     "name": "wo_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.37951678085192914,
+     "c_muon_best_pin": 0.5075345569008551,
+     "c_dense1_left_pin": 0.5075345569008551,
+     "c_rmnp": 1.2045079656634425,
+     "c_diag2": 1.0762972798678576,
+     "r_avg": 3.4184914417022543,
+     "price_rmnp_over_dense1_left_pct": 137.3253110130072,
+     "price_diag2_over_dense1_left_pct": 112.06384180813683,
+     "pin_recovery_pct": 18.395348256285885,
+     "over_dense2_muon_best_pin_pct": 33.73178275847384,
+     "over_dense2_dense1_left_pin_pct": 33.73178275847384,
+     "over_dense2_diag2_pct": 183.5967562361312,
+     "over_dense2_rmnp_pct": 217.37936935478723,
+     "seconds": 0.575890302658081,
+     "name": "wo_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.19487754584763686,
+     "c_muon_best_pin": 0.23541503215909454,
+     "c_dense1_left_pin": 0.23541503215909454,
+     "c_rmnp": 0.39358847224718774,
+     "c_diag2": 0.37489921499095535,
+     "r_avg": 6.759300864543204,
+     "price_rmnp_over_dense1_left_pct": 67.1891844107894,
+     "price_diag2_over_dense1_left_pct": 59.25032974852547,
+     "pin_recovery_pct": 11.815673507400218,
+     "over_dense2_muon_best_pin_pct": 20.801517247734388,
+     "over_dense2_dense1_left_pin_pct": 20.801517247734388,
+     "over_dense2_diag2_pct": 92.37681455823889,
+     "over_dense2_rmnp_pct": 101.96707144234621,
+     "seconds": 0.5803506374359131,
+     "name": "wo_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18664846755010392,
+     "c_muon_best_pin": 0.22734603812663678,
+     "c_dense1_left_pin": 0.22734603812663678,
+     "c_rmnp": 0.41452709989848124,
+     "c_diag2": 0.39470720106528556,
+     "r_avg": 4.794065375104821,
+     "price_rmnp_over_dense1_left_pct": 82.3331091732421,
+     "price_diag2_over_dense1_left_pct": 73.61516581407278,
+     "pin_recovery_pct": 10.588624001585275,
+     "over_dense2_muon_best_pin_pct": 21.80439577710865,
+     "over_dense2_dense1_left_pin_pct": 21.80439577710865,
+     "over_dense2_diag2_pct": 111.47090369725665,
+     "over_dense2_rmnp_pct": 122.08974193008339,
+     "seconds": 0.5908341407775879,
+     "name": "wo_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.35082786906946006,
+     "c_muon_best_pin": 0.43977762160247597,
+     "c_dense1_left_pin": 0.43977762160247597,
+     "c_rmnp": 0.7880747848813371,
+     "c_diag2": 0.72407566953489,
+     "r_avg": 7.2497205642271565,
+     "price_rmnp_over_dense1_left_pct": 79.19847353981419,
+     "price_diag2_over_dense1_left_pct": 64.64586508437596,
+     "pin_recovery_pct": 18.374859773177867,
+     "over_dense2_muon_best_pin_pct": 25.354243597849642,
+     "over_dense2_dense1_left_pin_pct": 25.354243597849642,
+     "over_dense2_diag2_pct": 106.3905787916555,
+     "over_dense2_rmnp_pct": 124.6328910447268,
+     "seconds": 0.5955710411071777,
+     "name": "wo_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.3207244952391528,
+     "c_muon_best_pin": 0.3969048306082375,
+     "c_dense1_left_pin": 0.3969048306082375,
+     "c_rmnp": 0.6897376652721872,
+     "c_diag2": 0.6510909791301764,
+     "r_avg": 7.719781267851649,
+     "price_rmnp_over_dense1_left_pct": 73.7791057405871,
+     "price_diag2_over_dense1_left_pct": 64.04208992176058,
+     "pin_recovery_pct": 13.197524856241293,
+     "over_dense2_muon_best_pin_pct": 23.752577835465836,
+     "over_dense2_dense1_left_pin_pct": 23.752577835465836,
+     "over_dense2_diag2_pct": 103.0063150133516,
+     "over_dense2_rmnp_pct": 115.05612309339652,
+     "seconds": 0.5926799774169922,
+     "name": "wo_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.3219127904419306,
+     "c_muon_best_pin": 0.398588311186636,
+     "c_dense1_left_pin": 0.398588311186636,
+     "c_rmnp": 0.6898722579973354,
+     "c_diag2": 0.6446832738959656,
+     "r_avg": 8.113511796472105,
+     "price_rmnp_over_dense1_left_pct": 73.07889836094763,
+     "price_diag2_over_dense1_left_pct": 61.7416406358433,
+     "pin_recovery_pct": 15.513722811074587,
+     "over_dense2_muon_best_pin_pct": 23.818724518352678,
+     "over_dense2_dense1_left_pin_pct": 23.818724518352678,
+     "over_dense2_diag2_pct": 100.26643645035878,
+     "over_dense2_rmnp_pct": 114.30408436094139,
+     "seconds": 0.5749287605285645,
+     "name": "wo_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.29163504618425795,
+     "c_muon_best_pin": 0.36130672861966184,
+     "c_dense1_left_pin": 0.36130672861966184,
+     "c_rmnp": 0.6288090272448452,
+     "c_diag2": 0.5853151584571734,
+     "r_avg": 7.948635999099505,
+     "price_rmnp_over_dense1_left_pct": 74.0374527889781,
+     "price_diag2_over_dense1_left_pct": 61.999517887008246,
+     "pin_recovery_pct": 16.259250485400194,
+     "over_dense2_muon_best_pin_pct": 23.890023968993294,
+     "over_dense2_dense1_left_pin_pct": 23.890023968993294,
+     "over_dense2_diag2_pct": 100.7012415398681,
+     "over_dense2_rmnp_pct": 115.61504197529035,
+     "seconds": 0.6004359722137451,
+     "name": "wo_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.2386496504442972,
+     "c_muon_best_pin": 0.2941342104001178,
+     "c_dense1_left_pin": 0.2941342104001178,
+     "c_rmnp": 0.5107259370392764,
+     "c_diag2": 0.4718590982630362,
+     "r_avg": 7.783187005094654,
+     "price_rmnp_over_dense1_left_pct": 73.63704016085845,
+     "price_diag2_over_dense1_left_pct": 60.42305912704102,
+     "pin_recovery_pct": 17.944747650030177,
+     "over_dense2_muon_best_pin_pct": 23.24937826329276,
+     "over_dense2_dense1_left_pin_pct": 23.24937826329276,
+     "over_dense2_diag2_pct": 97.72042296503258,
+     "over_dense2_rmnp_pct": 114.00657243304198,
+     "seconds": 0.5940892696380615,
+     "name": "wo_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.23569862988704107,
+     "c_muon_best_pin": 0.2892638017898484,
+     "c_dense1_left_pin": 0.2892638017898484,
+     "c_rmnp": 0.4877278883354087,
+     "c_diag2": 0.437775709933252,
+     "r_avg": 8.693954904892228,
+     "price_rmnp_over_dense1_left_pct": 68.61006642294822,
+     "price_diag2_over_dense1_left_pct": 51.34133867579402,
+     "pin_recovery_pct": 25.169379141394163,
+     "over_dense2_muon_best_pin_pct": 22.72612782198968,
+     "over_dense2_dense1_left_pin_pct": 22.72612782198968,
+     "over_dense2_diag2_pct": 85.73536475076529,
+     "over_dense2_rmnp_pct": 106.92860563896916,
+     "seconds": 0.5910952091217041,
+     "name": "wo_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.22190295704936377,
+     "c_muon_best_pin": 0.27029840759307316,
+     "c_dense1_left_pin": 0.27029840759307316,
+     "c_rmnp": 0.4513612517367901,
+     "c_diag2": 0.41521464296456984,
+     "r_avg": 8.212256413902827,
+     "price_rmnp_over_dense1_left_pct": 66.98627851936963,
+     "price_diag2_over_dense1_left_pct": 53.613425495892706,
+     "pin_recovery_pct": 19.963570628289272,
+     "over_dense2_muon_best_pin_pct": 21.809285999259355,
+     "over_dense2_dense1_left_pin_pct": 21.809285999259355,
+     "over_dense2_diag2_pct": 87.11541679555113,
+     "over_dense2_rmnp_pct": 103.40479358117872,
+     "seconds": 0.5717113018035889,
+     "name": "wo_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.20167787438867138,
+     "c_muon_best_pin": 0.2440559939784262,
+     "c_dense1_left_pin": 0.2440559939784262,
+     "c_rmnp": 0.4072620511472124,
+     "c_diag2": 0.3852974711661638,
+     "r_avg": 7.408853182731203,
+     "price_rmnp_over_dense1_left_pct": 66.87238223832074,
+     "price_diag2_over_dense1_left_pct": 57.872570505366454,
+     "pin_recovery_pct": 13.458189213120347,
+     "over_dense2_muon_best_pin_pct": 21.01277580310281,
+     "over_dense2_dense1_left_pin_pct": 21.01277580310281,
+     "over_dense2_diag2_pct": 91.04597980025453,
+     "over_dense2_rmnp_pct": 101.93690179535584,
+     "seconds": 0.5746231079101562,
+     "name": "wo_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.09978812262673277,
+     "c_muon_best_pin": 0.12863524923089736,
+     "c_dense1_left_pin": 0.12863524923089736,
+     "c_rmnp": 0.23163705700928047,
+     "c_diag2": 0.2304396115002077,
+     "r_avg": 8.51811391673417,
+     "price_rmnp_over_dense1_left_pct": 80.07277040642039,
+     "price_diag2_over_dense1_left_pct": 79.14188597448418,
+     "pin_recovery_pct": 1.162548051243118,
+     "over_dense2_muon_best_pin_pct": 28.908376913823794,
+     "over_dense2_dense1_left_pin_pct": 28.908376913823794,
+     "over_dense2_diag2_pct": 130.92889758252053,
+     "over_dense2_rmnp_pct": 132.12888559467294,
+     "seconds": 0.5968494415283203,
+     "name": "wq_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.09436067061843251,
+     "c_muon_best_pin": 0.13653822244864458,
+     "c_dense1_left_pin": 0.13653822244864458,
+     "c_rmnp": 0.30784987649865286,
+     "c_diag2": 0.29855342901240506,
+     "r_avg": 4.083678466544041,
+     "price_rmnp_over_dense1_left_pct": 125.4679099945386,
+     "price_diag2_over_dense1_left_pct": 118.65923230742104,
+     "pin_recovery_pct": 5.426628759030043,
+     "over_dense2_muon_best_pin_pct": 44.69823238196982,
+     "over_dense2_dense1_left_pin_pct": 44.69823238196982,
+     "over_dense2_diag2_pct": 216.39604408882332,
+     "over_dense2_rmnp_pct": 226.248080350668,
+     "seconds": 0.5785930156707764,
+     "name": "wq_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.14857750541628928,
+     "c_muon_best_pin": 0.1808146316469917,
+     "c_dense1_left_pin": 0.1808146316469917,
+     "c_rmnp": 0.28554071355540994,
+     "c_diag2": 0.2739121500981609,
+     "r_avg": 8.07712916541364,
+     "price_rmnp_over_dense1_left_pct": 57.91903064176643,
+     "price_diag2_over_dense1_left_pct": 51.48782352576724,
+     "pin_recovery_pct": 11.103789280895755,
+     "over_dense2_muon_best_pin_pct": 21.69717827768033,
+     "over_dense2_dense1_left_pin_pct": 21.69717827768033,
+     "over_dense2_diag2_pct": 84.35640666513072,
+     "over_dense2_rmnp_pct": 92.18300425449512,
+     "seconds": 0.6002068519592285,
+     "name": "wq_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.14273940997504223,
+     "c_muon_best_pin": 0.17111810701515046,
+     "c_dense1_left_pin": 0.17111810701515046,
+     "c_rmnp": 0.27022614464461403,
+     "c_diag2": 0.2508982708324139,
+     "r_avg": 7.156615853686795,
+     "price_rmnp_over_dense1_left_pct": 57.917913748712024,
+     "price_diag2_over_dense1_left_pct": 46.62286487905097,
+     "pin_recovery_pct": 19.50182273254314,
+     "over_dense2_muon_best_pin_pct": 19.881472849768823,
+     "over_dense2_dense1_left_pin_pct": 19.881472849768823,
+     "over_dense2_diag2_pct": 75.77364995153272,
+     "over_dense2_rmnp_pct": 89.31432089558355,
+     "seconds": 0.5963242053985596,
+     "name": "wq_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.13444218533305066,
+     "c_muon_best_pin": 0.1775265775836662,
+     "c_dense1_left_pin": 0.1775265775836662,
+     "c_rmnp": 0.39763072549376133,
+     "c_diag2": 0.37980669935740385,
+     "r_avg": 3.2037327963602116,
+     "price_rmnp_over_dense1_left_pct": 123.98377240521219,
+     "price_diag2_over_dense1_left_pct": 113.94357088780434,
+     "pin_recovery_pct": 8.097996473759308,
+     "over_dense2_muon_best_pin_pct": 32.046780661801584,
+     "over_dense2_dense1_left_pin_pct": 32.046780661801584,
+     "over_dense2_diag2_pct": 182.505597790245,
+     "over_dense2_rmnp_pct": 195.76336066593942,
+     "seconds": 0.6029403209686279,
+     "name": "wq_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17635670418511543,
+     "c_muon_best_pin": 0.22939612626537853,
+     "c_dense1_left_pin": 0.22939612626537853,
+     "c_rmnp": 0.48561251738042904,
+     "c_diag2": 0.46473092021513507,
+     "r_avg": 3.458385573415891,
+     "price_rmnp_over_dense1_left_pct": 111.69168167148767,
+     "price_diag2_over_dense1_left_pct": 102.58882649025547,
+     "pin_recovery_pct": 8.149984891449579,
+     "over_dense2_muon_best_pin_pct": 30.075081253837386,
+     "over_dense2_dense1_left_pin_pct": 30.075081253837386,
+     "over_dense2_diag2_pct": 163.51758066839545,
+     "over_dense2_rmnp_pct": 175.35812694180237,
+     "seconds": 0.5899326801300049,
+     "name": "wq_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18905808239505523,
+     "c_muon_best_pin": 0.24023673751720412,
+     "c_dense1_left_pin": 0.24023673751720412,
+     "c_rmnp": 0.4414654374219943,
+     "c_diag2": 0.430393094678364,
+     "r_avg": 4.772069062012417,
+     "price_rmnp_over_dense1_left_pct": 83.76266760215205,
+     "price_diag2_over_dense1_left_pct": 79.1537377365284,
+     "pin_recovery_pct": 5.5023675792116515,
+     "over_dense2_muon_best_pin_pct": 27.070334404009305,
+     "over_dense2_dense1_left_pin_pct": 27.070334404009305,
+     "over_dense2_diag2_pct": 127.65125363908845,
+     "over_dense2_rmnp_pct": 133.50783623178265,
+     "seconds": 0.5751771926879883,
+     "name": "wq_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18933222273831254,
+     "c_muon_best_pin": 0.236260701998733,
+     "c_dense1_left_pin": 0.236260701998733,
+     "c_rmnp": 0.4233758279314513,
+     "c_diag2": 0.4129940156755629,
+     "r_avg": 5.1953850082297555,
+     "price_rmnp_over_dense1_left_pct": 79.19858205353242,
+     "price_diag2_over_dense1_left_pct": 74.80436322320656,
+     "pin_recovery_pct": 5.548355433125936,
+     "over_dense2_muon_best_pin_pct": 24.786314015487548,
+     "over_dense2_dense1_left_pin_pct": 24.786314015487548,
+     "over_dense2_diag2_pct": 118.13192160448396,
+     "over_dense2_rmnp_pct": 123.6153053126221,
+     "seconds": 0.5713291168212891,
+     "name": "wq_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17710806598290985,
+     "c_muon_best_pin": 0.22141122154319257,
+     "c_dense1_left_pin": 0.22141122154319257,
+     "c_rmnp": 0.3754095382501107,
+     "c_diag2": 0.36654646723991896,
+     "r_avg": 5.778423953350085,
+     "price_rmnp_over_dense1_left_pct": 69.55307668400013,
+     "price_diag2_over_dense1_left_pct": 65.55008580195816,
+     "pin_recovery_pct": 5.755303823910938,
+     "over_dense2_muon_best_pin_pct": 25.014758822197166,
+     "over_dense2_dense1_left_pin_pct": 25.014758822197166,
+     "over_dense2_diag2_pct": 106.96204049525848,
+     "over_dense2_rmnp_pct": 111.96636989211778,
+     "seconds": 0.593174934387207,
+     "name": "wq_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17382996193234537,
+     "c_muon_best_pin": 0.21609736741193916,
+     "c_dense1_left_pin": 0.21609736741193916,
+     "c_rmnp": 0.34085685591215614,
+     "c_diag2": 0.3346462905690897,
+     "r_avg": 7.313219795653808,
+     "price_rmnp_over_dense1_left_pct": 57.73299785850336,
+     "price_diag2_over_dense1_left_pct": 54.85903163788418,
+     "pin_recovery_pct": 4.978030463034211,
+     "over_dense2_muon_best_pin_pct": 24.315374064250364,
+     "over_dense2_dense1_left_pin_pct": 24.315374064250364,
+     "over_dense2_diag2_pct": 92.51358445291153,
+     "over_dense2_rmnp_pct": 96.08636631055448,
+     "seconds": 0.6011488437652588,
+     "name": "wq_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.18296908398702635,
+     "c_muon_best_pin": 0.226229328492544,
+     "c_dense1_left_pin": 0.226229328492544,
+     "c_rmnp": 0.3517256754852628,
+     "c_diag2": 0.34383133140264,
+     "r_avg": 7.937751812603891,
+     "price_rmnp_over_dense1_left_pct": 55.4730670107854,
+     "price_diag2_over_dense1_left_pct": 51.98353533280804,
+     "pin_recovery_pct": 6.290497111506218,
+     "over_dense2_muon_best_pin_pct": 23.6434721991531,
+     "over_dense2_dense1_left_pin_pct": 23.6434721991531,
+     "over_dense2_diag2_pct": 87.91772025651053,
+     "over_dense2_rmnp_pct": 92.23229838665112,
+     "seconds": 0.5904021263122559,
+     "name": "wq_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.17306954155270504,
+     "c_muon_best_pin": 0.21213633865552797,
+     "c_dense1_left_pin": 0.21213633865552797,
+     "c_rmnp": 0.33309894089491654,
+     "c_diag2": 0.3226415756547706,
+     "r_avg": 7.525894282019624,
+     "price_rmnp_over_dense1_left_pct": 57.02116054515795,
+     "price_diag2_over_dense1_left_pct": 52.09161131921091,
+     "pin_recovery_pct": 8.645122580490224,
+     "over_dense2_muon_best_pin_pct": 22.57288992178088,
+     "over_dense2_dense1_left_pin_pct": 22.57288992178088,
+     "over_dense2_diag2_pct": 86.42308332255924,
+     "over_dense2_rmnp_pct": 92.46537426891929,
+     "seconds": 0.5762922763824463,
+     "name": "wq_L9"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.2963867726564747,
+     "c_muon_best_pin": 0.4121219397515211,
+     "c_dense1_left_pin": 0.4121219397515211,
+     "c_rmnp": 1.3321291008188059,
+     "c_diag2": 1.3143919538137272,
+     "r_avg": 6.432274394366276,
+     "price_rmnp_over_dense1_left_pct": 223.2366375888604,
+     "price_diag2_over_dense1_left_pct": 218.932778634937,
+     "pin_recovery_pct": 1.9279357548154412,
+     "over_dense2_muon_best_pin_pct": 39.04869507425306,
+     "over_dense2_dense1_left_pin_pct": 39.04869507425306,
+     "over_dense2_diag2_pct": 343.471866855936,
+     "over_dense2_rmnp_pct": 349.45632656920293,
+     "seconds": 1.5184063911437988,
+     "name": "wu_L0"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.4915394598912633,
+     "c_muon_best_pin": 0.5694970091736196,
+     "c_dense1_left_pin": 0.5694970091736196,
+     "c_rmnp": 1.6447250299313452,
+     "c_diag2": 1.590550953387356,
+     "r_avg": 4.124483697692891,
+     "price_rmnp_over_dense1_left_pct": 188.80310228809762,
+     "price_diag2_over_dense1_left_pct": 179.290484017705,
+     "pin_recovery_pct": 5.038380278242005,
+     "over_dense2_muon_best_pin_pct": 15.859876092064262,
+     "over_dense2_dense1_left_pin_pct": 15.859876092064262,
+     "over_dense2_diag2_pct": 223.5856087198396,
+     "over_dense2_rmnp_pct": 234.60691646102754,
+     "seconds": 2.455806016921997,
+     "name": "wu_L1"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6895305710200792,
+     "c_muon_best_pin": 0.7432403427849986,
+     "c_dense1_left_pin": 0.7432403427849986,
+     "c_rmnp": 1.5422476773007856,
+     "c_diag2": 1.518120815000061,
+     "r_avg": 11.802976172640617,
+     "price_rmnp_over_dense1_left_pct": 107.50322453189553,
+     "price_diag2_over_dense1_left_pct": 104.25705220891332,
+     "pin_recovery_pct": 3.019604609179966,
+     "over_dense2_muon_best_pin_pct": 7.789324218861268,
+     "over_dense2_dense1_left_pin_pct": 7.789324218861268,
+     "over_dense2_diag2_pct": 120.1672962453543,
+     "over_dense2_rmnp_pct": 123.66632345527653,
+     "seconds": 2.5092179775238037,
+     "name": "wu_L10"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.7877477832237791,
+     "c_muon_best_pin": 0.8566844464472023,
+     "c_dense1_left_pin": 0.8566844464472023,
+     "c_rmnp": 1.77572608155335,
+     "c_diag2": 1.711816730308553,
+     "r_avg": 11.249947387512794,
+     "price_rmnp_over_dense1_left_pct": 107.27889818912318,
+     "price_diag2_over_dense1_left_pct": 99.81881746630411,
+     "pin_recovery_pct": 6.953912510983858,
+     "over_dense2_muon_best_pin_pct": 8.751108500909615,
+     "over_dense2_dense1_left_pin_pct": 8.751108500909615,
+     "over_dense2_diag2_pct": 117.30517898801492,
+     "over_dense2_rmnp_pct": 125.41809946914333,
+     "seconds": 1.6574859619140625,
+     "name": "wu_L11"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.5870149617759483,
+     "c_muon_best_pin": 0.6561795830175952,
+     "c_dense1_left_pin": 0.6561795830175952,
+     "c_rmnp": 1.722770212496615,
+     "c_diag2": 1.6723199587171695,
+     "r_avg": 4.659538600065263,
+     "price_rmnp_over_dense1_left_pct": 162.54553739298834,
+     "price_diag2_over_dense1_left_pct": 154.8570546841179,
+     "pin_recovery_pct": 4.730048472682361,
+     "over_dense2_muon_best_pin_pct": 11.782429025726543,
+     "over_dense2_dense1_left_pin_pct": 11.782429025726543,
+     "over_dense2_diag2_pct": 184.88540626933124,
+     "over_dense2_rmnp_pct": 193.47977899652952,
+     "seconds": 1.8040499687194824,
+     "name": "wu_L2"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.608824816918643,
+     "c_muon_best_pin": 0.6736243598756372,
+     "c_dense1_left_pin": 0.6736243598756372,
+     "c_rmnp": 1.7084357888819834,
+     "c_diag2": 1.6608173442605574,
+     "r_avg": 4.975213099750858,
+     "price_rmnp_over_dense1_left_pct": 153.61846908229248,
+     "price_diag2_over_dense1_left_pct": 146.54947819392595,
+     "pin_recovery_pct": 4.601654300160809,
+     "over_dense2_muon_best_pin_pct": 10.643380682961439,
+     "over_dense2_dense1_left_pin_pct": 10.643380682961439,
+     "over_dense2_diag2_pct": 172.7906777299605,
+     "over_dense2_rmnp_pct": 180.61204822901973,
+     "seconds": 2.4119579792022705,
+     "name": "wu_L3"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6250691092747978,
+     "c_muon_best_pin": 0.6893336342174574,
+     "c_dense1_left_pin": 0.6893336342174574,
+     "c_rmnp": 1.682212361030782,
+     "c_diag2": 1.6447946657528727,
+     "r_avg": 5.658424338174523,
+     "price_rmnp_over_dense1_left_pct": 144.03456868029608,
+     "price_diag2_over_dense1_left_pct": 138.60647212145247,
+     "pin_recovery_pct": 3.768606806392413,
+     "over_dense2_muon_best_pin_pct": 10.28118715020473,
+     "over_dense2_dense1_left_pin_pct": 10.28118715020473,
+     "over_dense2_diag2_pct": 163.13805007276008,
+     "over_dense2_rmnp_pct": 169.1242193975122,
+     "seconds": 1.6643433570861816,
+     "name": "wu_L4"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6146959404984113,
+     "c_muon_best_pin": 0.6752362917806068,
+     "c_dense1_left_pin": 0.6752362917806068,
+     "c_rmnp": 1.59032039849363,
+     "c_diag2": 1.563235676886745,
+     "r_avg": 6.491267831717874,
+     "price_rmnp_over_dense1_left_pct": 135.52057521966637,
+     "price_diag2_over_dense1_left_pct": 131.50942802029675,
+     "pin_recovery_pct": 2.9598067989808263,
+     "over_dense2_muon_best_pin_pct": 9.848828875152147,
+     "over_dense2_dense1_left_pin_pct": 9.848828875152147,
+     "over_dense2_diag2_pct": 154.31039541585932,
+     "over_dense2_rmnp_pct": 158.71659363882532,
+     "seconds": 1.6601548194885254,
+     "name": "wu_L5"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6130144767696847,
+     "c_muon_best_pin": 0.6695875371873191,
+     "c_dense1_left_pin": 0.6695875371873191,
+     "c_rmnp": 1.525910776934535,
+     "c_diag2": 1.504572786885488,
+     "r_avg": 7.528147920885057,
+     "price_rmnp_over_dense1_left_pct": 127.88816878884901,
+     "price_diag2_over_dense1_left_pct": 124.70143234828149,
+     "pin_recovery_pct": 2.491814896363906,
+     "over_dense2_muon_best_pin_pct": 9.22866629769487,
+     "over_dense2_dense1_left_pin_pct": 9.22866629769487,
+     "over_dense2_diag2_pct": 145.43837770584494,
+     "over_dense2_rmnp_pct": 148.91920741829952,
+     "seconds": 2.399949789047241,
+     "name": "wu_L6"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6068366880596149,
+     "c_muon_best_pin": 0.6602354890025937,
+     "c_dense1_left_pin": 0.6602354890025937,
+     "c_rmnp": 1.462593348003338,
+     "c_diag2": 1.445134640592301,
+     "r_avg": 8.551017080078054,
+     "price_rmnp_over_dense1_left_pct": 121.5260119102129,
+     "price_diag2_over_dense1_left_pct": 118.88169670725225,
+     "pin_recovery_pct": 2.1759252701506675,
+     "over_dense2_muon_best_pin_pct": 8.799534041642014,
+     "over_dense2_dense1_left_pin_pct": 8.799534041642014,
+     "over_dense2_diag2_pct": 138.14226611993055,
+     "over_dense2_rmnp_pct": 141.019268739344,
+     "seconds": 2.147258996963501,
+     "name": "wu_L7"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6181648460057472,
+     "c_muon_best_pin": 0.6699864520114843,
+     "c_dense1_left_pin": 0.6699864520114843,
+     "c_rmnp": 1.4577667114755162,
+     "c_diag2": 1.4398637721819632,
+     "r_avg": 9.53021785482874,
+     "price_rmnp_over_dense1_left_pct": 117.58152080521897,
+     "price_diag2_over_dense1_left_pct": 114.90938628073667,
+     "pin_recovery_pct": 2.2725803393110318,
+     "over_dense2_muon_best_pin_pct": 8.383137012817995,
+     "over_dense2_dense1_left_pin_pct": 8.383137012817995,
+     "over_dense2_diag2_pct": 132.9255345860571,
+     "over_dense2_rmnp_pct": 135.82167780889355,
+     "seconds": 2.3534510135650635,
+     "name": "wu_L8"
+    },
+    {
+     "shape": [
+      2048,
+      768
+     ],
+     "c_dense2": 0.6432242072800196,
+     "c_muon_best_pin": 0.694403999493876,
+     "c_dense1_left_pin": 0.694403999493876,
+     "c_rmnp": 1.4769333130710471,
+     "c_diag2": 1.4595145842452406,
+     "r_avg": 10.742365235355026,
+     "price_rmnp_over_dense1_left_pct": 112.69078434852425,
+     "price_diag2_over_dense1_left_pct": 110.18234130405699,
+     "pin_recovery_pct": 2.2259522453133935,
+     "over_dense2_muon_best_pin_pct": 7.95675778905751,
+     "over_dense2_dense1_left_pin_pct": 7.95675778905751,
+     "over_dense2_diag2_pct": 126.90604111699099,
+     "over_dense2_rmnp_pct": 129.61407489878295,
+     "seconds": 1.8123931884765625,
+     "name": "wu_L9"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.5032720409793979,
+     "c_muon_best_pin": 0.6630616453127344,
+     "c_dense1_left_pin": 0.6630616453127344,
+     "c_rmnp": 1.2866198868806373,
+     "c_diag2": 1.2694430875458205,
+     "r_avg": 5.7532774985736745,
+     "price_rmnp_over_dense1_left_pct": 94.04227283781442,
+     "price_diag2_over_dense1_left_pct": 91.45174457302308,
+     "pin_recovery_pct": 2.7546423396837385,
+     "over_dense2_muon_best_pin_pct": 31.750145313531856,
+     "over_dense2_dense1_left_pin_pct": 31.750145313531856,
+     "over_dense2_diag2_pct": 152.23795168024975,
+     "over_dense2_rmnp_pct": 155.65097643350046,
+     "seconds": 0.5797417163848877,
+     "name": "wv_L0"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.254634538339449,
+     "c_muon_best_pin": 0.3804774878129984,
+     "c_dense1_left_pin": 0.3804774878129984,
+     "c_rmnp": 1.298662336406998,
+     "c_diag2": 1.1781778709378208,
+     "r_avg": 1.9114868333574353,
+     "price_rmnp_over_dense1_left_pct": 241.32435636908957,
+     "price_diag2_over_dense1_left_pct": 209.65770871492026,
+     "pin_recovery_pct": 13.122027188062729,
+     "over_dense2_muon_best_pin_pct": 49.42100560835557,
+     "over_dense2_dense1_left_pin_pct": 49.42100560835557,
+     "over_dense2_diag2_pct": 362.69366230562633,
+     "over_dense2_rmnp_pct": 410.0102856729409,
+     "seconds": 0.587568998336792,
+     "name": "wv_L1"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.15808469666763403,
+     "c_muon_best_pin": 0.1996034225835786,
+     "c_dense1_left_pin": 0.1996034225835786,
+     "c_rmnp": 0.4107955183575875,
+     "c_diag2": 0.3784605177471958,
+     "r_avg": 3.67620450978614,
+     "price_rmnp_over_dense1_left_pct": 105.80584893807512,
+     "price_diag2_over_dense1_left_pct": 89.60622661103196,
+     "pin_recovery_pct": 15.31070587272003,
+     "over_dense2_muon_best_pin_pct": 26.26359590216113,
+     "over_dense2_dense1_left_pin_pct": 26.26359590216113,
+     "over_dense2_diag2_pct": 139.4036397734893,
+     "over_dense2_rmnp_pct": 159.85786544618333,
+     "seconds": 0.5999774932861328,
+     "name": "wv_L10"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1473499421437101,
+     "c_muon_best_pin": 0.1819975823562666,
+     "c_dense1_left_pin": 0.1819975823562666,
+     "c_rmnp": 0.34514123623768456,
+     "c_diag2": 0.30773504570300125,
+     "r_avg": 4.363469082892664,
+     "price_rmnp_over_dense1_left_pct": 89.64056102792541,
+     "price_diag2_over_dense1_left_pct": 69.08743606307868,
+     "pin_recovery_pct": 22.928376093545285,
+     "over_dense2_muon_best_pin_pct": 23.51384717800887,
+     "over_dense2_dense1_left_pin_pct": 23.51384717800887,
+     "over_dense2_diag2_pct": 108.84639737616446,
+     "over_dense2_rmnp_pct": 134.23235273555045,
+     "seconds": 0.5777311325073242,
+     "name": "wv_L11"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.27304221189774036,
+     "c_muon_best_pin": 0.38129471811147675,
+     "c_dense1_left_pin": 0.38129471811147675,
+     "c_rmnp": 1.3540476455376451,
+     "c_diag2": 1.2089279376755873,
+     "r_avg": 1.7332303489746146,
+     "price_rmnp_over_dense1_left_pct": 255.1183851284745,
+     "price_diag2_over_dense1_left_pct": 217.05866361414965,
+     "pin_recovery_pct": 14.9184550126242,
+     "over_dense2_muon_best_pin_pct": 39.64680239782084,
+     "over_dense2_dense1_left_pin_pct": 39.64680239782084,
+     "over_dense2_diag2_pct": 342.76228546242305,
+     "over_dense2_rmnp_pct": 395.9114695586931,
+     "seconds": 0.5763161182403564,
+     "name": "wv_L2"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.27153284332540195,
+     "c_muon_best_pin": 0.37264483287511707,
+     "c_dense1_left_pin": 0.37264483287511707,
+     "c_rmnp": 1.2717148787616013,
+     "c_diag2": 1.1394559474166202,
+     "r_avg": 1.6559026573476654,
+     "price_rmnp_over_dense1_left_pct": 241.26727826863115,
+     "price_diag2_over_dense1_left_pct": 205.77532462350857,
+     "pin_recovery_pct": 14.710637057713745,
+     "over_dense2_muon_best_pin_pct": 37.23748048722917,
+     "over_dense2_dense1_left_pin_pct": 37.23748048722917,
+     "over_dense2_diag2_pct": 319.63835146494927,
+     "over_dense2_rmnp_pct": 368.34661442321084,
+     "seconds": 0.5721502304077148,
+     "name": "wv_L3"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.2714888896517318,
+     "c_muon_best_pin": 0.3639088945871196,
+     "c_dense1_left_pin": 0.3639088945871196,
+     "c_rmnp": 1.07161968589191,
+     "c_diag2": 0.9831378577497032,
+     "r_avg": 2.055907060452996,
+     "price_rmnp_over_dense1_left_pct": 194.4747165654575,
+     "price_diag2_over_dense1_left_pct": 170.1604364095422,
+     "pin_recovery_pct": 12.502540476890976,
+     "over_dense2_muon_best_pin_pct": 34.041910537829,
+     "over_dense2_dense1_left_pin_pct": 34.041910537829,
+     "over_dense2_diag2_pct": 262.12821048068696,
+     "over_dense2_rmnp_pct": 294.71953613519605,
+     "seconds": 0.5696282386779785,
+     "name": "wv_L4"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.25038398586432126,
+     "c_muon_best_pin": 0.33456902440677466,
+     "c_dense1_left_pin": 0.33456902440677466,
+     "c_rmnp": 0.9340381304547524,
+     "c_diag2": 0.8658286589962149,
+     "r_avg": 2.4007519214368584,
+     "price_rmnp_over_dense1_left_pct": 179.1765113673922,
+     "price_diag2_over_dense1_left_pct": 158.78924701156012,
+     "pin_recovery_pct": 11.378313039050663,
+     "over_dense2_muon_best_pin_pct": 33.62237335261202,
+     "over_dense2_dense1_left_pin_pct": 33.62237335261202,
+     "over_dense2_diag2_pct": 245.8003338382002,
+     "over_dense2_rmnp_pct": 273.04228033213417,
+     "seconds": 0.583303689956665,
+     "name": "wv_L5"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.20948573454479974,
+     "c_muon_best_pin": 0.2804152789855383,
+     "c_dense1_left_pin": 0.2804152789855383,
+     "c_rmnp": 0.763101454067377,
+     "c_diag2": 0.7089166811848645,
+     "r_avg": 2.3843139940235947,
+     "price_rmnp_over_dense1_left_pct": 172.13262302541366,
+     "price_diag2_over_dense1_left_pct": 152.80957719191366,
+     "pin_recovery_pct": 11.22567325930259,
+     "over_dense2_muon_best_pin_pct": 33.85889000740997,
+     "over_dense2_dense1_left_pin_pct": 33.85889000740997,
+     "over_dense2_diag2_pct": 238.40809386152188,
+     "over_dense2_rmnp_pct": 264.2737085298681,
+     "seconds": 0.5922884941101074,
+     "name": "wv_L6"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.20130270367851447,
+     "c_muon_best_pin": 0.26447636062768654,
+     "c_dense1_left_pin": 0.26447636062768654,
+     "c_rmnp": 0.6409674650450405,
+     "c_diag2": 0.6008254024698116,
+     "r_avg": 2.8735798796105634,
+     "price_rmnp_over_dense1_left_pct": 142.35340486530473,
+     "price_diag2_over_dense1_left_pct": 127.17546515078392,
+     "pin_recovery_pct": 10.662154325625174,
+     "over_dense2_muon_best_pin_pct": 31.38241851438916,
+     "over_dense2_dense1_left_pin_pct": 31.38241851438916,
+     "over_dense2_diag2_pct": 198.46862038641325,
+     "over_dense2_rmnp_pct": 218.40976466400664,
+     "seconds": 0.5942044258117676,
+     "name": "wv_L7"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.1864433119048945,
+     "c_muon_best_pin": 0.24211149329669335,
+     "c_dense1_left_pin": 0.24211149329669335,
+     "c_rmnp": 0.5683187845728781,
+     "c_diag2": 0.5306052769718288,
+     "r_avg": 3.066033180615602,
+     "price_rmnp_over_dense1_left_pct": 134.73432707981235,
+     "price_diag2_over_dense1_left_pct": 119.15740956651048,
+     "pin_recovery_pct": 11.56120927080045,
+     "over_dense2_muon_best_pin_pct": 29.857966382937576,
+     "over_dense2_dense1_left_pin_pct": 29.857966382937576,
+     "over_dense2_diag2_pct": 184.593355240596,
+     "over_dense2_rmnp_pct": 204.82122354851745,
+     "seconds": 0.5954666137695312,
+     "name": "wv_L8"
+    },
+    {
+     "shape": [
+      768,
+      768
+     ],
+     "c_dense2": 0.16859093890180316,
+     "c_muon_best_pin": 0.21564350146764227,
+     "c_dense1_left_pin": 0.21564350146764227,
+     "c_rmnp": 0.48411861915715626,
+     "c_diag2": 0.45182591376370396,
+     "r_avg": 3.3085858562457653,
+     "price_rmnp_over_dense1_left_pct": 124.49951696309253,
+     "price_diag2_over_dense1_left_pct": 109.52447474124386,
+     "pin_recovery_pct": 12.028193030088605,
+     "over_dense2_muon_best_pin_pct": 27.909306913134387,
+     "over_dense2_dense1_left_pin_pct": 27.909306913134387,
+     "over_dense2_diag2_pct": 168.00130345491036,
+     "over_dense2_rmnp_pct": 187.15577617082621,
+     "seconds": 0.5765752792358398,
+     "name": "wv_L9"
+    }
+   ]
+  }
+ },
+ "wall_s": 17.859664916992188
+}

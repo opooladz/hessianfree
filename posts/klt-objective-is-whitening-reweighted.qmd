@@ -1,0 +1,157 @@
+---
+title: "The KLT Objective Is Whitening Reweighted"
+author: "HessianFree"
+date: "2026-09-25"
+date-modified: "2026-11-28"
+description: "The PCA/Karhunen–Loève objective for PSGD has the same corner as Li's whitening criterion, and its gradient in the QUAD chart is the whitening residual multiplied entrywise by a coefficient a(r) ≥ 1 that is one only for equal scales. I check the algebra of my KLT-QUAD report, reproduce its static experiments, and locate the gap in rank budgets and abrupt rotations."
+categories: ["Shampoo & SOAP", "Theory"]
+image: "../assets/images/klt_quad_amplification.png"
+image-alt: "The amplification coefficient of the KLT gradient against the scale ratio, and the one-slot phase diagram of downstream condition numbers"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026klt"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+Two terms first. **Criterion 3** is the third criterion of Li (2015/2018), $\mathbb E[\delta g^\top P\,\delta g+\delta\theta^\top P^{-1}\delta\theta]$; with its second slot pinned to $I$ and $\delta g=g$ it is the gradient-whitening criterion $C_3(P)=\operatorname{tr}(P\Sigma)+\operatorname{tr}(P^{-1})$ with $\Sigma=\mathbb E[gg^\top]$, whose minimizer is $\Sigma^{-1/2}$. That pinned form is what this post calls criterion 3. **QUAD** is Li's inverse-free update for a symmetric positive-definite factor $Q$ with $P=Q^2$: a congruence $Q\leftarrow(I-\tfrac{\eta}{2}R)\,Q\,(I-\tfrac{\eta}{2}R)$ along a normalised residual $R$, as in `psgd.py`'s `update_precond_kron_whiten_quad` (psgd_torch). The *QUAD chart* is this parametrisation of $P$ by a symmetric $Q$ with congruence perturbations.
+
+Appendix H.3 of Pooladzandi and Li (2024) observes that PSGD's whitening preconditioner performs PCA, and writes the fit as an online Karhunen–Loève problem with cost $\mathbb E\lVert Q^\top Qh\rVert^2-4\log\lvert\det Q\rvert$, adding that "fitting $Q$ in this way converges slowly as this criterion does not exploit all the information encoded in the pair $(v,h)$". In an August 2026 technical report (*Kronecker KLT-QUAD Preconditioning*) I took the appendix literally: it derives the exact factorwise gradient of that objective in the QUAD chart, implements it for Kronecker factors, and asks where it differs from criterion 3. Its headline numbers are a one-slot spectral budget on which the two criteria choose opposite tails (downstream condition numbers 10 against $10^4$), an abrupt-rotation test that exact KLT wins in every one of 200 trials, a 12–24% divergence reduction on stochastic outer-product gradients, and a continuous-tracking grid where raw KLT is not uniformly better but a hybrid correction is more robust.
+
+Here I check the algebra, reproduce the two static experiments from the report's code, and relate the result to the other PSGD criteria on this blog:
+
+> The KLT objective and Li's whitening criterion are two metrics on the same problem. Writing $P=Q^2$ with a symmetric positive-definite $Q$ and $R=Q^2\Sigma Q^2-I$ for the criterion-3 QUAD residual, the exact KLT gradient in the QUAD chart is $E^{\mathrm{KLT}}=\mathcal A_Q(R)$, where $\mathcal A_Q$ multiplies the $(a,b)$ entry of $R$ in the eigenbasis of $Q$ by $a(q_a/q_b)$ with $a(r)=\tfrac18(r^2+2r+2+2/r+1/r^2)\ge1$ and $a(r)=1$ only when $q_a=q_b$.
+>
+> So the two criteria have the same stationary points, pure scale corrections are identical, rotational corrections between differently scaled directions are magnified, and current QUAD is exact-KLT descent preconditioned by $\mathcal A_Q^{-1}$. The magnification also gives a conditioning explanation for slow convergence (tested in §2: the KLT step's stability limit is criterion 3's divided by $a(\kappa^{1/4})$), separate from the appendix's stated reason. The differences the report measures reproduce; they are differences of transient geometry under a capacity constraint, and its recommended hybrid $R+\gamma\,\Pi_r(E^{\mathrm{KLT}}-R)$ is a rank-gated blend of two criterion gradients.
+
+Each claim's status (exact, theorem, reproduced, measured, or source-reported) is in the Verification table at the end.
+
+## §1 Two objectives, one corner
+
+Criterion 3 has gradient $\Sigma-P^{-2}$ and corner $\Sigma^{-1/2}$. The appendix objective, in $P=Q^\top Q$ and up to a positive scalar, is
+
+$$
+J_{\mathrm{KLT}}(P)=\operatorname{tr}(P\Sigma P)-2\log\det P,
+$$
+
+with gradient $\Sigma P+P\Sigma-2P^{-1}$ and the same corner. Writing $S=P\Sigma P$ for the covariance of the preconditioned gradient, $\log\det S=2\log\det P+\log\det\Sigma$, so
+
+$$
+J_{\mathrm{KLT}}(P)-J_{\mathrm{KLT}}(\Sigma^{-1/2})=\operatorname{tr}S-\log\det S-N=D_{LD}(S,I)
+$$
+
+The KLT objective is exactly the LogDet divergence of the preconditioned covariance from isotropy, which is also twice the Gaussian KL divergence $\mathrm{KL}\big(\mathcal N(0,\Sigma)\,\Vert\,\mathcal N(0,P^{-2})\big)$; the [companion post on KL-Shampoo](kl-shampoo-is-psgd-mode-whitening.qmd) uses that identification. Adding isotropic noise of variance $\eta^2$ to the signal moves the corner to $(\Sigma+\eta^2I)^{-1/2}$, Li's damping in either criterion.
+
+## §2 The QUAD chart turns the difference into one coefficient
+
+In the QUAD chart, $Q$ is symmetric positive definite (so $P=Q^2$) and is perturbed as $Q(\varepsilon)=(I+\varepsilon Z)Q(I+\varepsilon Z)$ with symmetric $Z$. The one-sample KLT objective is $J(Q)=\operatorname{tr}(Q^4\Sigma)-4\log\det Q$, and its directional derivative is $8\langle E,Z\rangle$ with
+
+$$
+E=\tfrac18\,(QF+FQ)-I,\qquad F=Q^3\Sigma+Q^2\Sigma Q+Q\Sigma Q^2+\Sigma Q^3,
+$$
+
+which central differences confirm to $10^{-8}$. Criterion 3's residual in the same chart, the one `update_precond_kron_whiten_quad` moves along, is $R=Q^2\Sigma Q^2-I$. In the eigenbasis $Q=U\operatorname{diag}(q)U^\top$, substituting $R_{ab}=q_a^2q_b^2\Sigma_{ab}-\delta_{ab}$ into $E$ gives
+
+$$
+[U^\top EU]_{ab}=a\!\left(\tfrac{q_a}{q_b}\right)[U^\top RU]_{ab},\qquad a(r)=\tfrac18\Big(r^2+2r+2+\tfrac2r+\tfrac1{r^2}\Big),
+$$
+
+the report's equations (2) and (20), checked to $10^{-15}$ against the closed form and to $10^{-16}$ against the report's `klt_quad_local_errors`. Since $a(r)-1=(r-1)^2(r^2+4r+1)/(8r^2)$, $a(r)\ge1$ with equality exactly at $r=1$, and $a(r)=a(1/r)$ (proved in Lean; Figure 1, left).
+
+![Figure 1. Left: the amplification coefficient. A residual entry coupling two eigendirections of $Q$ whose scales differ by a factor $r$ is multiplied by $a(r)$ in the KLT gradient; diagonal entries ($r=1$) are unchanged. Right: the report's one-slot family, reproduced. With one free eigenvalue of the preconditioner, the two criteria pick different covariance eigendirections; colour is $\log_{10}$ of the downstream condition-number ratio, white is a tie, the cross is the illustrative spectrum of §4.](../assets/images/klt_quad_amplification.png){fig-alt="Left: a U-shaped curve of the amplification coefficient against the scale ratio on log axes, equal to one at ratio one. Right: a phase diagram over the two tail eigenvalues, coloured where KLT gives a better-conditioned preconditioner and white where the two tie"}
+
+Four consequences, all measured:
+
+- **Same stationary points.** Every $a_{ab}>0$, so $\mathcal A_Q$ is invertible on symmetric matrices and $E=0$ if and only if $R=0$.
+- **QUAD descends KLT.** $\langle E,R\rangle=\sum_{ab}a_{ab}R_{ab}^2>0$ whenever $R\ne0$, so $-R$ is a descent direction for the KLT objective; a small spectrally normalised step along $-R$ lowers $J$ almost as much as one along $-E$ ($311.91\to309.73$ against 309.71 on the suite's instance). In the report's phrase, *current QUAD is a locally preconditioned descent method for the KLT objective*, with preconditioner $\mathcal A_Q^{-1}$.
+- **Commuting factors give $E=R$ exactly.**
+- **Stationary full-rank whitening shows no gap.** From an isotropic start on a stationary covariance, every iterate of the population QUAD flow is a polynomial in $\Sigma$, so the commutator stays at $10^{-16}$ over 3000 steps of Li's normalised update at its default rate while the residual falls from $10^2$ to $5\times10^{-15}$. This explains the report's negative control (final condition numbers 1.2338 against 1.2275 over five seeds). At nominal rates 0.5 and 1.0 the iteration is unstable on this instance and rounding grows off the commuting manifold to $10^{-2}$: the manifold is invariant but not attracting there.
+
+**A conditioning explanation for slow convergence.** The appendix attributes the KLT fit's slow convergence to information. The magnification suggests a separate cause. Near a whitening solution $Q\approx\Sigma^{-1/4}$, so $\kappa(Q)=\kappa(\Sigma)^{1/4}$; at $\kappa(\Sigma)=10^4$ the extreme pair has $r=10$ and $a(10)=15.28$. A criterion-3 step normaliser reused for the KLT gradient lets the stiffest rotational component move fifteen times too far. That matches the report's observation that raw exact KLT wanted a nominal rate near 0.05 where criterion 3 tolerated 0.7, and that once the direction is rank-truncated and spectrally normalised both criteria selected 0.5 in every tested cell.
+
+I tested this directly ([`exp_klt_quad_dynamics.py`](../src/implementations/exp_klt_quad_dynamics.py), numbers in [`klt_quad_dynamics.json`](../assets/images/klt_quad_dynamics.json); Figure 3, left): the largest stable nominal step for each criterion, by bisection, on a $16\times16$ covariance from a rotated start so that $Q$ and $R$ do not commute. Linearised at the fixed point, the ratio of the two stability limits equals $a(\kappa^{1/4})$ to ten digits at every $\kappa$ from 3 to $10^6$. From the rotated start the measured ratios are 1.06, 1.27, 1.64, 1.92, 5.39, and 23.4 at $\kappa=10^{0.5},10,10^{1.5},10^2,10^3,10^4$, against $a(\kappa^{1/4})=1.06$, 1.27, 1.67, 2.38, 5.66, and 15.3. So the explanation holds exactly near the fixed point and within a factor of about 1.5 from a rotated start. Criterion 3's own limit also falls with $\kappa$ (0.94 at $\kappa=10^{0.5}$, 0.11 at $10^4$ from the rotated start), so neither criterion escapes the conditioning.
+
+## §3 Kronecker factors: the same residual `psgd.py` already computes
+
+For a tensor gradient with factors $Q=\bigotimes_iQ_i$ the KLT objective is $\lVert(\bigotimes_iP_i)g\rVert^2-4\sum_im_i\log\det Q_i$ with multiplicity $m_i=N/n_i$, and the factorwise gradient is $E_i=\mathcal A_{Q_i}(R_i)$ with $R_i=P_iC_iP_i-m_iI$ the mode-$i$ Gram of the signal transformed by the other factors. For a matrix gradient with $X=P_LGP_R$ this is $R_L=XX^\top-nI$ and $R_R=X^\top X-mI$: `psgd.py`'s `term1 - term2` with `term2 = numel/size`, the residuals whose vanishing the [symmetry post](symmetry-compatible-is-psgd.qmd) wrote as the fixed-point equations $\operatorname{diag}(PgPg^\top)=d\mathbf 1$ and $Pg^\top Pg=vI$. The report's implementation reproduces $E_i=\mathcal A_{Q_i}(R_i)$ factor by factor. A diagonal factor receives the same update under both criteria because $a_{aa}=1$, so the KLT correction is empty on every diagonal factor; at `psgd.py`'s default `max_skew=1` that is the long side of every rectangular block. To get the correction on both sides of a rectangular block, use `max_skew=inf`.
+
+One caution on names. For a dense $P$, $R=P\Sigma P-I$ is criterion 3's gradient conjugated by $P$, and its zero is criterion 3's minimizer. On Kronecker factors that is no longer true: the shared stationary point of $R_i$ and $E_i$ is mode whitening, which is the forward-KL (KLT) Kronecker point, not criterion 3's Kronecker minimizer. Only `psgd.py`'s `dQ="EQ"` chart reaches the latter ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd), §3). So on Kronecker factors, current QUAD and exact KLT-QUAD are two metrics on the same objective.
+
+## §4 Where the two criteria differ
+
+**One spectral slot.** Restrict the preconditioner to $P=\alpha I+(p-\alpha)uu^\top$ with $u$ a covariance eigenvector. For a fixed slot $j$ both criteria choose $p=\lambda_j^{-1/2}$ and $\alpha^2=(n-1)/\sum_{i\ne j}\lambda_i$ (checked against a brute-force grid), but they rank the slots differently: the KLT value is $\log\lambda_j+(n-1)\log\big(\sum_{i\ne j}\lambda_i/(n-1)\big)$ plus a constant, criterion 3's is $2\sqrt{\lambda_j}+2\sqrt{(n-1)\sum_{i\ne j}\lambda_i}$. On the spectrum $(10^{-8},1,1,1,1,1,1,10^2)$ KLT spends its slot on the $10^{-8}$ direction and criterion 3 on the $10^2$ direction. Reading $\Sigma=H^2$, the preconditioned quadratic has condition number 10 under the KLT choice and $10^4$ under criterion 3's: with an optimal fixed step, 35 against $34{,}539$ worst-case steps to reduce the loss ratio to $10^{-6}$.
+
+Over the report's two-tail family the two tie in 3819 of 4225 cells, KLT is better in 406, criterion 3 in none (Figure 1, right). This is a property of a constructed family, not a general dominance theorem, and a lifted $10^{-8}$ direction may be a genuine bottleneck or noise, which the criterion cannot know. The KLT objective's LogDet barrier makes spectral collapse expensive; criterion 3's $\operatorname{tr}(P\Sigma)$ makes spectral excess expensive.
+
+**Abrupt rotation.** A $16\times16$ covariance with $\kappa=10^4$ is whitened exactly, then rotated by 10–35 degrees in a plane mixing a bottom-quartile with a top-quartile eigendirection; each criterion gets one rank-limited congruence step along its own direction, normalised to unit spectral norm, with an oracle line search. With the report's code and seeds, KLT's post-step LogDet divergence is lower in all 200 trials at rank one and rank two, with median criterion-3-to-KLT ratios 1.626 and 2.065 and a rank-two 10th–90th percentile range of 1.44–4.79 (Figure 2), matching the report's Table 1 to the last digit. The residual after a rotation lives in the off-diagonal entries that couple differently scaled directions, and $\mathcal A_Q$ ranks them above the scale errors a rank-one truncation of $R$ would pick first.
+
+The test is built to isolate that case: one rank-limited step, an oracle line search, and a rotation that puts the whole residual where $\mathcal A_Q$ up-weights. So $200/200$ says KLT takes a better first step after an abrupt rotation under a rank budget, not that it is the better fitter in general.
+
+![Figure 2. The abrupt-rotation experiment. Histogram of the paired post-step divergence ratio over 200 rotations; values above one favour exact KLT.](../assets/images/klt_quad_rotation.png){fig-alt="Histogram of paired divergence ratios for rank one and rank two budgets, all above one, with medians 1.63 and 2.07"}
+
+**Multi-step and full-rank.** The same 200 rotations, now with full-rank steps, no line search, and a fixed step per criterion and per step count $k$. The median starting divergence is 208. After one step KLT is still ahead: median divergence 3.59 against 4.55, better in 70% of trials. After ten steps the order reverses: criterion 3 reaches a median 0.41 against 1.33 and is better in 95% of trials. After a hundred steps criterion 3 has converged to rounding ($5\times10^{-14}$) while KLT, held to step 0.05 by its stability limit, is at 0.073; criterion 3 is better in every trial (Figure 3, right). The amplification that makes KLT's first step better is the one that caps its step size, and over many full-rank steps the cap wins.
+
+![Figure 3. Left: ratio of the largest stable nominal steps of criterion-3 QUAD and raw KLT-QUAD under the same normaliser, against $\kappa(\Sigma)$, measured from a rotated start (median of three) and from the linearisation at the fixed point, with $a(\kappa^{1/4})$. Right: the abrupt-rotation trials with $k$ full-rank steps at fixed tuned steps; $\log_{10}$ of the paired divergence ratio, values above zero favour KLT, floored at −16.](../assets/images/klt_quad_dynamics.png){fig-alt="Left: measured and linearised stability ratios rising with condition number and overlapping the curve a of kappa to the one quarter. Right: violins of log divergence ratios near zero at one step and far below zero at ten and a hundred steps"}
+
+**Source-reported only.** The stochastic outer-product study and the continuous-tracking grid are the report's numbers; I did not reproduce them. KLT's median held-out divergence is lower by 12–13% at rank one and 23–24% at ranks two and four, with win rates of 90–99%. In tracking, raw KLT beats current QUAD in only $6/20$ and $7/20$ cells and the best hybrid in $12/20$ and $10/20$; on the selected cell ($\kappa=10^4$, 0.005 rad per update, rank two) the divergences are 0.4659, 0.3532, 0.3083 for current, exact KLT, and the hybrid. The report lists its threats to validity: an oracle line search in the rotation test, $4\times4$ and two-dimensional factors, Gaussian structure, population evaluation, no compute benchmark, per-cell tuning, and no centered-covariance comparison. Nothing at model scale is claimed.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Stability limits** ([`exp_klt_quad_dynamics.py`](../src/implementations/exp_klt_quad_dynamics.py)). $16\times16$ covariance, log-spaced spectrum, random eigenbasis. The noise-free QUAD-chart iteration starts from the whitening factor of a randomly rotated copy of $\Sigma$ and runs once along criterion 3's residual and once along the exact KLT gradient, both with criterion 3's normaliser $\lVert Q^2\Sigma Q^2\rVert_2+1$. The largest converging nominal step is found by bisection, three seeds per $\kappa$. With the KLT core's own normaliser the KLT limits move by at most 9%. Beyond $\kappa=10^4$ the KLT limit drops below $10^{-3}$ and only the linearised values are reported ($5\times10^{-4}$ and $6\times10^{-5}$ at $10^5$ and $10^6$).
+
+**Multi-step rotation.** Each criterion uses its own normaliser (criterion 3: `psgd.py`'s; KLT: the core's). The fixed nominal step is tuned per criterion and per $k$ on 50 separate rotations from a grid of eleven steps between 0.01 and 2; every selection is interior. Selected steps: 1.0 for both at $k=1$; 0.35 (criterion 3) and 0.2 (KLT) at $k=10$; 0.05 for KLT at $k=100$.
+
+**Source-reported stochastic study.** Per-example gradients $u_bv_b^\top$ with abruptly rotated factor covariances; learning rates selected on 500 draws, evaluated on 3000.
+:::
+
+## §5 The hybrid is a gated blend of two criterion gradients
+
+The report recommends adding a correction rather than replacing criterion 3: $D_i=R_i+\gamma\,\Pi_r(E_i-R_i)$ with $\gamma\in[0,1]$ and $\Pi_r$ the top-$r$ symmetric eigendirections of the extra term, spectrally normalised or capped before the congruence step, and activated only when the noncommutativity diagnostics $\chi_i=\lVert Q_iR_i-R_iQ_i\rVert/(\lVert Q_i\rVert\lVert R_i\rVert)$ and $\delta_i=\lVert E_i-R_i\rVert/\lVert R_i\rVert$ are large. At $\gamma=0$ it is criterion 3; at $\gamma=1$ with a full-rank gate it is exact KLT; at $\gamma=0.25$, rank two, it has positive inner product with both $R$ and $E$ on the suite's instance. The two gradients belong to criteria with the same corner, so there is no conflict to remove: the gate selects the rotational components where $\mathcal A_Q$ is far from the identity, and $\gamma$ sets how much amplification to keep. The price is the chain-rule work of $E_i$ on dense factors. The [dials post](psgd-with-the-series-dials.qmd) carries the blend as an option on Li's QUAD update, checked against the report's core at $\gamma=1$.
+
+## §6 Prior work
+
+The KLT objective and its slow-convergence remark are Appendix H.3 of Pooladzandi and Li (2024). The whitening criterion, the QUAD chart, the Kronecker residuals, the step normaliser, and the balancing are Li's (`psgd.py`; the [Procrustes post](procrustes-preconditioning.qmd) covers the inverse-free charts). The report contributed the factorwise KLT-QUAD gradient, the amplification identity, the one-slot, rotation, stochastic, and tracking studies, and the hybrid. This post adds independent checks, the Lean inequality, the commuting-manifold, stability and multi-step measurements, and reproductions of both static experiments.
+
+## Verification
+
+| claim | status | checks |
+|---|---|---|
+| LogDet-divergence identity; both gradients vanish at $\Sigma^{-1/2}$; damped corner $(\Sigma+\eta^2I)^{-1/2}$ | exact | K1a–c |
+| QUAD-chart derivative equals $8\langle E,Z\rangle$, $E=\tfrac18(QF+FQ)-I$ | exact, against finite differences | K2a |
+| $E=\mathcal A_Q(R)$; agreement with the report's code on dense, Kronecker, and diagonal factors; `psgd.py` residuals | exact | K3a–f |
+| $a(r)\ge1$, equality iff $r=1$, symmetry | theorem | Lean [`amplification_sub_one`](../lean-proofs/PsgdProofs/KltAmplification.lean), [`amplification_ge_one`](../lean-proofs/PsgdProofs/KltAmplification.lean), [`amplification_eq_one_iff`](../lean-proofs/PsgdProofs/KltAmplification.lean), [`amplification_symm`](../lean-proofs/PsgdProofs/KltAmplification.lean); K4a–b |
+| $a(10)=15.28$, $\kappa(Q)=\kappa(\Sigma)^{1/4}$ at a whitening solution | exact, numerical | K4c |
+| same fixed points; $\langle E,R\rangle$ formula; descent along $-R$; $E\ne R$ off the fixed point | exact | K5a–d |
+| commuting case; invariance of the commuting manifold under the population flow | exact | K6a–b |
+| one slot: opposite tails, $\kappa=10$ vs $10^4$, 35 vs $34{,}539$ steps; ties 3819, KLT better 406, criterion 3 better 0 of 4225 cells | reproduced from the report's code | K7a–c; [`exp_klt_quad_figures.py`](../src/implementations/exp_klt_quad_figures.py) |
+| abrupt rotation: KLT wins $200/200$ at ranks 1 and 2, median ratios 1.626 and 2.065 | reproduced | K7d; [`exp_klt_quad_figures.py`](../src/implementations/exp_klt_quad_figures.py) |
+| stability-limit ratio equals $a(\kappa^{1/4})$ at the fixed point, 1.06–23.4 from a rotated start | measured | [`exp_klt_quad_dynamics.py`](../src/implementations/exp_klt_quad_dynamics.py) |
+| multi-step full-rank rotation: KLT better after 1 step (70%), criterion 3 after 10 (95%) and 100 (100%) | measured | [`exp_klt_quad_dynamics.py`](../src/implementations/exp_klt_quad_dynamics.py) |
+| stochastic outer-product gradients and continuous tracking | source-reported (the bundle's scripts were not run here) | — |
+| hybrid endpoints; descent for both criteria at the tested setting | exact | K8a–b |
+
+Suite: [`verify_klt_quad_identities.py`](../src/implementations/verify_klt_quad_identities.py), 28/28 in double precision (K3b–f need torch); the report's core is vendored as [`klt_quad_core.py`](../src/implementations/klt_quad_core.py). Lean: [`KltAmplification.lean`](../lean-proofs/PsgdProofs/KltAmplification.lean) proves the scalar inequality and its equality case; it does not formalise the matrix identity $E=\mathcal A_Q(R)$, the Kronecker factorisation, or any convergence statement. The report's Table 2 validation numbers (directional-derivative error $2.4\times10^{-11}$, diagonal agreement $7\times10^{-15}$, dense noncommuting residual differences 13.4% and 12.6%) are the report's; K2a–K3f are independent versions of the first two.
+
+## References
+
+Pooladzandi, O. (2026). Kronecker KLT-QUAD Preconditioning: Exact mathematics, implementation, intuition, and an empirical gap study. Technical report, August 2026, with companion bundle (`klt_quad_core.py`, `run_static_experiments.py`, `run_stochastic_rank_one_gradients.py`, `run_continuous_tracking.py`).
+
+Pooladzandi, O., & Li, X.-L. (2024). Curvature-informed SGD via general purpose Lie-group preconditioners. [arXiv:2402.04553](https://arxiv.org/abs/2402.04553). Appendix H.3, "Preconditioning as PCA or Karhunen–Loève transform".
+
+Li, X.-L. (2015/2018). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); *IEEE Transactions on Neural Networks and Learning Systems*, 29(5), 1454–1466, 2018.
+
+Li, X. (2024). Stochastic Hessian fittings with Lie groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858) (v7, 2025).
+
+Li, X. psgd_torch. [github.com/lixilinx/psgd_torch](https://github.com/lixilinx/psgd_torch).
+
+Related posts: [symmetry-compatible optimizers](symmetry-compatible-is-psgd.qmd), [Procrustes preconditioning](procrustes-preconditioning.qmd), [KL-Shampoo and mode whitening](kl-shampoo-is-psgd-mode-whitening.qmd), [subspace-targeted PSGD](subspace-targeted-psgd.qmd).

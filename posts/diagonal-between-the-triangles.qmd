@@ -1,0 +1,158 @@
+---
+title: "A Diagonal Between Kronecker Factors: P = QᵀΣQ"
+author: "HessianFree"
+date: "2026-07-03"
+date-modified: "2026-11-29"
+description: "Inserting a full diagonal between dense Kronecker factors splits Li's criterion into closed-form scalar problems for fixed Q. With dense (e.g. orthogonal) Kronecker Q the class represents Kron-basis/non-Kron-spectrum Hessians exactly and contains SOAP's instantaneous denominator; with a triangular Kronecker Q (Li's original Lie-group chart) it generically does not."
+categories: ["Shampoo & SOAP", "Theory"]
+image: "../assets/images/trek_qsq_conditioning.png"
+image-alt: "Condition numbers for no preconditioner, Frobenius-nearest Kronecker, criterion-optimal Kronecker, and the oracle QᵀΣQ representation"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026diagonal"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+SOAP ([Vyas et al., 2024](https://arxiv.org/abs/2409.11321)) runs a per-coordinate Adam denominator inside a Kronecker eigenbasis. PSGD's Kronecker preconditioner $P = Q^\top Q$ has no such freedom: each entry of its spectrum in the Kronecker basis is a product of one factor eigenvalue from each side. An extension suggested by Evan Walters ([@evaninwords](https://x.com/evaninwords)) inserts a full, non-Kronecker diagonal between the factors,
+$$
+P \;=\; Q^\top \Sigma\, Q, \qquad Q = Q_1\otimes Q_2, \quad \Sigma = \operatorname{diag}(\sigma) \text{ full}.
+$$
+This post derives Li's criterion for that class and says what it can represent. It is a companion to the [suffix-whitening post](suffix-whitening-is-whitening-squared.qmd).
+
+**Decoupling, for fixed $Q$.** For fixed invertible $Q$, SPD $\Sigma_g,\Sigma_v$, and $\sigma_i>0$, Li's criterion splits into $n$ independent scalar problems:
+$$
+\operatorname{tr}(P\Sigma_g) + \operatorname{tr}(P^{-1}\Sigma_v)
+= \sum_i \Big[\sigma_i\, a_i + \frac{b_i}{\sigma_i}\Big],
+\qquad
+a_i = (Q\Sigma_g Q^\top)_{ii},\;\; b_i = (Q^{-\top}\Sigma_v Q^{-1})_{ii},
+$$
+minimized at $\sigma_i^\star=\sqrt{b_i/a_i}$ with value $2\sqrt{a_i b_i}$. Under these hypotheses $a_i, b_i > 0$, so the minimizer is interior. Jointly optimizing over $Q$ and $\sigma$ does not decouple; one alternates.
+
+**Which $Q$.** The representation results below need dense Kronecker factors, for example orthogonal ones. Which $Q$ an online PSGD fit produces depends on its chart: Li's original Lie-group update ($dQ = EQ$, $E$ upper triangular, `dQ="EQ"` in [`psgd.py`](../src/implementations/psgd.py)) keeps each factor upper triangular, `psgd.py`'s default `Q0.5EQ1.5` keeps it symmetric, and `QEQ` gives a general dense factor. The criterion fixes only $Q^\top Q$, so the chart decides the coordinates in which $\Sigma$ is diagonal. SOAP's instantaneous positive linear denominator, a full diagonal in an orthogonal Kronecker basis $U$, is representable by $Q = U^\top$: orthogonal, not triangular. This is containment of a linear preconditioner class, not of SOAP's momentum, Adam state, or update dynamics.
+
+## Representation and its limits
+
+**Dense Kronecker $Q$.** Take an SPD $H=(R_1\otimes R_2)D(R_1\otimes R_2)^\top$ with orthogonal $R_1, R_2$ and a positive diagonal $D$ that is not a Kronecker product (a "non-Kron spectrum"). Then $Q=(R_1\otimes R_2)^\top$, $\Sigma=D^{-1}$ gives $P=H^{-1}$ exactly. No pure Kronecker preconditioner can do this when $D$ is not Kronecker.
+
+**Triangular Kronecker $Q$.** An SPD matrix has a unique factorization $H^{-1} = U^\top \Sigma U$ with $U$ unit upper-triangular and $\Sigma$ diagonal. So a triangular $Q = T_1\otimes T_2$ with diagonal $\Sigma$ represents $H^{-1}$ only if that $U$ is a Kronecker product up to diagonal scaling. For the Hessians used here it is not: on all five instances below, the Van Loan rearrangement of $U$ has second-to-first singular value ratio 0.44–0.54, far from the rank one a Kronecker product requires (an exactly-Kronecker control gives $2\times10^{-16}$). The lower-triangular orientation fails the same way, with ratios 0.38–0.60.
+
+It barely helps approximately either. Fitting $Q^\top\Sigma Q$ to Li's Newton criterion with exact statistics ($\Sigma_h=H^2$, $\Sigma_v=I$; $\sigma$ in closed form, $Q_1, Q_2$ by L-BFGS):
+
+- **triangular $Q$:** cond $148, 44, 43, 46, 65$ (median 46.2), essentially the criterion-optimal pure Kronecker values (median 46.3), from five starts that agree to $2\times10^{-15}$.
+- **symmetric $Q$** (`psgd.py`'s default chart): cond $67, 31, 26, 16, 23$ (median 26). Better than Kronecker, far from exact.
+- **dense $Q$**, started from the eigenbasis of the Kron fit: cond 1.000000 on every instance. With exact statistics that eigenbasis is already $R_1\otimes R_2$, so the one-shot $\sigma^\star$ step is exact.
+
+The five instances have $n=4\times5$ and a fully shuffled spectrum with $\operatorname{cond}(H)=100$.
+
+![Condition number of $P^{1/2}HP^{1/2}$ on a Kron-basis, non-Kron-spectrum Hessian ($n=20$, median over 5 shuffled spectra). The three $Q^\top\Sigma Q$ "fitted" bars minimize Li's Newton criterion with exact statistics over triangular, symmetric, and dense Kronecker $Q$; the oracle bar is built from the true eigenbasis and spectrum. The criterion-optimal Kron alternation is validated to cond 1.000000 on an exactly-Kron control.](../assets/images/trek_qsq_conditioning.png){fig-alt="Condition numbers achieved by no preconditioner, Frobenius-nearest Kronecker, criterion-optimal Kronecker, and the oracle QᵀΣQ representation"}
+
+The Van Loan–Pitsianis nearest Kronecker product to $H^{-1}$ gives median cond 269 (range 81–401), worse than no preconditioner: Frobenius distance is the wrong target. Alternating closed-form solves of Li's criterion over $K_1 \otimes K_2$ give median cond 46 (per shuffle: $175, 45, 44, 46, 60$), worse than the identity in 1 of 5 shuffles. The criterion minimizes $\operatorname{tr}(PH^2) + \operatorname{tr}(P^{-1})$, not the condition number, and $I$ is itself Kronecker, so that shuffle shows a poor pick within a mismatched family, not a family worse than the identity.
+
+At $n=1024$ (next section) the exception becomes the typical case: the criterion-optimal Kronecker fit has median cond 172 (lower quartile 153) against $\operatorname{cond}(H)=100$, worse than the identity on at least three quarters of instances, and the triangular and symmetric $Q^\top\Sigma Q$ fits inherit it. The oracle bar has cond 1 by construction.
+
+### Fitted at $n=1024$
+
+The same fits at $n=1024$, with exact statistics and with $N\in\{10^3, 10^4, 10^5\}$ Gaussian HVP pairs, on three families with $\operatorname{cond}(H)\le100$: **shuffled** (as above), **block** (a non-Kron spectrum with coarse block structure), and **trained** (a trained tanh layer's Gauss–Newton Hessian, which has no exact Kronecker eigenbasis, damped to cond $\le 100$; shuffled and block have cond exactly 100). The table gives the median cond of $P^{1/2}HP^{1/2}$ over 20 instances of shape $32\times32$. The $16\times64$ shape is similar except the one-shot eigenbasis row on block spectra, which is much better there (7.9, 3.1, 1.4 at $N=10^3,10^4,10^5$ against 38.6, 18.3, 4.7); all quantiles are in `assets/images/trek_qsq_fitted.json`:
+
+| | shuffled, exact | shuffled, $N{=}10^3$ | shuffled, $10^5$ | block, exact | block, $10^3$ | block, $10^5$ | trained, exact | trained, $10^5$ |
+|---|---|---|---|---|---|---|---|---|
+| criterion-optimal Kron | 172 | 170 | 172 | 84 | 86 | 84 | 14.1 | 14.1 |
+| $Q^\top\Sigma Q$, triangular $Q$, fitted | 170 | 169 | 170 | 84 | 85 | 84 | 13.4 | 13.4 |
+| $Q^\top\Sigma Q$, symmetric $Q$, fitted | 170 | 168 | 170 | 85 | 86 | 85 | 13.4 | 13.5 |
+| $Q^\top\Sigma Q$, eigenbasis $Q$, one shot | 1 | 129 | 52 | 1 | 39 | 4.7 | 10.9 | 10.9 |
+| $Q^\top\Sigma Q$, dense $Q$, fitted | **1** | **1** | **1** | **1** | 1.24 | 1.09 | **10.2** | 10.2 |
+
+![Fitted $Q^\top\Sigma Q$ at $n=1024$: median cond (IQR) over 20 instances versus the statistics used, for each spectrum family and shape. The dotted line is cond$(H)=100$; the dashed line is 1.](../assets/images/trek_qsq_fitted.png){fig-alt="Condition numbers of fitted QᵀΣQ preconditioners versus number of HVP pairs, for three spectrum families and two shapes"}
+
+- **The chart decides the outcome.** With triangular or symmetric $Q$ the fitted diagonal buys almost nothing over pure Kronecker: cond moves by under 2% on shuffled and block, and from 14.1 to 13.4 on the trained layer. The symmetric chart's gain at $n=20$ does not carry over. With dense $Q$ the class does what the representation result says, and on the trained layer it improves on Kronecker by about 30% (10.2 against 14.1).
+- **Newton pairs make the dense fit sample-efficient.** It reaches cond 1.000 on shuffled spectra from $10^3$ pairs, fewer than the dimension: with exact HVPs, $P=H^{-1}$ solves $P\,(H\hat\Sigma_vH)\,P=\hat\Sigma_v$ for every empirical probe covariance, so it stays stationary for the empirical criterion. On block spectra, with nearly degenerate within-block eigenvalues, it stops at 1.1–1.3.
+- **The one-shot eigenbasis is sample-hungry.** Reading $Q$ off a finite-sample Kron fit degrades with $N$: median cond 129, 88, 52 on shuffled at $N=10^3, 10^4, 10^5$, and 39, 18, 4.7 on block, because the marginal statistics have small eigengaps. Refining $Q$ against the full criterion removes the problem in this noise-free-HVP setting.
+
+## Two conjectures
+
+**Whitening can erase the advantage.** On an additive-isotropic noisy quadratic the gradient covariance at the optimum is $\sigma^2I$, and in the small-learning-rate limit every unrestricted whitening target approaches $\sigma^{-1}I$. At finite learning rate $\mathbb E[gg^\top]=H\operatorname{Cov}(\theta)H+\sigma^2I$ is not exactly isotropic, but it carries little information about $H$. So the advantage should show up mainly when the target encodes $H$ directly: Newton mode with HVP pairs.
+
+**The basis must be identifiable.** With a shuffled spectrum each factor's marginal can have small eigengaps, so a finite streaming estimate may not resolve the Kronecker eigenbasis. This is a sample-complexity question, not an impossibility: the richer class helps online only when its basis is identifiable from the statistics and budget the fit gets. The one-shot row above is the offline version.
+
+## Online: a noisy quadratic
+
+A $32\times32$ matrix parameter ($n=1024$) on $f(\theta)=\tfrac12\theta^\top H\theta$ with gradient noise $g=H\theta+0.1\,\xi$, $H$ in a random Kronecker basis with $\operatorname{cond}(H)=10^3$, and either a shuffled spectrum or an exactly-Kronecker control. Arms: `psgd.py`'s KronNewton and KronWhiten; $Q^\top\Sigma Q$-PSGD, which fits the Kron $Q$ online and sets $\sigma^\star_i=\sqrt{b_i/a_i}$ from an EMA of $a_i$ in a chosen basis; and SOAP ([`soap.py`](../src/implementations/soap.py)). Metric: mean $f(\theta_t)$ over the last 250 of 5000 steps.
+
+| arm | shuffled: final $f$ | cond | Kron control: final $f$ | cond |
+|---|---|---|---|---|
+| PSGD Kron, Newton | 0.151 ± 0.010 | $2.3\times10^4$ | **0.044 ± 0.003** | 1.0 |
+| PSGD Kron, whitening | **0.117 ± 0.006** | 1030 | 0.068 ± 0.003 | 6162 |
+| $Q^\top\Sigma Q$, Newton, triangular $Q$ | 0.262 ± 0.079 | 1866 | 0.045 ± 0.003 | 1.4 |
+| $Q^\top\Sigma Q$, Newton, symmetric $Q$ | 0.392 ± 0.388 | 2439 | 0.044 ± 0.003 | 2.1 |
+| $Q^\top\Sigma Q$, Newton, eigenbasis $Q$ | 0.462 ± 0.007 | 1071 | 0.044 ± 0.003 | 1.7 |
+| $Q^\top\Sigma Q$, whitening, eigenbasis $Q$ | 0.121 ± 0.006 | 1014 | 0.081 ± 0.002 | 1010 |
+| SOAP | 0.167 ± 0.004 | 1036 | 0.081 ± 0.002 | 1010 |
+| *diagnostic:* $Q^\top\Sigma Q$, Newton, eigenbasis $Q$, 8 HVPs/step | 0.159 ± 0.007 | 1475 | | |
+| *diagnostic:* same, 32 HVPs/step | 0.145 ± 0.005 | 1128 | | |
+| *diagnostic:* $Q^\top\Sigma Q$, Newton, true eigenbasis | 0.080 ± 0.004 | 1.4 | | |
+| *diagnostic:* $Q^\top\Sigma Q$, Newton, dense $Q$ fitted online | 0.161 ± 0.110 | 105 | | |
+| *diagnostic:* same, 500 fit-only warm-up steps | 0.106 ± 0.007 | 105 | | |
+| *diagnostic:* same, no warm-up, 4 HVPs/step | 0.091 ± 0.004 | 49 | | |
+
+Mean ± sample std over 5 seeds; cond is the median of $\operatorname{cond}(P^{1/2}HP^{1/2})$ for the final preconditioner.
+
+![Noisy quadratic, $n=1024$: mean $f(\theta_t)$ over 5 seeds at each arm's selected hyperparameters, shuffled spectrum (left) and Kronecker control (right).](../assets/images/trek_qsq_noisy_quadratic.png){fig-alt="Loss curves for PSGD-Kron, QᵀΣQ-PSGD variants, and SOAP on a noisy quadratic with shuffled and Kronecker spectra"}
+
+- **Kron control.** Every Newton-type arm reaches cond 1–2 and loss 0.044–0.045; the diagonal adds nothing when Kronecker is exact. Every whitening-type arm, SOAP included, ends at cond $10^3$ or above (PSGD KronWhiten $6.2\times10^3$) with higher loss. PSGD Kron Newton beats SOAP by 0.037 (paired 95% CI $[0.033, 0.041]$), and PSGD KronWhiten beats SOAP by 0.012 ($[0.010, 0.014]$).
+- **Whitening erases the target.** On both spectra the whitening fits, Kronecker, $Q^\top\Sigma Q$ or SOAP, carry almost no information about $H$ (cond $\approx 10^3$). On the shuffled spectrum they still give the lowest loss among the practical Kronecker-basis arms, because the Newton-type fits there are worse than the identity.
+
+  For pure Kronecker Newton most of that is the fitter, not the family: at the loss-selected preconditioner rate (0.95) the online fit ends at median cond $2.3\times10^4$, with one seed numerically singular ($1.8\times10^{16}$), while the criterion-optimal Kronecker Newton preconditioner for the same five $H$ has cond 1.7–$2.0\times10^3$, itself about twice the identity's $10^3$. Lowering the preconditioner rate brings the online fit close to that optimum (median cond $2.3\times10^3$ at rate 0.01) but raises the loss from 0.151 to 0.172 at the best learning rate: on this problem the fast, noisy fit trains better than the accurate one, so the final cond is a poor proxy for loss. PSGD KronWhiten beats SOAP by 0.050 ($[0.040, 0.059]$).
+- **The basis must be identified.** The online $Q^\top\Sigma Q$ Newton fit in the fitted eigenbasis is the worst arm on the shuffled spectrum (0.462). With the true eigenbasis and the same online diagonal it is the best by a wide margin (0.080, cond 1.4; 0.037 below KronWhiten, CI $[0.026, 0.047]$). The difference is basis error: the online Kron fit's eigenbasis is not accurate enough for a diagonal spanning three decades. More pairs per step do not close the gap within 5000 steps (0.159 at 8 HVPs/step, 0.145 at 32, cond still above $10^3$), nor does a slower diagonal EMA (0.459 at EMA 0.999).
+- **Fitting dense $Q$ online to the full criterion identifies the basis.** The dense-$Q$ rows drop the Kron fit altogether: Lie-group descent on dense $Q_1, Q_2$ against the full $Q^\top\Sigma Q$ Newton criterion, one HVP pair per step, $\sigma$ in closed form from the same EMA, started from a scaled identity. Its final preconditioner has median cond 105, an order of magnitude below every other online arm except the true-basis diagnostic.
+
+  With one HVP per step and no warm-up, four seeds land at 0.100–0.141 and one at 0.359. Letting the fit run alone for the first 500 of the 5000 steps removes the outlier, which suggests the early interaction of an unfitted $Q$ with the parameter steps: 0.106 ± 0.007, below KronWhiten by 0.011 (paired CI $[0.004, 0.018]$) and below Kron Newton by 0.045 ($[0.036, 0.054]$). With 4 HVPs per step and no warm-up it reaches 0.091 ± 0.004 (cond 49), within 0.011 of the true-basis row. The warm-up and the extra HVPs are budgets the other arms did not get, so these rows show what the chart can do online, not a matched comparison.
+
+So the representational advantage is real and large (the true-basis row), the online Kron fit does not identify the basis, and the dense chart fitted against the full criterion does, offline and, with a short warm-up or a few HVPs per step, online. Exact representation, online learnability, and training benefit are separate claims. On the shuffled spectrum the triangular, symmetric and Kron-eigenbasis charts get only the first; the dense chart gets all three on this quadratic.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**$n=20$ conditioning** ([`exp_trek_bcd_figures.py`](../src/implementations/exp_trek_bcd_figures.py), `fig_c`). Five instances, $d_1=4$, $d_2=5$, random orthogonal $R_1,R_2$, spectrum $\operatorname{logspace}(0,2,20)$ fully shuffled. Fitted rows: the triangular fit uses five starts (the Cholesky factors of the Kron fit and four random ones); the symmetric fit starts from the symmetric square roots of the Kron fit; the dense fit from its eigenbasis.
+
+**$n=1024$ fits** ([`exp_trek_qsq_fit.py`](../src/implementations/exp_trek_qsq_fit.py)). Shapes $32\times32$ and $16\times64$, 20 instances per family. Shuffled: $\operatorname{logspace}(0,2,1024)$ randomly permuted in a random Kronecker basis. Block: the Kronecker index grid cut into $4\times4$ blocks with shuffled levels and 5% jitter. Trained: Gauss–Newton Hessian of a trained tanh layer, damped to cond 100. $\sigma$ is eliminated in closed form; $Q$ is either set in one shot from the criterion-optimal Kron fit (eigenbasis, Cholesky factors, or symmetric square roots) or optimized by L-BFGS on the reduced criterion.
+
+**Noisy quadratic** ([`exp_trek_qsq_noisy_quadratic.py`](../src/implementations/exp_trek_qsq_noisy_quadratic.py)). PSGD arms use the default Q0.5EQ1.5 chart, dense$\otimes$dense. $Q^\top\Sigma Q$-PSGD sets its diagonal in the triangular EQ chart, the symmetric Q0.5EQ1.5 chart, or the eigenbasis of the fitted factors, with Newton or whitening statistics. SOAP runs with weight decay 0. Learning rate and preconditioner rate (SOAP: $1-\beta_{\text{shampoo}}$) are selected per arm on two instance seeds, with grids extended until the pick is interior, then reported on five fresh seeds. The dense-$Q$ arm (`QSQDenseArm`) runs the same selection over the default grids (picked lr 0.01, preconditioner rate 0.3); its warm-up and 4-HVP variants pick from preconditioner rate $\{0.2, 0.3, 0.5\}\times$ lr $\{0.0056, 0.01, 0.0178\}$ on the selection seeds (picked $0.3, 0.01$ and $0.2, 0.0056$). Results: `assets/images/trek_qsq_noisy_quadratic.json`; diagnostic rows: `trek_qsq_nq_diag.json`; dense-$Q$ rows and the Kron Newton preconditioner-rate sweep: `trek_qsq_nq_dense.json`.
+:::
+
+## A gauge subtlety
+
+A diagonal Kronecker $D$ acts on $(Q,\Sigma)$ by $Q\mapsto DQ$, $\Sigma\mapsto D^{-1}\Sigma D^{-1}$, leaving $P$ unchanged; the closed-form refit is equivariant under it. But $Q$ and $OQ$, for orthogonal Kronecker $O$, have the same $Q^\top Q$ and give different classes $\{Q^\top\Sigma Q\}$: $Q=(R_1\otimes R_2)^\top$ aligns the diagonal with $D$, a triangular or symmetric square root generally does not. This is the chart limitation seen from the other side.
+
+## Summary
+
+For fixed $Q$ the $Q^\top\Sigma Q$ criterion splits into closed-form scalar problems. With dense Kronecker $Q$ the class represents Kron-basis/non-Kron-spectrum Hessians exactly and contains SOAP's instantaneous denominator; with triangular or symmetric $Q$ the diagonal barely improves on pure Kronecker. Online, the diagonal pays off only when its basis is identified: fitting dense $Q$ against the full criterion does that on the noisy quadratic and beats every Kronecker-basis arm, given a short fit-only warm-up or a few HVPs per step. SOAP and the dense-$Q$ fit on real networks are untested.
+
+## Verification
+
+| Claim | Check |
+|---|---|
+| Criterion decouples for fixed $Q$; scalar optimum and value | Lean: [`qsq_criterion_decouples`](../lean-proofs/PsgdProofs/SuffixWhitening.lean), `scalar_diag_lower_bound`, `scalar_diag_optimum_value` |
+| Triangular Kronecker $Q$ cannot represent these $H^{-1}$ (rearrangement ratios, both orientations, Kron control) | [`exp_trek_bcd_figures.py`](../src/implementations/exp_trek_bcd_figures.py), `fig_c` → `assets/images/trek_qsq_conditioning.json` |
+| Fitted $Q^\top\Sigma Q$ on the $n=20$ instances (triangular, symmetric, dense $Q$) | same script and JSON (fits in [`exp_trek_qsq_fit.py`](../src/implementations/exp_trek_qsq_fit.py)) |
+| Conditioning numbers (Frobenius Kron, criterion-optimal Kron, control cond 1.000000) | [`exp_trek_bcd_figures.py`](../src/implementations/exp_trek_bcd_figures.py), `fig_c` |
+| Fitted $Q^\top\Sigma Q$ at $n=1024$ (three spectrum families, $N\in\{10^3,10^4,10^5\}$, 20 instances) | [`exp_trek_qsq_fit.py`](../src/implementations/exp_trek_qsq_fit.py) → `assets/images/trek_qsq_fitted.json` |
+| Noisy quadratic, PSGD-Kron vs $Q^\top\Sigma Q$-PSGD vs SOAP, and diagnostic rows | [`exp_trek_qsq_noisy_quadratic.py`](../src/implementations/exp_trek_qsq_noisy_quadratic.py) → `assets/images/trek_qsq_noisy_quadratic.json`, `trek_qsq_nq_diag.json` |
+| Online dense-$Q$ arm; Kron Newton cond versus preconditioner rate; offline criterion-optimal Kron Newton cond 1.7–$2.0\times10^3$ | same script (`QSQDenseArm`) → `assets/images/trek_qsq_nq_dense.json` |
+
+## References
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858)
+
+Van Loan, C. F., & Pitsianis, N. (1993). Approximation with Kronecker products. In *Linear Algebra for Large Scale and Real-Time Applications*, Kluwer.
+
+Vyas, N., et al. (2024). SOAP: Improving and stabilizing Shampoo using Adam. [arXiv:2409.11321](https://arxiv.org/abs/2409.11321)

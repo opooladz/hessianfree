@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="favicon-title">
+  <title id="favicon-title">HessianFree favicon</title>
+  <path d="M64 96C81 75 106 64 134 64C163 64 189 77 208 99L199 106C182 87 159 77 134 77C108 77 85 87 70 104Z" fill="#12151a" opacity="0.2"/>
+  <rect x="79" y="54" width="23" height="148" rx="11.5" fill="#12151a"/>
+  <rect x="156" y="54" width="23" height="148" rx="11.5" fill="#12151a"/>
+  <rect x="101" y="118" width="55" height="19" rx="9.5" fill="#12151a"/>
+  <circle cx="192" cy="92" r="8" fill="#12151a" opacity="0.8"/>
+</svg>

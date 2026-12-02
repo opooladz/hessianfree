@@ -1,0 +1,27 @@
+{
+ "description": "Q0.5EQ1.5 on the rank-one-perturbed 3x4 population of the divergence suite D4 (seed 7, eps 1): distance of the Polyak-averaged Kronecker point from the forward-KL (mode-whitening) point. 60000 steps, lr 0.3/(1+t/2000)^0.6, average over last third.",
+ "script": "src/implementations/exp_divergence_family_d4_normaliser.py",
+ "targets_apart": 0.1955,
+ "shipped_betaL0.9": {
+  "per_seed": [
+   0.014729,
+   0.015546,
+   0.013863,
+   0.011079,
+   0.015078,
+   0.012987
+  ],
+  "mean": 0.01388
+ },
+ "normaliser_frozen_from_T/3": {
+  "per_seed": [
+   0.004625,
+   0.003675,
+   0.007027,
+   0.004183,
+   0.004332,
+   0.005476
+  ],
+  "mean": 0.004886
+ }
+}

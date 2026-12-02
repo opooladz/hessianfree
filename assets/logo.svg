@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">HessianFree logo</title>
+  <desc id="logo-desc">A curved H monogram framed by contour-like arcs, representing curvature-aware optimization.</desc>
+  <path d="M40 146C56 188 95 214 144 214C174 214 201 204 221 189L214 197C194 211 168 221 144 221C92 221 51 193 33 149Z" fill="#12151a" opacity="0.14"/>
+  <path d="M54 98C71 77 98 66 128 66C158 66 186 79 205 103L197 109C180 87 156 76 128 76C101 76 76 86 61 105Z" fill="#12151a" opacity="0.24"/>
+  <path d="M68 76C86 65 106 60 128 60C166 60 200 79 221 111L215 115C194 84 162 67 128 67C108 67 89 72 73 82Z" fill="#12151a" opacity="0.11"/>
+
+  <rect x="76" y="52" width="22" height="152" rx="11" fill="#12151a"/>
+  <rect x="158" y="52" width="22" height="152" rx="11" fill="#12151a"/>
+  <rect x="98" y="117" width="60" height="20" rx="10" fill="#12151a"/>
+  <circle cx="196" cy="86" r="7.5" fill="#12151a" opacity="0.76"/>
+</svg>

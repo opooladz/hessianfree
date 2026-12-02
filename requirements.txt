@@ -1,0 +1,5 @@
+matplotlib==3.11.0
+numpy==2.5.1
+opt-einsum==3.4.0
+pandas==3.0.3
+torch==2.13.0

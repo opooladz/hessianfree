@@ -1,0 +1,20 @@
+---
+title: "About"
+title-block-banner: true
+---
+
+I'm Omead Pooladzandi. I work on optimization for deep learning, and with Xi-Lin Li I coauthored the paper on Lie-group preconditioners that several of these posts build on. The research notes cited in the posts as "O. Pooladzandi (2026)" are mine. I enjoy watching loss curves fall at large scale.
+
+## Research Interests
+
+Geometric optimization: Lie groups, manifolds, and preconditioners for deep learning.
+
+The posts are open research notes. PSGD fits a preconditioner to a stated criterion; the posts show which recent optimizers are special cases of that fit, and what the special case buys or costs. Li's published PSGD is the reference point, and the [framework post](posts/generalized-psgd.qmd) defines the broader vocabulary. Classification never substitutes for proof or measurement: the form of an update, the optimum of a criterion, the online fitting dynamics, and empirical performance are separate claims. The [validation ledger](validation.qmd) records what has been formally proved, numerically checked, or only observed experimentally.
+
+## Acknowledgments
+
+The language-model experiments ran on TPU v5p chips provided by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).
+
+## Contact
+
+Find me on X [@HessianFree](https://x.com/HessianFree).

@@ -1,0 +1,590 @@
+{
+ "description": "60M-parameter decoder (d512, 8 layers, FineWeb-Edu, 262k tokens/step) body-matrix benchmark of the KL-Shampoo and why-log-det posts. Final held-out loss. Values transcribed from the campaign results log (source = file:line); per-run JSONs live on the TPU VM and were not pulled.",
+ "harness": "src/implementations/tpu_bench/lm.py, arms in tpu_bench/jdiv.py; job patterns src/implementations/tpu_bench/jobs_divA.txt / jobs_divR.txt",
+ "muon_recipe_note": "Muon here is the RMNP-post recipe (EMA momentum 0.95, no Nesterov, no per-matrix shape multiplier). A recipe-matched Muon is in the Echelon post.",
+ "5k": {
+  "klsd_1e-3": {
+   "label": "KL-Shampoo EMA, debiased start",
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.9462,
+    "1": 2.9357,
+    "2": 2.9423
+   },
+   "source": "docs/tpu-results.md:748",
+   "mean": 2.9414,
+   "sd": 0.00531
+  },
+  "klsd_2e-3": {
+   "label": "KL-Shampoo EMA, debiased start",
+   "lr": 0.002,
+   "seeds": {
+    "0": 2.9472,
+    "1": 2.9415,
+    "2": 2.9515
+   },
+   "source": "docs/tpu-results.md:704",
+   "mean": 2.94673,
+   "sd": 0.00502
+  },
+  "kls_2e-3_s0": {
+   "label": "KL-Shampoo EMA, vI start",
+   "lr": 0.002,
+   "seeds": {
+    "0": 2.9591
+   },
+   "source": "docs/tpu-results.md:689",
+   "mean": 2.9591,
+   "sd": null
+  },
+  "psgd_q05eq15_lrp0.3": {
+   "label": "psgd.py Q0.5EQ1.5, lr_p 0.3 (shipped)",
+   "lr": 0.002,
+   "seeds": {
+    "0": 2.9519,
+    "1": 2.9521,
+    "2": 2.9526
+   },
+   "source": "docs/tpu-results.md:705",
+   "mean": 2.9522,
+   "sd": 0.00036,
+   "paired_minus_klsd_1e-3": {
+    "mean": 0.0108,
+    "sd": 0.00537,
+    "per_seed": [
+     0.0057,
+     0.0164,
+     0.0103
+    ],
+    "t": 3.48
+   }
+  },
+  "psgd_q05eq15_anneal0.03": {
+   "label": "psgd.py Q0.5EQ1.5, lr_p 0.3->0.03",
+   "lr": 0.002,
+   "seeds": {
+    "0": 2.9466,
+    "1": 2.9468,
+    "2": 2.9506
+   },
+   "source": "docs/tpu-results.md:706",
+   "mean": 2.948,
+   "sd": 0.00225,
+   "paired_minus_klsd_1e-3": {
+    "mean": 0.0066,
+    "sd": 0.00555,
+    "per_seed": [
+     0.0004,
+     0.0111,
+     0.0083
+    ],
+    "t": 2.06
+   }
+  },
+  "psgd_q05eq15_anneal0.01": {
+   "label": "psgd.py Q0.5EQ1.5, lr_p 0.3->0.01",
+   "lr": 0.002,
+   "seeds": {
+    "0": 2.9457,
+    "1": 2.9471,
+    "2": 2.9477
+   },
+   "source": "docs/tpu-results.md:753 (seeds from tpu_div_lr.json)",
+   "mean": 2.94683,
+   "sd": 0.00103,
+   "paired_minus_klsd_1e-3": {
+    "mean": 0.00543,
+    "sd": 0.00595,
+    "per_seed": [
+     -0.0005,
+     0.0114,
+     0.0054
+    ],
+    "t": 1.58
+   }
+  },
+  "psgd_q05eq15_runningmean_f0.01": {
+   "label": "psgd.py Q0.5EQ1.5, lr_p min(0.3,max(0.01,1/(t+3)))",
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.9426,
+    "1": 2.9462,
+    "2": 2.9432
+   },
+   "source": "docs/tpu-results.md:840-841",
+   "mean": 2.944,
+   "sd": 0.00193,
+   "paired_minus_klsd_1e-3": {
+    "mean": 0.0026,
+    "sd": 0.0072,
+    "per_seed": [
+     -0.0036,
+     0.0105,
+     0.0009
+    ],
+    "t": 0.63
+   }
+  },
+  "psgd_eq_lrp0.1": {
+   "label": "psgd.py EQ (Li's criterion), gradient fit, lr_p 0.1",
+   "lr": 0.004,
+   "seeds": {
+    "0": 2.9411,
+    "1": 2.9463,
+    "2": 2.9433
+   },
+   "source": "assets/images/tpu_div_lr.json",
+   "mean": 2.94357,
+   "sd": 0.00261,
+   "paired_minus_klsd_1e-3": {
+    "mean": 0.00217,
+    "sd": 0.00791,
+    "per_seed": [
+     -0.0051,
+     0.0106,
+     0.001
+    ],
+    "t": 0.48
+   }
+  },
+  "muon_0.04": {
+   "label": "Muon (RMNP recipe)",
+   "lr": 0.04,
+   "seeds": {
+    "0": 2.9553,
+    "1": 2.957,
+    "2": 2.9591
+   },
+   "source": "docs/tpu-results.md:709",
+   "mean": 2.95713,
+   "sd": 0.0019,
+   "paired_minus_klsd_1e-3": {
+    "mean": 0.01573,
+    "sd": 0.00617,
+    "per_seed": [
+     0.0091,
+     0.0213,
+     0.0168
+    ],
+    "t": 4.42
+   }
+  },
+  "tyler_1e-3": {
+   "label": "psgd.py Tyler-normalised fit, lr_p 0.3",
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.944,
+    "1": 2.9494,
+    "2": 2.9499
+   },
+   "source": "docs/tpu-results.md:888",
+   "mean": 2.94777,
+   "sd": 0.00327,
+   "paired_minus_klsd_1e-3": {
+    "mean": 0.00637,
+    "sd": 0.00802,
+    "per_seed": [
+     -0.0022,
+     0.0137,
+     0.0076
+    ],
+    "t": 1.38
+   }
+  },
+  "eq_lrp0.3_4e-3": {
+   "label": "psgd.py EQ (Li's criterion), gradient fit, preconditioner rate 0.3",
+   "lr": 0.004,
+   "seeds": {
+    "0": 2.9376,
+    "1": 2.9376,
+    "2": 2.9394
+   },
+   "mean": 2.9382,
+   "sd": 0.00104,
+   "source": "seed 0 docs/tpu-results.md:887; seeds 1-2 output/rerun_1129/divR_d512_li_g_p0.3_lr0.004_s{1,2}.json"
+  }
+ },
+ "5k_seed0_side_runs": {
+  "eq_lrp0.3": {
+   "lr_grid": {
+    "2e-3": 2.9421,
+    "4e-3": 2.9376,
+    "8e-3": 2.9466
+   },
+   "status": "interior",
+   "source": "docs/tpu-results.md:887; output/rerun_1129/divR_d512_li_g_p0.3_lr0.008_s0.json"
+  },
+  "runningmean_f0.01_lr_grid": {
+   "lr_grid": {
+    "5e-4": 2.9411,
+    "1e-3": 2.9426,
+    "2e-3": 2.9542
+   },
+   "status": "edge-low",
+   "source": "docs/tpu-results.md:884"
+  },
+  "runningmean_f0.03": {
+   "1e-3": 2.9451,
+   "2e-3": 2.9564,
+   "source": "docs/tpu-results.md:840,885"
+  },
+  "runningmean_f0.003_1e-3_s0s1": [
+   2.9432,
+   2.9438
+  ],
+  "runningmean_f0.001_1e-3_s0s1": [
+   2.9518,
+   2.9543
+  ],
+  "runningmean_floors_source": "docs/tpu-results.md:885",
+  "q05eq15_2e-3_constant_lrp": {
+   "0.1": 2.9555,
+   "0.3": 2.9519,
+   "1.0": 2.967,
+   "source": "docs/tpu-results.md:693-694"
+  },
+  "q05eq15_2e-3_anneal_end": {
+   "0.1": 2.9504,
+   "0.03": 2.9466,
+   "0.01": 2.9457,
+   "source": "docs/tpu-results.md:694-695"
+  },
+  "q05eq15_1e-3_anneal_end": {
+   "0.01": 2.9493,
+   "0.003": 2.9482,
+   "source": "docs/tpu-results.md:890"
+  },
+  "q05eq15_grad_fit_lrp0.1_2e-3": 2.9507,
+  "q05eq15_damping1e-7_2e-3": 2.9538,
+  "ridge_anneal0.1": 2.956,
+  "ridge_anneal0.03": 2.9546,
+  "side_source": "docs/tpu-results.md:694,761-762",
+  "kls_relative_ridge_1e-4_2e-3": 2.9603,
+  "kls_undebiased_step1500_gap_to_psgd": -0.16,
+  "kls_gap_source": "docs/tpu-campaign-state.md:845",
+  "tyler_lr_grid": {
+   "5e-4": 2.9463,
+   "1e-3": 2.944,
+   "2e-3": 2.9504,
+   "4e-3": 2.9585,
+   "source": "docs/tpu-results.md:888"
+  }
+ },
+ "20k_seed1": {
+  "klsd_1e-3": 2.8116,
+  "psgd_eq_lrp0.1_4e-3": 2.8155,
+  "psgd_q05eq15_anneal0.03_2e-3": 2.8262,
+  "psgd_q05eq15_runningmean_1e-3": 2.8175,
+  "muon_0.04": 2.8292,
+  "source": "docs/tpu-results.md:759,886",
+  "psgd_eq_lrp0.3_8e-3": 2.8186
+ },
+ "20k_seed0_muon_grid": {
+  "0.01": 2.8287,
+  "0.02": 2.8255,
+  "0.04": 2.8292,
+  "0.08": 2.8284,
+  "source": "docs/tpu-campaign-state.md:831; rmnp-is-psgd.qmd"
+ },
+ "step_s": {
+  "klsd": 0.94,
+  "psgd": 0.63,
+  "muon": 0.62,
+  "source": "docs/tpu-results.md:779"
+ },
+ "20k_3seeds": {
+  "klsd_1e-3": {
+   "seeds": {
+    "0": 2.8133,
+    "1": 2.8116,
+    "2": 2.8117
+   },
+   "mean": 2.8122,
+   "sd": 0.00095
+  },
+  "psgd_eq_lrp0.3_4e-3": {
+   "seeds": {
+    "0": 2.8138,
+    "1": 2.8147,
+    "2": 2.8153
+   },
+   "mean": 2.8146,
+   "sd": 0.00075
+  },
+  "psgd_eq_lrp0.1_4e-3": {
+   "seeds": {
+    "0": 2.8214,
+    "1": 2.8155,
+    "2": 2.8186
+   },
+   "mean": 2.8185,
+   "sd": 0.00295
+  },
+  "muon_matched_0.02": {
+   "seeds": {
+    "0": 2.8175,
+    "1": 2.8146,
+    "2": 2.8153
+   },
+   "mean": 2.8158,
+   "sd": 0.00151
+  },
+  "source": "output/rerun_1130, output/runs_20k (per-run JSONs, final_val)"
+ },
+ "klsoap": {
+  "source": "TPU v5p run JSONs soapA_*/soapB_* (arm div_klsoap in src/implementations/tpu_bench/jdiv.py; port of Khona et al. 2026, arXiv:2607.20548, NVIDIA Emerging-Optimizers reference); 5k steps; --dv_clip 1e9 (no update clip); betas (0.9,0.95), shampoo_beta 0.95, eps 1e-8, wd 0 unless stated",
+  "lr_grid_5k_seed0": {
+   "1e-3": 2.9619,
+   "2e-3": 2.9415,
+   "4e-3": 2.9382,
+   "8e-3": 2.9415
+  },
+  "5k_lr4e-3_seeds": {
+   "0": 2.9382,
+   "1": 2.9402,
+   "2": 2.9364
+  },
+  "step_time_s": 0.7,
+  "ablations_5k_lr4e-3_seed0": {
+   "full (KL stats, current-gradient basis, QR every step)": 2.9382,
+   "plain SOAP statistics (sp_kl 0)": 2.9424,
+   "stale basis (sp_stale 1)": 2.9366,
+   "basis every 10 steps (sp_freq 10)": 2.9459,
+   "original SOAP order (plain + stale + every 10)": 2.9408,
+   "weight decay 0.1 (decoupled; no other arm uses weight decay)": 2.9213
+  },
+  "20k": {
+   "tags": "soapA_d512_klsoap_qr_lr0.004_steps20000_s{0,1,2}",
+   "seeds": [
+    2.8141,
+    2.8158,
+    2.8158
+   ]
+  },
+  "rmsinit_5k_lr4e-3_seeds": [
+   2.9304,
+   2.9355,
+   2.9343
+  ],
+  "original_soap_order_5k_lr4e-3_seeds": [
+   2.9408,
+   2.9414,
+   2.9415
+  ],
+  "original_soap_order_tags": "soapB_d512_orig_lr0.004_s{0,1,2} (--sp_kl 0 --sp_stale 1 --sp_freq 10)"
+ },
+ "20k_extra_seed0": {
+  "source": "TPU v5p per-run files (~run dir), FINAL val loss at 20k steps, seed 0",
+  "eq_grad_fit_lrp0.3_lr2e-3": {
+   "tag": "divR_d512_li_g_p0.3_lr0.002_steps20000_s0",
+   "val": 2.8213
+  },
+  "eq_grad_fit_lrp0.3_lr3e-3": {
+   "tag": "divR_d512_li_g_p0.3_lr0.003_steps20000_s0",
+   "val": 2.8172
+  },
+  "eq_momentum_fit_lrp0.3_lr4e-3": {
+   "tag": "divR_d512_li_m_p0.3_lr0.004_steps20000_s0",
+   "val": 2.8292,
+   "note": "equals the RMNP-recipe Muon lr 0.04 result (2.8292) to four digits by coincidence: 2.82915 vs 2.82922"
+  }
+ },
+ "anvil_recipe_20k": {
+  "source": "TPU v5p per-run files; ANVIL II recipe (cautious WD, scheduled momentum); 20k steps",
+  "kron_eq_momentum_fit (psgd.py default family)": {
+   "tags": "fin_d512_kron_eq_m_lrp0.3_lr0.001_steps20000_s{0,1,2}",
+   "seeds": [
+    2.7823,
+    2.7821,
+    2.7794
+   ]
+  },
+  "kron_eq_grad_fit (default family)": {
+   "tag": "fin_d512_kron_eq_g_lrp0.3_lr0.001_steps20000_s0",
+   "val": 2.7883
+  },
+  "kroninf_eq_grad_fit (dense)": {
+   "tag": "fin_d512_kroninf_eq_g_lrp0.3_lr0.001_steps20000_s0",
+   "val": 2.7861
+  },
+  "muon_cwdS_lr0.02": {
+   "tags": "anvS2_d512_muon_cwdS_lr0.02_steps20000_s{0,1,2}",
+   "seeds": [
+    2.7892,
+    2.7926,
+    2.7916
+   ]
+  }
+ },
+ "momentum_5k": {
+  "source": "TPU v5p per-run files xlnA_d512_li_g_p0.3_*; PSGD EQ dense, grad fit, lr_p 0.3, 5k; --dv_nest_nu nu: step on nu*EMA+(1-nu)*g (EMA beta 0.95)",
+  "ema_baseline_lr4e-3": [
+   2.9376,
+   2.9376,
+   2.9394
+  ],
+  "nesterov_nu0.95_lr4e-3": [
+   2.9299,
+   2.9349,
+   2.9351
+  ],
+  "li_nu0.8_lr4e-3": [
+   2.9403,
+   3.2488,
+   2.9408
+  ],
+  "li_nu0.8_lr_grid_s0": {
+   "2e-3": 2.9433,
+   "4e-3": 2.9403,
+   "8e-3": 2.9505
+  },
+  "default_family_skew1_lr4e-3_s0": 2.9476,
+  "default_family_skew1_lr4e-3": [
+   2.9476,
+   2.9505,
+   2.949
+  ]
+ },
+ "nesterov_20k": {
+  "tags": "eq20N_nu0.95_s{0,1,2}",
+  "seeds": [
+   2.8124,
+   2.8089,
+   2.8123
+  ],
+  "note": "PSGD EQ dense, grad fit, lr_p 0.3, lr 4e-3, Nesterov nu 0.95"
+ },
+ "lrp_schedules_20k_s0": {
+  "anneal_0.3_to_0.03": 2.8139,
+  "running_mean_floor0.01": 2.8176,
+  "running_mean_floor0.03": 2.8187,
+  "tags": "eq20A_*_s0"
+ },
+ "weight_decay_5k_s0": {
+  "note": "decoupled W *= 1 - lr*wd on body matrices (--wd_body)",
+  "eq_nesterov": {
+   "0": 2.9299,
+   "0.1": 2.918,
+   "0.3": 2.9088,
+   "0.6": 2.9102,
+   "1.0": 2.9229
+  },
+  "muon_matched": {
+   "0": 2.9406,
+   "0.1": 2.9089,
+   "0.3": 2.9345,
+   "0.05": 2.9125,
+   "0.2": 2.9206
+  },
+  "klsoap": {
+   "0": 2.9382,
+   "0.1": 2.9213
+  },
+  "klsoap_rms": {
+   "0": 2.9304,
+   "0.3": 2.9077,
+   "1.0": 2.9254
+  }
+ },
+ "klshampoo_nesterov": {
+  "tags": "klsN_nu0.95_lr*_s*, kls20N_nu0.95_lr0.001_s*",
+  "5k_lr1e-3": [
+   2.9464,
+   2.9448,
+   2.9546
+  ],
+  "5k_lr2e-3_s0": 2.949,
+  "20k_lr1e-3": [
+   2.8179,
+   2.8136,
+   2.8142
+  ],
+  "note": "debiased EMA beta2 0.01, eigh every 10, momentum fit; step on 0.95 m + 0.05 g"
+ },
+ "tuned_wd_5k": {
+  "tags": "wdA_/wdB_/wdC_*",
+  "eq_nesterov_wd0.3": [
+   2.9088,
+   2.912,
+   2.9119
+  ],
+  "muon_matched_wd0.1": [
+   2.9089,
+   2.9094,
+   2.9129
+  ],
+  "klsoap_rms_wd0.3": [
+   2.9077,
+   2.9111,
+   2.908
+  ],
+  "klsoap_rms_wd0.1_s0": 2.92
+ },
+ "tuned_wd_lr_retune_5k_s0": {
+  "tags": "wdD_*_s0",
+  "eq_nesterov_wd0.3": {
+   "3e-3": 2.9127,
+   "4e-3": 2.9088,
+   "6e-3": 2.9088,
+   "8e-3": 2.9123
+  },
+  "klsoap_rms_wd0.3": {
+   "3e-3": 2.9125,
+   "4e-3": 2.9077,
+   "6e-3": 2.9075,
+   "8e-3": 2.9099
+  },
+  "muon_wd0.1": {
+   "0.015": 2.9124,
+   "0.02": 2.9089,
+   "0.03": 2.9136
+  }
+ },
+ "tuned_wd_20k": {
+  "tags": "wd20_*",
+  "eq_nesterov_wd0.3_lr4e-3": [
+   2.793,
+   2.7904,
+   2.7929
+  ],
+  "muon_matched_wd0.1_lr0.02": [
+   2.8004,
+   2.8017,
+   2.8011
+  ],
+  "klsoap_rms_wd0.3_lr4e-3": [
+   2.7961,
+   2.7956,
+   2.7946
+  ]
+ },
+ "klshampoo_wd_5k_s0": {
+  "tags": "wdK_kls_wd*_s0",
+  "lr": 0.001,
+  "0.3": 2.9364,
+  "1.0": 2.9282,
+  "3.0": 2.9317
+ },
+ "pca_basis_clip_5k": {
+  "tags": "icaA_pca_t2_upd_lr0.004_s*",
+  "seeds": [
+   2.9252,
+   2.9261,
+   2.9277
+  ],
+  "plain_clip_seeds": [
+   2.9284,
+   2.9324,
+   2.9316
+  ],
+  "baseline_seeds": [
+   2.9299,
+   2.9349,
+   2.9351
+  ],
+  "lr8e-3_s0": {
+   "ica": 2.9355,
+   "none": 2.9366
+  }
+ }
+}

@@ -1,0 +1,358 @@
+{
+ "protocol": {
+  "model": "d512 L8 FF1536, untied 32k vocab, T=1024",
+  "batch_tokens": 262144,
+  "steps": 5000,
+  "seed": 0,
+  "body": "muon: ns5 (3.4445,-4.7750,2.0315) momentum 0.95, no shape factor",
+  "lr_muon": 0.04,
+  "schedule": "linear warmup 5% then cosine to 0",
+  "metric": "final held-out val loss (fwe val, 512 seqs)"
+ },
+ "arms": {
+  "adamw": {
+   "grid": {
+    "0.00125": {
+     "final_val": 2.9861655831336975,
+     "status": "ok",
+     "step_time_s": 0.7050857543945312,
+     "hbm_peak": 7400298496
+    },
+    "0.0025": {
+     "final_val": 2.9731072783470154,
+     "status": "ok",
+     "step_time_s": 0.7029758405685425,
+     "hbm_peak": 8012807680
+    },
+    "0.005": {
+     "final_val": 2.9657237231731415,
+     "status": "ok",
+     "step_time_s": 0.6202619695663452,
+     "hbm_peak": 8014305792
+    },
+    "0.01": {
+     "final_val": 2.96004518866539,
+     "status": "ok",
+     "step_time_s": 0.6201476764678955,
+     "hbm_peak": 7402854912
+    },
+    "0.02": {
+     "final_val": 2.9552922546863556,
+     "status": "ok",
+     "step_time_s": 0.6201099920272827,
+     "hbm_peak": 7402854912
+    },
+    "0.04": {
+     "final_val": 2.9566339254379272,
+     "status": "ok",
+     "step_time_s": 0.6201525354385375,
+     "hbm_peak": 7402854912
+    }
+   },
+   "best_lr": 0.02,
+   "best_val": 2.9552922546863556,
+   "interior": true
+  },
+  "hybrid": {
+   "grid": {
+    "2.5e-05": {
+     "final_val": 2.9882649183273315,
+     "status": "ok",
+     "step_time_s": 0.7324235439300537,
+     "hbm_peak": 5935482880
+    },
+    "5e-05": {
+     "final_val": 2.9849812388420105,
+     "status": "ok",
+     "step_time_s": 0.6463628983011052,
+     "hbm_peak": 6419816960
+    },
+    "0.0001": {
+     "final_val": 2.9775138199329376,
+     "status": "ok",
+     "step_time_s": 0.64261953830719,
+     "hbm_peak": 6418758656
+    },
+    "0.0002": {
+     "final_val": 2.97651469707489,
+     "status": "ok",
+     "step_time_s": 0.6435560035705566,
+     "hbm_peak": 5938379776
+    },
+    "0.0004": {
+     "final_val": 2.976827919483185,
+     "status": "ok",
+     "step_time_s": 0.6423519420623779,
+     "hbm_peak": 5938379776
+    },
+    "0.0008": {
+     "final_val": 2.9832732677459717,
+     "status": "ok",
+     "step_time_s": 0.6448746633529663,
+     "hbm_peak": 5938379776
+    },
+    "0.0016": {
+     "final_val": 3.0067412555217743,
+     "status": "ok",
+     "step_time_s": 0.6419090461730957,
+     "hbm_peak": 5938379776
+    }
+   },
+   "best_lr": 0.0002,
+   "best_val": 2.97651469707489,
+   "interior": true
+  },
+  "kron_inf": {
+   "grid": {
+    "0.0006": {
+     "final_val": 3.014473557472229,
+     "status": "ok",
+     "step_time_s": 1.7897263956069946,
+     "hbm_peak": 87194927616
+    },
+    "0.0012": {
+     "final_val": 3.0049745738506317,
+     "status": "ok",
+     "step_time_s": 1.7341933727264405,
+     "hbm_peak": 87194928128
+    },
+    "0.0024": {
+     "final_val": 3.0021893680095673,
+     "status": "ok",
+     "step_time_s": 1.7353374099731445,
+     "hbm_peak": 87253736960
+    },
+    "0.0048": {
+     "final_val": 3.0297083854675293,
+     "status": "ok",
+     "step_time_s": 1.7349988842010498,
+     "hbm_peak": 87520134144
+    }
+   },
+   "best_lr": 0.0024,
+   "best_val": 3.0021893680095673,
+   "interior": true
+  },
+  "kron": {
+   "grid": {
+    "7.5e-05": {
+     "final_val": 3.0877975523471832,
+     "status": "ok",
+     "step_time_s": 0.6991069316864014,
+     "hbm_peak": 6345529344
+    },
+    "0.00015": {
+     "final_val": 3.0535906553268433,
+     "status": "ok",
+     "step_time_s": 0.6211200714111328,
+     "hbm_peak": 6348439040
+    },
+    "0.0003": {
+     "final_val": 3.027164787054062,
+     "status": "ok",
+     "step_time_s": 0.6209653615951538,
+     "hbm_peak": 5864640000
+    },
+    "0.0006": {
+     "final_val": 3.0085597932338715,
+     "status": "ok",
+     "step_time_s": 0.6195901203155517,
+     "hbm_peak": 5864640512
+    },
+    "0.0012": {
+     "final_val": 2.9945726096630096,
+     "status": "ok",
+     "step_time_s": 0.6207140016555787,
+     "hbm_peak": 5864640000
+    },
+    "0.0024": {
+     "final_val": 2.984575390815735,
+     "status": "ok",
+     "step_time_s": 0.6206414604187012,
+     "hbm_peak": 5864640000
+    },
+    "0.0048": {
+     "final_val": 2.9816682934761047,
+     "status": "ok",
+     "step_time_s": 0.6206249752823187,
+     "hbm_peak": 5864640000
+    },
+    "0.0096": {
+     "final_val": 3.024017333984375,
+     "status": "ok",
+     "step_time_s": 0.6227832460403442,
+     "hbm_peak": 5864640000
+    }
+   },
+   "best_lr": 0.0048,
+   "best_val": 2.9816682934761047,
+   "interior": true
+  },
+  "kron_onesided": {
+   "grid": {
+    "7.5e-05": {
+     "final_val": 3.0278619825839996,
+     "status": "ok",
+     "step_time_s": 0.6204315185546875,
+     "hbm_peak": 6346995200
+    },
+    "0.00015": {
+     "final_val": 3.0026904940605164,
+     "status": "ok",
+     "step_time_s": 0.6224350357055664,
+     "hbm_peak": 6345895424
+    },
+    "0.0003": {
+     "final_val": 2.9947496950626373,
+     "status": "ok",
+     "step_time_s": 0.6189157342910767,
+     "hbm_peak": 5863196160
+    },
+    "0.0006": {
+     "final_val": 3.013582080602646,
+     "status": "ok",
+     "step_time_s": 0.6194070148468017,
+     "hbm_peak": 5863196160
+    }
+   },
+   "best_lr": 0.0003,
+   "best_val": 2.9947496950626373,
+   "interior": true
+  },
+  "kron_ridge": {
+   "grid": {
+    "7.5e-05": {
+     "final_val": 3.0280727446079254,
+     "status": "ok",
+     "step_time_s": 0.6225800132751464,
+     "hbm_peak": 5862994432
+    },
+    "0.00015": {
+     "final_val": 3.004144161939621,
+     "status": "ok",
+     "step_time_s": 0.6191683197021485,
+     "hbm_peak": 5862994432
+    },
+    "0.0003": {
+     "final_val": 2.9896735846996307,
+     "status": "ok",
+     "step_time_s": 0.6196907520294189,
+     "hbm_peak": 5862994432
+    },
+    "0.0006": {
+     "final_val": 2.9811384975910187,
+     "status": "ok",
+     "step_time_s": 0.620054702758789,
+     "hbm_peak": 5862994432
+    },
+    "0.0012": {
+     "final_val": 2.9808720648288727,
+     "status": "ok",
+     "step_time_s": 0.6187318801879883,
+     "hbm_peak": 5862994432
+    },
+    "0.0024": {
+     "final_val": 3.0042783617973328,
+     "status": "ok",
+     "step_time_s": 0.6196019649505615,
+     "hbm_peak": 6345735168
+    }
+   },
+   "best_lr": 0.0012,
+   "best_val": 2.9808720648288727,
+   "interior": true
+  },
+  "rightspec": {
+   "grid": {
+    "0.0125": {
+     "final_val": 3.0312618911266327,
+     "status": "ok",
+     "step_time_s": 0.7293775081634521,
+     "hbm_peak": 6415401472
+    },
+    "0.025": {
+     "final_val": 3.008714199066162,
+     "status": "ok",
+     "step_time_s": 0.7302030658721924,
+     "hbm_peak": 6416459776
+    },
+    "0.05": {
+     "final_val": 2.9968042373657227,
+     "status": "ok",
+     "step_time_s": 0.6462670230865478,
+     "hbm_peak": 6414261248
+    },
+    "0.1": {
+     "final_val": 3.0013012886047363,
+     "status": "ok",
+     "step_time_s": 0.6459690189361572,
+     "hbm_peak": 6419303424
+    },
+    "0.2": {
+     "final_val": 3.0145795941352844,
+     "status": "ok",
+     "step_time_s": 0.645632553100586,
+     "hbm_peak": 6414261248
+    }
+   },
+   "best_lr": 0.05,
+   "best_val": 2.9968042373657227,
+   "interior": true
+  },
+  "rownorm": {
+   "grid": {
+    "0.00075": {
+     "final_val": 3.0741400718688965,
+     "status": "ok",
+     "step_time_s": 0.620788288116455,
+     "hbm_peak": 5830224384
+    },
+    "0.0015": {
+     "final_val": 3.0353378653526306,
+     "status": "ok",
+     "step_time_s": 0.621284589767456,
+     "hbm_peak": 5830224384
+    },
+    "0.003": {
+     "final_val": 3.004440516233444,
+     "status": "ok",
+     "step_time_s": 0.6207283878326416,
+     "hbm_peak": 5830224384
+    },
+    "0.006": {
+     "final_val": 2.9876394271850586,
+     "status": "ok",
+     "step_time_s": 0.61971435546875,
+     "hbm_peak": 6310514688
+    },
+    "0.012": {
+     "final_val": 2.9757697582244873,
+     "status": "ok",
+     "step_time_s": 0.6230339857996726,
+     "hbm_peak": 5830224384
+    },
+    "0.024": {
+     "final_val": 2.9634960889816284,
+     "status": "ok",
+     "step_time_s": 0.6204540967941284,
+     "hbm_peak": 6311661568
+    },
+    "0.048": {
+     "final_val": 2.962405115365982,
+     "status": "ok",
+     "step_time_s": 0.6209467220306396,
+     "hbm_peak": 5830224384
+    },
+    "0.096": {
+     "final_val": 2.9629492461681366,
+     "status": "ok",
+     "step_time_s": 0.6209113073348999,
+     "hbm_peak": 5830224384
+    }
+   },
+   "best_lr": 0.048,
+   "best_val": 2.962405115365982,
+   "interior": true
+  }
+ }
+}
