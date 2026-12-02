@@ -1,0 +1,99 @@
+project:
+  type: website
+  render:
+    - "*.qmd"
+    - "posts/*.qmd"
+  resources:
+    - "lean-proofs/**"
+    - "src/**"
+    - "assets/**"
+    - "requirements.txt"
+
+website:
+  site-url: "https://opooladz.github.io/hessianfree/"
+  title: "HessianFree"
+  description: "Geometric optimization for deep learning"
+  search: true
+  navbar:
+    logo: assets/logo.svg
+    left:
+      - href: index.qmd
+        text: home
+      - href: posts.qmd
+        text: posts
+      - href: about.qmd
+        text: about
+      - href: validation.qmd
+        text: validation
+  favicon: assets/favicon.svg
+  page-footer:
+    center: "© 2025–2026 HessianFree"
+
+format:
+  html:
+    theme: [cosmo, custom.scss]
+    css: styles.css
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    code-tools: false
+    mathjax: true
+    include-after-body:
+      - text: |
+          <script>
+          // Right-align table columns whose body cells are mostly numeric (values, spreads, percentages).
+          document.addEventListener("DOMContentLoaded", () => {
+            const numeric = /^[\s\d.,±−+\-–—%×()\/~≈<>:;eE*\[\]]+$/;
+            document.querySelectorAll("main table").forEach((table) => {
+              const rows = [...table.querySelectorAll("tbody tr")];
+              if (!rows.length) return;
+              const ncol = Math.max(...rows.map((r) => r.cells.length));
+              for (let c = 1; c < ncol; c++) {
+                const cells = rows.map((r) => r.cells[c]).filter((td) => td && td.textContent.trim() !== "" && td.textContent.trim() !== "—");
+                if (!cells.length) continue;
+                const hits = cells.filter((td) => numeric.test(td.textContent.trim())).length;
+                if (hits / cells.length >= 0.75) {
+                  cells.forEach((td) => td.classList.add("num"));
+                  rows.forEach((r) => r.cells[c] && r.cells[c].classList.add("num"));
+                  const th = table.querySelector(`thead tr th:nth-child(${c + 1})`);
+                  if (th) th.classList.add("num");
+                }
+              }
+            });
+          });
+          // No horizontal scrollbars: shrink any display equation or table that is still wider than its column
+          // (floor 35%; only an element that still does not fit at the floor keeps a scrollbar, so nothing is clipped).
+          (() => {
+            const fit = () => {
+              document.querySelectorAll('main mjx-container[display="true"], main table').forEach((el) => {
+                el.style.removeProperty("font-size");
+                el.style.removeProperty("overflow-x");
+                const isT = el.tagName === "TABLE";
+                const avail = (isT ? el.parentElement : el).clientWidth;
+                const w = () => (isT ? el.scrollWidth : (el.firstElementChild ? el.firstElementChild.getBoundingClientRect().width : el.scrollWidth));
+                let pct = 100;
+                for (let k = 0; k < 6 && avail > 0 && w() > avail + 1 && pct > 35; k++) {
+                  pct = Math.max(35, Math.floor((pct * avail) / w()) - 1);
+                  el.style.setProperty("font-size", pct + "%", "important");
+                }
+                if (avail > 0 && w() > avail + 1) el.style.setProperty("overflow-x", "auto", "important");
+              });
+            };
+            let t;
+            const later = (ms) => { clearTimeout(t); t = setTimeout(fit, ms); };
+            const hook = (n) => {
+              if (window.MathJax && MathJax.startup && MathJax.startup.promise) MathJax.startup.promise.then(() => later(50));
+              else if (n > 0) setTimeout(() => hook(n - 1), 250);
+            };
+            window.addEventListener("load", () => { fit(); hook(40); later(2500); });
+            window.addEventListener("resize", () => later(120));
+          })();
+          </script>
+    include-in-header:
+      - text: |
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300;1,400;1,500&family=Rethink+Sans:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet">
+
+execute:
+  freeze: auto

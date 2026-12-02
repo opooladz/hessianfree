@@ -1,0 +1,503 @@
+---
+title: "LoRA-Muon Through PSGD Geometry"
+author: "HessianFree"
+date: "2026-07-02"
+description: "LoRA-Muon's factor update is a right-sided r×r preconditioner that solves Li's Riccati equation with a probe covariance that depends on the partner factor alone. Newton fixed points are GL-equivariant and whitening fixed points only O-equivariant, which is why the Gram sandwich is needed. Quadratic constrained PSGD gives a closed-form alternative to LoRA-Muon-OGD's dual loop."
+categories: ["Muon", "Symmetry", "Benchmarks"]
+image: "../assets/images/lora_psgd_gauge.png"
+image-alt: "Optimizer loss gap versus LoRA initialization gauge imbalance"
+date-modified: "2026-11-29"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026lora"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+LoRA-Muon ([Cesista, Crowson, Simal & Biderman, 2026](https://arxiv.org/abs/2606.12921)) performs spectral steepest descent on the rank-$r$ manifold $\mathcal{M}_r$. For $W = AB^\top$ with factors $A \in \mathbb{R}^{m\times r}$, $B \in \mathbb{R}^{n \times r}$, factor gradients $G_A = G_W B$, $G_B = G_W^\top A$, and Gram matrices $S_A = A^\top A$, $S_B = B^\top B$, the ideal update is (their Eqs. 14–15)
+
+$$
+\Delta A = -\tfrac{\eta}{2}\,\operatorname{msign}\!\big(G_A\, S_B^{-1/2}\big)\, S_B^{-1/2},
+\qquad
+\Delta B = -\tfrac{\eta}{2}\,\operatorname{msign}\!\big(G_B\, S_A^{-1/2}\big)\, S_A^{-1/2}.
+$$
+
+Its headline theorem is *gauge invariance*: the induced update on $W$ does not depend on the factorization representative, $(A,B) \mapsto (AR,\, BR^{-\top})$ for any $R \in \operatorname{GL}(r)$. The follow-up post [LoRA-Muon-OGD](https://leloykun.github.io/ponder/lora-muon-ogd/) (Cesista, 2026) adds Orthogonal-Gradient-Descent constraints $U^\top \Delta W\, V = 0$ for continual learning, solved by an inner dual-ascent loop.
+
+This post reads both constructions through Xi-Lin Li's PSGD framework ([2015](https://arxiv.org/abs/1512.04202); [2018](https://arxiv.org/abs/1809.10232); [2024](https://arxiv.org/abs/2402.11858)), as the earlier [Muon-is-PSGD post](muon-is-psgd.qmd) did for Muon. Three results carry the argument:
+
+1. **Equivariance dichotomy.** Li's Newton-type criterion is equivariant under every invertible reparametrization; the gradient-whitening criterion, with its probe distribution pinned to the current coordinates, is equivariant only under orthogonal ones. LoRA's gauge group is $\operatorname{GL}(r)$, so a whitening step needs a gauge fixing, and the Gram sandwich is that gauge fixing.
+2. **LoRA-Muon is the right-sided Li fixed point whose probe covariance depends on $B$ alone.** When $G_A$ has full column rank, $\Delta A = -\tfrac{\eta}{2}G_A\,P_\#$ with $P_\# = S_B^{-1}\,\#\,(G_A^\top G_A)^{-1}$, the matrix geometric mean. $P_\#$ solves Li's Riccati equation with response statistic $\Sigma_h = G_A^\top G_A$ and probe covariance $\Sigma_v = S_B^{-1}$. Being *some* Li fixed point is no constraint: any SPD $P$ solves $P\Sigma_hP=\Sigma_v$ once one sets $\Sigma_v := P\Sigma_hP$, and ScaledGD is the fixed point with $\Sigma_v = S_B^{-1}M_AS_B^{-1}$, also gauge-transported. The content is that LoRA-Muon's $\Sigma_v$ is the isotropic probe of the orthonormalized coordinates, pulled back, and so depends on $B$ alone and not on the gradient.
+3. **The metric step is ScaledGD.** The Newton fixed point of the pullback metric, $\Delta A = -\eta\,G_A S_B^{-1}$, is the ScaledGD step (Tong, Ma & Chi, 2021) and the Riemannian Preconditioned LoRA preconditioner ([Zhang & Pilanci, 2024](https://arxiv.org/abs/2402.02347)). PSGD adds the criterion reading and an online fitter that extends it to non-isotropic curvature.
+
+For OGD, PSGD's quadratic trust region composes with linear constraints in closed form. That projection solves a different problem from LoRA-Muon-OGD's spectral one, for which no general closed form is claimed here.
+
+On terminology: by the [framework post's definition](generalized-psgd.qmd), an update is in *PSGD form* if it is $P z$ for SPD $P$ and a stated signal $z$. Any direction with positive inner product with $z$ has that form for some SPD $P$, so the label alone says little. The content here is structural: which family $P$ lives in (right-sided $r\times r$, Kronecker, block-diagonal), and which Li criterion and probe law make it a fixed point.
+
+Numerical checks and Lean theorems for each claim are collected in the [Verification](#verification) section at the end.
+
+**Notation.** $\operatorname{vec}$ stacks columns, $\operatorname{vec}(AXB) = (B^\top \otimes A)\operatorname{vec}(X)$. For a thin SVD $X = U\Sigma V^\top$, $\operatorname{msign}(X) = UV^\top$. $M \succ 0$ means SPD; matrix powers of SPD matrices are spectral. For SPD $X,Y$, $X\#Y = X^{1/2}(X^{-1/2}YX^{-1/2})^{1/2}X^{1/2}$ is the matrix geometric mean. $A, B$ have full column rank $r$.
+
+
+## PSGD in Brief
+
+PSGD fits a preconditioner $P \succ 0$ by minimizing Li's criterion
+$$
+c(P) \;=\; \operatorname{tr}\big(P\,\Sigma_h\big) \;+\; \operatorname{tr}\big(P^{-1}\,\Sigma_v\big),
+\qquad \Sigma_h = \mathbb{E}[hh^\top],\;\; \Sigma_v = \mathbb{E}[vv^\top],
+$$
+where $(v, h)$ is a parameter-space probe and its response: $h = Hv$ for the Newton-type criterion (Hessian- or Gauss-Newton-vector products), or $h = g$ with a dummy probe $v \sim \mathcal N(0,I)$ (so $\Sigma_v = I$) for gradient whitening ([Li 2024](https://arxiv.org/abs/2402.11858), Table I). When both statistics are SPD, the unique SPD stationary point solves the Riccati equation
+$$
+P\,\Sigma_h\,P \;=\; \Sigma_v ,
+$$
+whose solution is the geometric mean $P^\star = \Sigma_h^{-1}\,\#\,\Sigma_v = \Sigma_h^{-1/2}\big(\Sigma_h^{1/2}\Sigma_v\Sigma_h^{1/2}\big)^{1/2}\Sigma_h^{-1/2}$. Newton pairs with $H \succ 0$ give $P^\star = H^{-1}$ (exponent −1). Whitening gives $P^\star = \Sigma_g^{-1/2}$ (exponent $-\tfrac12$). PSGD tracks $P^\star$ online by SGD on a matrix Lie group in the factorization $P = Q^\top Q$ ([Li 2024](https://arxiv.org/abs/2402.11858); [Pooladzandi & Li, 2024](https://arxiv.org/abs/2402.04553)). Li reads that factorization as a coordinate change: preconditioned SGD in $\theta$ is plain SGD in $\vartheta = Q^{-\top}\theta$ ([Li 2024](https://arxiv.org/abs/2402.11858), §III).
+
+
+## Part 1: The Equivariance Dichotomy
+
+Consider an invertible reparametrization $\theta = T\theta'$. Probes transform as tangent vectors, $v' = T^{-1}v$, and gradients and Hessian-vector products as covectors, $h' = T^\top h$, so
+$$
+\Sigma_h' = T^\top \Sigma_h T, \qquad \Sigma_v' = T^{-1}\Sigma_v T^{-\top}.
+$$
+
+**Lemma 1 (criterion GL-invariance).** *For invertible $T, P$,*
+$$
+\operatorname{tr}\!\big((T^{-1}PT^{-\top})(T^\top\Sigma_h T)\big) + \operatorname{tr}\!\big((T^{-1}PT^{-\top})^{-1}(T^{-1}\Sigma_v T^{-\top})\big)
+= \operatorname{tr}(P\Sigma_h) + \operatorname{tr}(P^{-1}\Sigma_v).
+$$
+Since $P \mapsto T^{-1}PT^{-\top}$ is a bijection of the SPD cone, the minimizer is GL-equivariant, $P^\star{}' = T^{-1}P^\star T^{-\top}$, and the update $\delta\theta = -P^\star h$ transforms as a tangent vector. Fitting and reparametrizing commute, provided *both* statistics are transported. The same holds at the level of the Riccati equation: $P$ solves it iff its transport solves the transported equation.
+
+The dichotomy is about whether $\Sigma_v$ is transported:
+
+- **Newton criterion.** $P = H^{-1}$ solves $P(H\Sigma_vH)P = \Sigma_v$ for *every* $\Sigma_v$, so the fixed point does not depend on the probe law at all. Exponent −1 is congruence-natural for every invertible $T$:
+$$
+(T^\top H T)^{-1} = T^{-1}H^{-1}T^{-\top}.
+$$
+In practice the probes are redrawn $\mathcal N(0,I)$ in the current coordinates, just as for whitening; the Newton fixed point is GL-equivariant anyway because it ignores $\Sigma_v$.
+
+- **Whitening criterion.** The fixed point $\Sigma_g^{-1/2}$ depends on $\Sigma_v = I$, and $I$ is pinned in the current coordinates. $I$ is invariant only under $T^{-1}T^{-\top} = I$, i.e. orthogonal $T$, so exponent $-\tfrac12$ is not congruence-natural. A $2\times 2$ instance: with $M = \operatorname{diag}(4,1)$, $P = M^{-1/2} = \operatorname{diag}(\tfrac12, 1)$, and the shear $R = \left(\begin{smallmatrix}1&1\\0&1\end{smallmatrix}\right)$,
+$$
+\big(R^{-1}PR^{-\top}\big)\big(R^\top M R\big)\big(R^{-1}PR^{-\top}\big) = \begin{pmatrix}2&-1\\-1&1\end{pmatrix} \neq I.
+$$
+The left side equals $(R^\top R)^{-1}$ for any $M$, so the example is just the statement that $I$ is not congruence-invariant. For orthogonal $T$ the transport does hold.
+
+So an update $-P(\text{statistics})\,h$ commutes with a group of reparametrizations exactly when the fitted $P$ is equivariant under it: GL for Newton, $O$ for coordinate-pinned whitening and hence for Muon's $\operatorname{msign}$. The [symmetry-compatible post](symmetry-compatible-is-psgd.qmd) generalizes this to structured families.
+
+### How the gauge enters
+
+LoRA's gauge group $\operatorname{GL}(r)$ acts by $(A, B) \mapsto (AR, BR^{-\top})$ and leaves $W = AB^\top$ fixed. Holding $B$ fixed, the gauge is a linear reparametrization of the $A$-subproblem, $\operatorname{vec}(AR) = (R^\top \otimes I_m)\operatorname{vec}(A)$, i.e. $T = R^{-\top}\otimes I$ in Lemma 1. This is non-orthogonal whenever $R$ is. Consequently:
+
+1. A Newton-criterion preconditioner on the factor is gauge-equivariant with no further work.
+2. A whitening preconditioner with pinned probes is not, since $\operatorname{GL}(r) \not\subset O(r)$.
+3. A whitening-based factor update therefore needs a gauge fixing or a probe law transported with the gauge. LoRA-Muon's Gram sandwich can be read either way. In the coordinates $\tilde A = A S_B^{1/2}$ (where $\tilde B = B S_B^{-1/2}$ has orthonormal columns) the surviving gauge freedom is $O(r)$, exactly the group under which $\operatorname{msign}$ is equivariant; their Prop. 3 proof pivots on this. Part 3 gives the transported-probe reading.
+
+The same lens covers Spectron, the factor-space spectral optimizer that the LoRA-Muon paper compares against (their §5): its trust radius $\rho$ solves $\rho^2 + (\lVert A\rVert_2 + \lVert B\rVert_2)\rho - \eta = 0$, and $\lVert A\rVert_2 + \lVert B\rVert_2$ is not a function of gauge invariants such as $W$ or the column-space projectors $P_A, P_B$. Without an equivariant preconditioner there is no invariance (their Prop. 5). Their LoRA-RITE comparison (Prop. 6) is chart freedom in Li's sense: QR coordinates and Gram coordinates are two factorizations $P = Q^\top Q$ of the same preconditioner, so they give the same update (see the [Procrustes post](procrustes-preconditioning.qmd) for chart-independence of the whitening flow).
+
+
+## Part 2: The Pullback Metric Is a Newton Fixed Point
+
+The LoRA-Muon paper derives its metric from the geometry of $\mathcal{M}_r$. The same metric is the fixed point of PSGD's Newton criterion on the factor subproblem.
+
+Hold $B$ fixed. The map $\Delta A \mapsto \Delta A\, B^\top$ has $\operatorname{vec}$-Jacobian $J = B \otimes I_m$, so the pullback of the ambient Euclidean metric is $J^\top J = S_B \otimes I_m$. Feed PSGD Gauss-Newton pairs for this subproblem, $h = (S_B \otimes I_m)\, v$; operationally $h = V S_B$ for a matrix probe $V$, computable from $B$ alone. Since $S_B \succ 0$, the Newton fixed point is
+$$
+P^\star = S_B^{-1} \otimes I_m,
+\qquad
+\Delta A = -\eta\, G_A S_B^{-1}.
+$$
+
+This is the ScaledGD step of Tong, Ma & Chi (2021) for ill-conditioned low-rank estimation, and the $r\times r$ preconditioner that [Zhang & Pilanci (2024)](https://arxiv.org/abs/2402.02347) introduced for LoRA as Riemannian Preconditioned LoRA. I call it the *PSGD metric fixed point* below; the contribution here is the identification with Li's criterion, not the step.
+
+**Theorem (gauge equivariance of the metric update).** *Under $(A,B) \mapsto (AR, BR^{-\top})$: $\Delta A' = \Delta A\, R$, and the induced weight-space update is invariant, $\Delta A' B'^\top = \Delta A\, B^\top$.* This is the exponent-$(-1)$ case of Lemma 1; no gauge fixing is used.
+
+The induced update is the Riemannian gradient component:
+$$
+\Delta A \, B^\top = -\eta\, G_W B S_B^{-1} B^\top = -\eta\, G_W P_B, \qquad P_B := BS_B^{-1}B^\top,
+$$
+the projector object at the heart of the paper's Eq. (13). The joint Jacobian over $(A,B)$ has a gauge kernel of dimension $r^2$, so $J_{\text{joint}}^\top J_{\text{joint}}$ is singular and the full-space Li criterion has no finite SPD minimizer along gauge-null directions. What is well defined is the Gauss-Newton solve on a horizontal complement. Its minimum-norm representative is
+$$
+J(J^\top J)^{+}J^\top \operatorname{vec}(G_W) = \operatorname{vec}\big(P_A G_W + G_W P_B - P_A G_W P_B\big),
+$$
+the classical fixed-rank tangent projection ([Vandereycken, 2013](https://arxiv.org/abs/1209.3834); [Boumal, 2023](https://www.nicolasboumal.net/book/)), including the cross-term $P_A G_W P_B$ that the paper's $\eta/2$ split (their Eqs. 7–9) discards. The split solves the two factor subproblems independently (block-Jacobi); it is not the block restriction of a joint-probe fit, which targets $H_{AA}^2+H_{AB}H_{AB}^\top$ (Interlude).
+
+### Curvature: where PSGD extends LoRA-Muon
+
+If the ambient Hessian is $H_W = \Sigma_R \otimes \Sigma_L$, the factor Hessian is $H_A = (B^\top \Sigma_R B) \otimes \Sigma_L$, and the Newton fixed point becomes
+$$
+P^\star = (B^\top \Sigma_R B)^{-1} \otimes \Sigma_L^{-1},
+\qquad
+\Delta A = -\eta\, \Sigma_L^{-1}\, G_A\, (B^\top \Sigma_R B)^{-1}.
+$$
+This is still gauge-equivariant, since $B^\top \Sigma_R B$ transforms by the same congruence as $S_B$. LoRA-Muon is the $\Sigma_L = \Sigma_R = I$ case plus the whitening step; spectral steepest descent cannot express $\Sigma \neq I$. PSGD's online fit can estimate this object from Hessian-vector products. Part 5 tests this with dense factors on both sides, and with `psgd.py`'s default diagonal $\Sigma_L$-side factor for comparison.
+
+
+## Part 3: LoRA-Muon as a Right-Sided Li Fixed Point
+
+**Theorem (geometric-mean form).** *Suppose $G_A$ has full column rank $r$ (the generic case when $m > r$). Let $M_A = G_A^\top G_A$ and*
+$$
+P_\# \;=\; S_B^{-1}\,\#\,M_A^{-1}.
+$$
+*Then $P_\#$ is the unique SPD solution of $P\,M_A\,P = S_B^{-1}$, and*
+$$
+\Delta A = -\tfrac{\eta}{2}\operatorname{msign}\!\big(G_A S_B^{-1/2}\big)S_B^{-1/2} \;=\; -\tfrac{\eta}{2}\,G_A\,P_\#.
+$$
+*Under the gauge $(A,B)\mapsto(AR,BR^{-\top})$, $P_\# \mapsto R^\top P_\# R$ and $\Delta A \mapsto \Delta A\,R$.*
+
+*Proof sketch.* Write $Y = G_AS_B^{-1/2}$, full column rank, so $\operatorname{msign}(Y) = Y(Y^\top Y)^{-1/2}$ and the update is $G_A\,S_B^{-1/2}(S_B^{-1/2}M_AS_B^{-1/2})^{-1/2}S_B^{-1/2}$. The bracketed matrix is $S_B^{-1}\#M_A^{-1}$ by the definition of the geometric mean, and the geometric mean $X\#Y$ solves $PY^{-1}P = X$. The transport follows from Lemma 1 with $M_A \mapsto R^{-1}M_AR^{-\top}$ and $S_B^{-1}\mapsto R^\top S_B^{-1}R$. $\square$
+
+The representation, the Riccati residual, and the gauge transport are checked numerically on 20 random $64\times48$, rank-8 instances (largest relative errors $4\times10^{-15}$, $8\times10^{-15}$, and $3\times10^{-12}$; see the Verification table).
+
+In Li's terms, $P_\#$ is the stationary point of $\operatorname{tr}(P\Sigma_h) + \operatorname{tr}(P^{-1}\Sigma_v)$ on the $r\times r$ right index with a one-sample response statistic $\Sigma_h = G_A^\top G_A$ and probe covariance $\Sigma_v = S_B^{-1}$. Three things follow.
+
+- It is a full-SPD fixed point. No range restriction, boundary limit, or completion is needed when $G_A$ has full column rank.
+- Its gauge equivariance comes from the probe covariance being *transported*: $S_B^{-1}$ transforms as a tangent-vector covariance under the gauge. This is the coordinate-change reading of the sandwich. Whitening with $\mathcal N(0,I)$ probes in the coordinates $\tilde A = AS_B^{1/2}$, pulled back to $A$-coordinates, is whitening with probe covariance $S_B^{-1}$. A pinned $\Sigma_v = I$ would give $M_A^{-1/2}$, which Part 1 shows is not gauge-equivariant.
+- Transport alone does not single LoRA-Muon out. Every SPD $P$ is the Li fixed point for $\Sigma_v := P\Sigma_hP$, and ScaledGD's $P = S_B^{-1}$ is the one for $\Sigma_v = S_B^{-1}M_AS_B^{-1}$, which is transported by the gauge in the same way (numerically, Riccati residual 0 and transport error $10^{-14}$). What distinguishes LoRA-Muon is that its $\Sigma_v = S_B^{-1}$ is fixed by $B$ alone, with no dependence on the gradient.
+
+The exponent on the gauge index is neither −1 nor $-\tfrac12$: $P_\#$ is the geometric mean of the Newton metric $S_B^{-1}$ and the inverse one-sample gradient Gram $M_A^{-1}$. The paper's gauge-invariance theorem is, in this language, the statement that $\Sigma_v$ transforms with the gauge.
+
+**Alternative chart: a left/right split.** With $Y = G_AS_B^{-1/2} = U\Sigma V^\top$, the same update factors as $\Delta A = -\tfrac{\eta}{2}\, P_L^{\mathrm{range}}\, G_A\, P_R$ with $P_R=S_B^{-1}$ (Part 2's Newton fixed point) and $P_L^{\mathrm{range}}=U\Sigma^{-1}U^\top$ (one-sample whitening on $\operatorname{range}(Y)$, the Muon post's form). Since $\operatorname{rank}Y \le r < m$, $P_L^{\mathrm{range}}$ is singular, and the full-space whitening criterion has no finite minimizer off $\operatorname{range}(Y)$; any completion $U\Sigma^{-1}U^\top+\alpha(I-UU^\top)$, $\alpha>0$, gives the same update. I treat the right-sided form as primary because it needs no completion; the split chart remains defined when $G_A$ is rank-deficient.
+
+The tangent picture is the same statement without coordinates:
+$$
+\Delta A\,B^\top = -\tfrac{\eta}{2}\operatorname{msign}\big(G_W P_B\big) \quad\text{(their Eq. 13)},
+$$
+instantaneous whitening of the Riemannian gradient component from Part 2.
+
+As an executable check, two independently coded steppers (the paper's Algorithm 1 with exact matrix functions, and the split-chart form) produce matching trajectories over 50 steps including momentum and split weight decay (max deviation $3\times10^{-10}$ in float64, consistent with SVD-vs-eigendecomposition roundoff).
+
+Relative to online PSGD, LoRA-Muon solves the two factor subproblems independently, jumps to the fixed point in closed form each step, uses a one-sample statistic ([Muon post](muon-is-psgd.qmd)), carries no preconditioner state, and keeps a momentum buffer, which the [framework post](generalized-psgd.qmd) treats as a separate component.
+
+**Remark (split weight decay).** Their split rule $A_{t+1} = sA_t + s^{-1}\Delta A_t$, $s = \sqrt{1-\lambda\eta}$ (their Eq. 19) makes decoupled factor decay act like decay on $W$. In the PSGD reading, fold $\tfrac{\lambda}{2}\lVert AB^\top\rVert_F^2$ into $f$: its $A$-gradient is $\lambda A S_B$, and the metric preconditioner maps it to exactly $\lambda A$. Frobenius decay on $W$ is decoupled factor decay in the Newton metric, gauge-invariantly, with the same $O(\eta^2)$ product-term discrepancy as their rule (their Eq. 20).
+
+
+## Part 4: A Closed-Form Quadratic Analogue of OGD
+
+The OGD requirement is a set of linear constraints on the update: $\langle \Delta W, C_i\rangle = 0$, or in Muon-OGD form $U^\top \Delta W V = 0$ ($k^2$ scalar constraints $C_{\alpha\beta} = u_\alpha v_\beta^\top$). For the spectral trust region, [LoRA-Muon-OGD](https://leloykun.github.io/ponder/lora-muon-ogd/) runs an inner dual-ascent loop, each iteration re-solving the LMO with a shifted gradient $G_W + U\Lambda^{(j)}V^\top$.
+
+PSGD's trust region is quadratic, and quadratic geometry composes with linear constraints exactly. This gives an alternative constrained update, not a solution of the spectral problem:
+
+**Theorem (constrained quadratic PSGD).** *Let $P \succ 0$, let $C$ be the $d \times K$ matrix of constraint covectors, and define*
+$$
+P_C \;=\; P \;-\; P C \,(C^\top P C)^{\dagger} C^\top P .
+$$
+*Then $\delta = -\eta\, P_C\, g$ solves $\min_\delta \langle g, \delta\rangle + \tfrac{1}{2\eta}\delta^\top P^{-1}\delta$ s.t. $C^\top\delta = 0$, and:*
+
+1. *$C^\top P_C = 0$, so the constraints hold exactly for $\delta$;*
+2. *KKT stationarity holds with multiplier $\lambda = (C^\top P C)^\dagger C^\top P g$;*
+3. *$P_C = S\,(S^\top P^{-1} S)^{-1} S^\top$ for any basis $S$ of $\ker C^\top$ (Schur complement). For a Newton-type fixed point $P = H^{-1}$ this is $S(S^\top HS)^{-1}S^\top$, the Newton fixed point of the problem restricted to the constraint subspace. For a general $P$, such as a whitening fixed point, it is the Schur-complement restriction of $P$, which is not the criterion's fixed point on the subspace;*
+4. *$P_C$ is GL-equivariant: under $P \mapsto T^{-1}PT^{-\top}$, $C \mapsto T^\top C$, the Gram $C^\top P C$ is unchanged and $P_C \mapsto T^{-1}P_C T^{-\top}$.*
+
+At $P = I$ this is the Euclidean OGD projector of Farajtabar et al. On LoRA factors the constraints pull back linearly, $\langle\Delta W, C\rangle = \langle \Delta A, CB\rangle + \langle\Delta B, C^\top A\rangle$, so the theorem applies to the joint factor update with an SPD block preconditioner. The cost is one $K\times K$ solve per step with $K=k^2$, i.e. $O(k^6)$: small for the $k=2$ or 4 used here, potentially dominant at larger $k$.
+
+One caveat applies to every factor method in this section. The pulled-back constraint is the first-order one, $\langle \Delta A\,B^\top + A\,\Delta B^\top, C\rangle = 0$. When $\Delta A$ and $\Delta B$ are applied together, the realized change $(A+\Delta A)(B+\Delta B)^\top - AB^\top$ also contains $\Delta A\,\Delta B^\top$, so the realized $U^\top\Delta W V$ is $O(\eta^2)$, not zero. "Exact" for the joint step means exact for the linearized (tangent) constraint.
+
+The second-order term has a cheap fix. Apply the constrained step to $A$ first, with $B$ fixed: the constraint $U^\top \Delta A\, B^\top V = 0$ is linear in $\Delta A$, so the closed form enforces it exactly. Then apply the constrained step to $B$ with the *updated* $A+\Delta A$ fixed: $U^\top (A+\Delta A)\,\Delta B^\top V = 0$, again linear and exact. The realized change is $\Delta A\,B^\top + (A+\Delta A)\Delta B^\top$, so the realized constraint holds exactly. This sequential (Gauss–Seidel) variant reuses the same momenta, costs two $k^2\times k^2$ solves instead of one, and needs no extra gradient. It is no longer the joint quadratic step of the theorem, only its block-coordinate version.
+
+### What the inner loop costs
+
+A finite dual-ascent solve does not enforce even the linearized constraint exactly. On a fixed random instance ($64\times64$, rank 8, $k = 2$, $\eta = 0.1$), its linearized violation $\lVert U^\top (\Delta A B^\top + A\Delta B^\top) V\rVert_F$ decays linearly when $\sigma_\Lambda$ is well tuned and stalls or diverges otherwise; the quadratic PSGD projection has linearized violation $1.9\times10^{-13}$ in one shot. The realized violation tells a different story for the joint methods: the closed form's is $2.3\times10^{-3}$ (the $\Delta A\,\Delta B^\top$ term), and the well-tuned dual ascent's realized violation floors at $1.0\times10^{-5}$ after about 15 iterations even as its linearized violation keeps falling. The sequential A-then-B variant has realized violation $2.0\times10^{-13}$. The methods optimize different trust-region objectives, so the plot compares constraint enforcement and cost, not solvers for one problem:
+
+![Constraint violation of LoRA-Muon-OGD's inner dual ascent versus inner iteration count, for three dual step sizes (linearized, solid; realized at $\sigma_\Lambda = 1\times$, dashed), against closed-form constrained PSGD (linearized and realized) and the sequential A-then-B variant (realized). Each dual-ascent iteration costs two msign evaluations; the closed forms cost one or two $k^2 \times k^2$ solves.](../assets/images/lora_psgd_ogd_violation.png){fig-alt="Linearized and realized constraint violation versus dual-ascent iterations, against the joint and sequential closed-form constrained PSGD steps"}
+
+With a cold multiplier ($\Lambda^{(0)} = 0$) and $J = 1$, the first inner iterate is the unconstrained update. The blog does not specify whether $\Lambda$ persists across outer steps; the continual-learning experiment below shows that this choice determines whether the constraint has any effect.
+
+
+## Interlude: Would a Joint Criterion Help?
+
+Part 1 assigns Newton and whitening to separate indices. This section asks whether it makes sense to fit one preconditioner to a blend of the two.
+
+**The blend and its fixed point.** Let $0\le\lambda\le1$, use isotropic probes ($\Sigma_v=I$) in both channels, and assume the blended statistic below is SPD. Li's criterion is linear in the distribution of pairs: feeding Newton pairs $(v, Hv)$ with probability $1-\lambda$ and whitening pairs with probability $\lambda$ into the same unnormalized population objective gives $(1-\lambda)\,c_{\mathrm N}(P) + \lambda\, c_{\mathrm W}(P)$, with stationary point
+$$
+P_\lambda \;=\; \Big((1-\lambda)\,\mathbb{E}[hh^\top] \;+\; \lambda\,\mathbb{E}[gg^\top]\Big)^{-1/2}.
+$$
+This is Li's noise-damping identity ([Li 2024](https://arxiv.org/abs/2402.11858), Eq. 5: $P = (H^2 + \mathbb{E}[\epsilon\epsilon^\top])^{-1/2}$) used as a design knob, with pure Newton at $\lambda = 0$ and whitening at $\lambda = 1$. One implementation caveat: Li's normalized QEQ step chooses a per-sample normalization from the current pair, so sampling the two update routines with probabilities $1-\lambda$ and $\lambda$ does not exactly preserve these objective weights. In the experiments, $\lambda$ is the sampling knob.
+
+**The dichotomy prices the blend.** At $\lambda = 0$ the fixed point transports exactly under GL. Once a coordinate-pinned whitening statistic is mixed in, GL-equivariance fails in general: at $\lambda=\tfrac12$ I found an instance where the transported fixed point misses the transported Riccati equation by 0.45. That is a counterexample, not a proof of failure for every $\lambda>0$. So on a gauge-acted index, $\lambda=0$ is the only setting with a uniform GL guarantee; on free indices $\lambda$ is an ordinary tuning parameter.
+
+**A joint criterion cannot rescue joint probes.** For a block-diagonal $P = \operatorname{diag}(P_A, P_B)$ the criterion decouples through the diagonal blocks of the statistics:
+$$
+\operatorname{tr}\big(P\,\Sigma_h\big) + \operatorname{tr}\big(P^{-1}\Sigma_v\big)
+= \sum_{i \in \{A,B\}} \Big[\operatorname{tr}\big(P_i\,(\Sigma_h)_{ii}\big) + \operatorname{tr}\big(P_i^{-1}(\Sigma_v)_{ii}\big)\Big].
+$$
+With joint probes $(\Sigma_h)_{AA} = H_{AA}^2 + H_{AB}H_{AB}^\top$ regardless of how the criterion is written. The pairs, not the criterion, decide the fixed point; that is why the gauge experiment below is fixed by changing the probe schedule. Representing cross-block curvature takes a larger family, such as Li's LRA preconditioner over the concatenated $(A, B)$ vector.
+
+**Measured.** I sweep $\lambda$ with a single online Kron state (block probes, so $\lambda=0$ is the block-probed method of Part 5). The learning rate for each $\lambda$, and the best $\lambda$, are selected on seeds 1–5; every $\lambda$ is then reported on held-out seeds 6–15 (iso $\lambda=0.5$ on seeds 6–25), mean ± sample std:
+
+![Left: final gap on held-out seeds versus whitening fraction $\lambda$. Pure Newton ($\lambda=0$) has the lowest mean on both problems. Right: gauge degradation (gap ratio at $c=27$ vs $c=1$, held-out seeds) versus $\lambda$: near 1 for $\lambda \le 0.25$, then 46, 55, 825.](../assets/images/lora_psgd_mixed_criterion.png){fig-alt="Final loss gap and gauge degradation versus whitening fraction for isotropic and anisotropic curvature"}
+
+- On iso, $\lambda=0$ is selected and is best on held-out seeds (0.0039 ± 0.0003). $\lambda = 0.1, 0.25, 0.5, 0.75, 0.9$ give 0.0042 ± 0.0004, 0.0044 ± 0.0006, 0.0075 ± 0.0041 (20 seeds), 0.0076 ± 0.0077, 0.0072 ± 0.0033. The paired differences from $\lambda=0$ have 95% confidence intervals above zero for $\lambda=0.1, 0.25, 0.5, 0.9$; $\lambda=0.5$ and 0.75 remain unstable across seeds.
+- On aniso, the selection seeds pick $\lambda=0.25$ (0.0231 vs 0.0250 for $\lambda=0$ on seeds 1–5), but on held-out seeds it gives 0.0262 ± 0.0049 against 0.0252 ± 0.0036 for $\lambda=0$ (paired 95% CI of the difference $[-0.0008, 0.0029]$). On the selection seeds alone the sweep shows an interior optimum; held out, it is selection noise. Larger $\lambda$ is worse (0.0286, 0.0329 at $\lambda=0.5, 0.75$, CIs above zero).
+- The tensor-level gauge price matches the theory's direction: only $\lambda=0$ is guaranteed, and the held-out ratios stay near 1 through $\lambda=0.25$ ($1.00, 0.96, 0.92$) before degrading sharply ($46, 55, 825$ at $\lambda=0.5, 0.75, 0.9$).
+
+::: {.callout-note collapse="true"}
+## Per-index mixing
+
+Keep $S_B^{-1}$ on the gauge index and mix only on the free index. Any fixed left operator composed with the equivariant right metric gives a gauge-equivariant update, though an empirical estimator of that operator need not be gauge-invariant. The plotted method trace-normalizes the two empirical statistics before blending,
+$$
+P_{L,\lambda}
+=\left((1-\lambda)\frac{\Sigma_N}{\operatorname{tr}\Sigma_N}
++\lambda\frac{\Sigma_W}{\operatorname{tr}\Sigma_W}\right)^{-1/2},
+$$
+so its $\lambda$ is a relative shape mixture. Measured gauge ratios are $1.007, 0.995, 0.998, 0.999, 1.000$ for $\lambda=0, 0.25, 0.5, 0.75, 1$: near-flat empirically, not a theorem. This exact-refit variant reaches 0.0085 ± 0.0008 at $\lambda=0.25$ on aniso against 0.0090 ± 0.0006 at $\lambda=0$ (5 seeds, learning rate selected on seeds 1–3 of those 5, so not held out). It is a different estimator from the online tensor-level result above and should not be compared with it directly.
+
+![Per-index versus tensor-level mixing: per-index quality across $\lambda$ (left, 5 seeds, not held out); the measured gauge degradation is near-flat for the per-index construction, against the held-out tensor-level ratios (right).](../assets/images/lora_psgd_perindex_mixed.png){fig-alt="Quality and gauge degradation versus whitening fraction for per-index and tensor-level mixing"}
+:::
+
+
+## Part 5: Experiments
+
+**Task.** Rank-$r$ weighted low-rank approximation $f(A,B) = \tfrac12\lVert \Sigma_L^{1/2}(AB^\top - T)\Sigma_R^{1/2}\rVert_F^2$, $64\times 64$, $r=8$, with fresh Gaussian sketch minibatches. The rank-$r$ optimum is known, so the loss gap is exact. Float64, CPU. Script: [`lora_psgd_vs_lora_muon.py`](../src/implementations/lora_psgd_vs_lora_muon.py); results in `assets/images/lora_psgd_heldout_{iso,aniso,iso_anneal,aniso_anneal}.json`, `lora_psgd_gauge.json`, `lora_psgd_mixed.json`, `lora_psgd_budget.json`, `lora_psgd_tune.json`, `lora_psgd_warmup.json`, `lora_psgd_ogd.json`, `lora_psgd_continual.json` (one file per `--exp` driver), and `lora_psgd_results.json` for the learning-rate-transfer and per-index runs.
+
+**Protocol.** Each optimizer takes 600 parameter steps. The learning rate is selected per optimizer and setting by best mean final loss on selection seeds 1–5, starting from a 10-point log grid on $[10^{-3},1]$ and extending it whenever the pick lands on an edge, so every selected learning rate is interior. All benchmark numbers are then reported on held-out seeds 6–15 as mean ± sample standard deviation, with paired differences (same seeds) and 95% $t$-intervals in the JSON files. The OGD experiment uses 5 seeds; the learning-rate-transfer experiment 3 seeds and 400 steps.
+
+**Online PSGD variants.** All use Li's [`psgd.py`](https://github.com/lixilinx/psgd_torch) `KronNewton` class or its primitives.
+
+- **KronNewton (Li, online)**: the class with joint Gaussian probes over $(A,B)$, fixed initial scale 1, the QEQ chart, $\beta_L = 0.9$, constant preconditioner lr 0.1, and gradient clipping at max-norm 10. This is not `psgd.py`'s default configuration, which uses an on-the-fly initial scale, the Q0.5EQ1.5 chart, and no clipping.
+- **KronNewton (block-probed)**: probes one factor at a time (round-robin), so each Kron preconditioner sees the diagonal-block pair $(v_A, H_{AA}v_A)$. It uses Li's on-the-fly initial scale and a fit-only warm-up of 100 (iso) or 200 (aniso) HVP evaluations, run *before* its 600 parameter steps. The warm-up is extra oracle cost not counted in the step budget (the equal-budget control below removes it). Its constant preconditioner lr is selected jointly with the learning rate from $\{0.03, 0.1, 0.3\}$, extended at the edges.
+- **KronNewton (joint, deep-tuned)**: joint probes with preconditioner-lr decay, $\beta_L = 0.99$, warm-up, on-the-fly initial scale, and the Q0.5EQ1.5 chart. Part of its gain over the "Li, online" row comes from restoring `psgd.py` defaults.
+
+Beyond the learning rate, the block-probed variant tunes two preconditioner hyperparameters per problem and the deep-tuned variant four (fixed in the code, not re-selected here). All Kron variants clip, in factor coordinates for the joint-probed ones and on the induced weight-space step $\lVert\Delta A B^\top + A \Delta B^\top\rVert_F$ for the block-probed one (see the gauge subsection). Every online Kron variant is run twice. With `psgd.py`'s default `preconditioner_max_skew=1` the 64-side factor is diagonal and the 8-side factor dense, a diag$(64)\otimes$dense$(8)$ Newton corner. With `preconditioner_max_skew=inf` (rows marked dense$\otimes$dense) both factors are dense, which can represent the dense $\Sigma_L^{-1}$ of Part 2's curvature extension (see the [symmetry-compatible post](symmetry-compatible-is-psgd.qmd), §3).
+
+### Isotropic curvature
+
+![Loss gap versus step at each optimizer's selected learning rate, mean over held-out seeds 6–15; isotropic curvature ($\Sigma_L = \Sigma_R = I$), $64\times64$, rank 8. Dotted: dense$\otimes$dense block-probed variant.](../assets/images/lora_psgd_bench_iso.png){fig-alt="Loss-gap trajectories for LoRA optimizers on isotropic curvature at their selected learning rates"}
+
+| optimizer | selected lr | final gap (mean ± std, 10 held-out seeds) | median |
+|---|---|---|---|
+| **PSGD metric fixed point (ScaledGD)** | 0.010 | **0.0024 ± 0.0002** | 0.0023 |
+| PSGD KronNewton (block-probed), dense$\otimes$dense | 0.022 | 0.0042 ± 0.0003 | 0.0043 |
+| PSGD KronNewton (Li, online) | 0.022 | 0.0048 ± 0.0015 | 0.0040 |
+| PSGD KronNewton (joint, deep-tuned) | 0.022 | 0.0049 ± 0.0019 | 0.0044 |
+| PSGD KronNewton (block-probed) | 0.022 | 0.0050 ± 0.0037 | 0.0040 |
+| PSGD KronNewton (Li, online), dense$\otimes$dense | 0.046 | 0.0079 ± 0.0008 | 0.0079 |
+| PSGD KronNewton (joint, deep-tuned), dense$\otimes$dense | 0.046 | 0.0082 ± 0.0010 | 0.0081 |
+| Spectron | 0.010 | 0.0166 ± 0.0092 | 0.0132 |
+| LoRA-Muon | 0.010 | 0.0170 ± 0.0013 | 0.0167 |
+| naive factor Muon | 0.0046 | 0.0225 ± 0.0013 | 0.0224 |
+| AdamW | 0.0022 | 0.0857 ± 0.1510 | 0.0200 |
+
+The metric fixed point converges fastest: on a quadratic, curvature-following steps beat constant-spectral-norm steps near the optimum, where msign methods bounce at an $\eta$-dependent floor. Its paired advantage over LoRA-Muon is 0.0146 (95% CI $[0.0137, 0.0155]$). The online fitters land at 1.7–$2.1\times$ the metric fixed point for the block-probed and diag$\otimes$dense fits and 3.3–$3.4\times$ for the joint-probed dense$\otimes$dense fits, without being given the closed form; every PSGD variant is below LoRA-Muon. The block-probed diag$\otimes$dense mean is pulled up by one seed (0.0154; the other nine are 0.0033–0.0040), which is why its median is the more representative number here. The block-probed variant's selected preconditioner lr is 0.3 in both charts; on the selection seeds its diag$\otimes$dense plateau is $0.0046, 0.0040, 0.0039, 0.0061$ at preconditioner lr $0.03, 0.1, 0.3, 0.95$, flat across the middle of the grid and worse at both ends. AdamW has two seeds that end far above the rest (0.48 and 0.19).
+
+### Anisotropic curvature
+
+With ill-conditioned Kronecker curvature ($\operatorname{cond}(\Sigma_L) = \operatorname{cond}(\Sigma_R) = 100$), the curvature-blind methods fall behind, as Part 2 predicts:
+
+| optimizer | selected lr | final gap (mean ± std, 10 held-out seeds) |
+|---|---|---|
+| **PSGD KronNewton (block-probed), dense$\otimes$dense** | 0.046 | **0.0069 ± 0.0007** |
+| PSGD KronNewton (Li, online), dense$\otimes$dense | 0.046 | 0.0089 ± 0.0010 |
+| PSGD KronNewton (joint, deep-tuned), dense$\otimes$dense | 0.10 | 0.0116 ± 0.0017 |
+| PSGD KronNewton (block-probed) | 0.10 | 0.0264 ± 0.0029 |
+| PSGD metric fixed point (ScaledGD) | 0.046 | 0.0269 ± 0.0040 |
+| PSGD KronNewton (joint, deep-tuned) | 0.22 | 0.0284 ± 0.0040 |
+| Spectron | 0.022 | 0.0349 ± 0.0016 |
+| PSGD KronNewton (Li, online) | 0.10 | 0.0389 ± 0.0038 |
+| AdamW | 0.0046 | 0.0433 ± 0.0065 |
+| LoRA-Muon | 0.022 | 0.0462 ± 0.0028 |
+| naive factor Muon | 0.010 | 0.0666 ± 0.0054 |
+
+This is Part 2's curvature extension, now measured online. With a dense 64-side factor, the block-probed fit estimates $(B^\top\Sigma_R B)^{-1}\otimes\Sigma_L^{-1}$ from Hessian-vector products and reaches 0.0069, $3.9\times$ below the metric fixed point (paired difference −0.0200, 95% CI $[-0.0228, -0.0172]$) and $6.7\times$ below LoRA-Muon (−0.0393, $[-0.0414, -0.0373]$). All three dense$\otimes$dense variants beat every curvature-blind method. With the default diagonal 64-side factor, the block-probed fit only ties the metric fixed point (−0.0005, $[-0.0034, 0.0023]$): a diagonal cannot represent a rotated $\Sigma_L$, so most of the left-side curvature is lost. On 5 non-held-out seeds the diagonal chart alone shows a 14% margin; it does not survive held-out seeds. The metric fixed point is still $1.7\times$ below LoRA-Muon, and Spectron sits between them.
+
+![Loss gap versus step, anisotropic curvature (condition number 100 per side), mean over held-out seeds 6–15. Dotted: dense$\otimes$dense block-probed variant.](../assets/images/lora_psgd_bench_aniso.png){fig-alt="Loss-gap trajectories for LoRA optimizers on anisotropic curvature"}
+
+::: {.callout-note collapse="true"}
+## Tuning the fit itself
+
+The tuning driver (`--exp tune`, `assets/images/lora_psgd_tune.json`) sweeps a factorial over the knobs below for three online families, with the learning rate selected per configuration on seeds 1–5. The best configuration of each family on the selection seeds is reported on held-out seeds 6–15 (mean ± std); the other rows are the held-out benchmark tables above.
+
+| variant (configuration selected on seeds 1–5) | iso | aniso |
+|---|---|---|
+| PSGD metric fixed point (closed form) | **0.0024 ± 0.0002** | 0.0269 ± 0.0040 |
+| KronNewton, block-probed, dense$\otimes$dense | 0.0042 ± 0.0003 | **0.0069 ± 0.0007** |
+| KronNewton, block-probed | 0.0050 ± 0.0037 | 0.0264 ± 0.0029 |
+| KronNewton, joint, clip-free (exp decay $0.3\to0.01$, $\beta_L{=}0.99$, Q0.5EQ1.5, warm-up) | 0.0049 ± 0.0019 | 0.0284 ± 0.0040 |
+| LRA joint over $(A,B)$ (iso: rank 10, aniso: rank 40; constant precond lr 0.1) | 0.0073 ± 0.0006 | 0.0285 ± 0.0107 |
+| KronWhiten (iso: step decay, $\beta_L{=}0.9$; aniso: constant, $\beta_L{=}0.99$) | 0.0110 ± 0.0136 | 0.0387 ± 0.0058 |
+| *KronNewton (Li, online)* | *0.0048 ± 0.0015* | *0.0389 ± 0.0038* |
+| *LoRA-Muon* | *0.0170 ± 0.0013* | *0.0462 ± 0.0028* |
+
+The factorial covers, for the joint clip-free KronNewton, preconditioner-lr schedule (constant 0.1 or exponential decay $0.3\to0.01$) × $\beta_L \in \{0.9, 0.99\}$ × chart (QEQ, Q0.5EQ1.5); for LRA, rank $\in\{10, 20, 40\}$ × schedule (constant, exponential); for KronWhiten, schedule (constant, step decay $0.1\to0.01$, exponential) × $\beta_L$. What the selection-seed means show:
+
+- **Joint KronNewton.** On iso the decaying schedule helps (0.0042–0.0044 against 0.0049–0.0051 for constant); on aniso all eight configurations land within 0.0276–0.0279. $\beta_L = 0.99$ is slightly better in six of the eight cells (one tie, one reversal), and QEQ versus Q0.5EQ1.5 never differs by more than 0.0001. Held out, the clip-free joint fit matches the clipped deep-tuned row (0.0049 and 0.0284 in both), and on iso it is level with block probing at $c=1$ (medians 0.0044 and 0.0040), so its gauge failure is an imbalance effect, not a $c=1$ deficit.
+- **LRA.** A constant preconditioner lr beats the exponential schedule in five of six cells, by a wide margin on aniso (0.024–0.026 against 0.041–0.045). Held out, the best LRA configuration ties the diagonal-chart Kron family on aniso but with three times its spread (per-seed gaps 0.016–0.052), and trails it on iso, where the exact metric is Kronecker.
+- **KronWhiten.** Gradient whitening is the weakest PSGD family here: best 0.0110 (iso; one seed at 0.050, the other nine 0.0061–0.0076) and 0.0387 (aniso). On iso the step-decay schedule is clearly best (0.0066 against 0.0097–0.0154 on the selection seeds); on aniso the constant schedule is.
+
+None of these knobs closes the aniso gap that the dense 64-side factor closes: chart choice for the preconditioner family matters more here than any fitting hyperparameter. The next subsection shows that the learning-rate protocol matters as much again.
+:::
+
+### Terminal annealing
+
+Every number so far uses constant learning rates, so every method ends on a stochastic plateau and the tables compare plateau heights. Here every optimizer instead decays both the parameter lr and the preconditioner lr linearly to zero over the last 100 of 600 steps (base lr, and the block-probed preconditioner lr, re-selected on seeds 1–5 under the anneal; reported on held-out seeds 6–15):
+
+| optimizer | iso, annealed | aniso, annealed |
+|---|---|---|
+| PSGD metric fixed point (ScaledGD) | **0.0022 ± 0.0002** | 0.0091 ± 0.0018 |
+| PSGD KronNewton (block-probed), dense$\otimes$dense | 0.0037 ± 0.0002 | **0.0041 ± 0.0002** |
+| PSGD KronNewton (Li, online), dense$\otimes$dense | 0.0041 ± 0.0004 | 0.0045 ± 0.0007 |
+| PSGD KronNewton (joint, deep-tuned), dense$\otimes$dense | 0.0040 ± 0.0004 | 0.0045 ± 0.0007 |
+| PSGD KronNewton (block-probed) | 0.0056 ± 0.0082 (median 0.0030) | 0.0081 ± 0.0010 |
+| PSGD KronNewton (joint, deep-tuned) | 0.0036 ± 0.0003 | 0.0099 ± 0.0017 |
+| PSGD KronNewton (Li, online) | 0.0037 ± 0.0004 | 0.0376 ± 0.0047 |
+| LoRA-Muon | 0.0058 ± 0.0003 | 0.0084 ± 0.0012 |
+| naive factor Muon | 0.0066 ± 0.0005 | 0.0099 ± 0.0012 |
+| Spectron | 0.0079 ± 0.0007 | 0.0101 ± 0.0025 |
+| AdamW | 0.0078 ± 0.0007 | 0.0123 ± 0.0021 |
+
+Every method improves, so the constant-lr plateaus were learning-rate dependent. msign methods gain the most because their floors scale with $\eta$: LoRA-Muon improves $2.9\times$ on iso and $5.5\times$ on aniso. With the diagonal 64-side chart, annealed LoRA-Muon joins the PSGD cluster on aniso: its paired differences with the metric fixed point (−0.0007, 95% CI $[-0.0014, 0.0001]$) and the diag⊗dense block-probed fit (+0.0003, $[-0.0005, 0.0011]$) both straddle zero. So under this protocol the spectral method's curvature-blindness stops visibly costing against curvature estimates that cannot represent a rotated $\Sigma_L$. It does not survive the dense$\otimes$dense chart: the block-probed dense$\otimes$dense fit reaches 0.0041, $2.0\times$ below annealed LoRA-Muon (paired −0.0043, $[-0.0051, -0.0035]$), and the other two dense$\otimes$dense variants are at 0.0045.
+
+On iso every PSGD mean is below LoRA-Muon (metric fixed point −0.0037, $[-0.0039, -0.0034]$); the block-probed diag⊗dense entry again has one bad seed (0.029; the other nine are 0.0027–0.0034). The "Li, online" entry on aniso (0.0376) stays out of the cluster in its diagonal chart and joins it in the dense one.
+
+![The annealed anisotropic run, mean over held-out seeds 6–15. The final-100-step decay lowers every plateau. Dotted: dense$\otimes$dense block-probed variant. The y-axis is limited to the curves' meaningful range; brief stability-edge excursions at the aggressive base lrs the anneal protocol selects are bounded by the trust-region clip and recover within tens of steps.](../assets/images/lora_psgd_bench_aniso_anneal.png){fig-alt="Annealed loss-gap trajectories for LoRA optimizers on anisotropic curvature"}
+
+::: {.callout-note collapse="true"}
+## Equal oracle budget
+
+The block-probed rows above spend a fit-only warm-up (100 or 200 HVP evaluations) before their 600 parameter steps. The budget driver (`--exp budget`, `assets/images/lora_psgd_budget.json`) instead charges the warm-up against a fixed total of 600 evaluations, so a warm-up of $w$ leaves $600-w$ parameter steps, and selects $w \in \{2, 25, 50, 100, 200\}$ jointly with the learning rate on seeds 1–5 ($w=2$ is the minimum: one fit per factor). Every Newton-type method, including the joint-probed ones, also pays one HVP per step, which this control does not equalize. Held out on seeds 6–15:
+
+| | selected $w$ | iso | aniso |
+|---|---|---|---|
+| block-probed, budget-matched | 25 (iso), 2 (aniso) | 0.0040 ± 0.0003 | 0.0274 ± 0.0071 |
+| block-probed, dense$\otimes$dense, budget-matched | 2 (iso), 50 (aniso) | 0.0041 ± 0.0004 | 0.0085 ± 0.0009 |
+| PSGD metric fixed point (600 steps) | — | 0.0024 ± 0.0002 | 0.0269 ± 0.0040 |
+| LoRA-Muon (600 steps) | — | 0.0170 ± 0.0013 | 0.0462 ± 0.0028 |
+
+Charging the warm-up changes little. The dense$\otimes$dense aniso result loses 0.0016 against its unbudgeted run (paired 95% CI $[0.0011, 0.0020]$) and still beats the metric fixed point by $3.2\times$ (paired CI $[-0.0210, -0.0158]$). The other three budget-matched results are within noise of their unbudgeted runs. Short warm-ups were selected in three of four cases, consistent with the warm-up driver's finding that warm-up length is not what makes block probing work.
+:::
+
+### Gauge robustness
+
+Initialize with an imbalanced representative $(A, B) \mapsto (cA, B/c)$, do not transport optimizer state, and reuse each optimizer's learning rate (and preconditioner lr) from the iso table. The runs use the same 10 held-out seeds, so the $c=1$ column is the iso table.
+
+![Final loss gap versus initialization gauge imbalance $c$ (10 held-out seeds, iso-table learning rates). Flat: the PSGD metric fixed point, both block-probed online variants, PSGD with the paper's rebalancing at init, and LoRA-Muon. Joint-probed online fitting degrades in every configuration ("Li, online", deep-tuned, and their dense$\otimes$dense versions, dash-dotted); by $c{=}27$ all make no progress (gap ≈ 15, the same level as Spectron). Spectron and AdamW degrade.](../assets/images/lora_psgd_gauge.png){fig-alt="Final loss gap versus LoRA initialization gauge imbalance for several optimizers"}
+
+Four behaviours:
+
+1. **Exactly flat, closed form.** LoRA-Muon (0.0170 at every $c$) and the metric fixed point (0.0024 at every $c$): updates that are functions of gauge invariants only. This is the Part 2 theorem and their Prop. 3.
+2. **Degrading.** Spectron and AdamW, as the paper's Fig. 4 also found.
+3. **Joint-probed online fitting degrades, for a diagnosable reason.** "Li, online" reaches 1.04 at $c=3$, 11.7 at $c=9$, and 15.2 at $c=27$; the deep-tuned variant reaches 1.36, 12.5, 15.3. The dense$\otimes$dense versions fail the same way (0.43, 10.2, 15.2 and 0.88, 12.9, 15.3), so the failure is not about the diagonal factor. At $c=27$ all four are at the no-progress level, the same as Spectron (15.4). The per-tensor fit receives joint products $h_A = H_{AA}v_A + H_{AB}v_B$, whose second moment is $H_{AA}^2 + H_{AB}H_{AB}^\top$. At imbalance $c$ the diagonal block scales as $1/c^2$ while the cross block stays $O(1)$ (measured $\lVert H_{AB}\rVert/\lVert H_{AA}\rVert = 0.9, 8.0, 72$ at $c = 1, 3, 9$), so the fit targets $((H^2)_{AA})^{-1/2}$, which differs from $H_{AA}^{-1}$ by 79% at $c = 9$. Taking a sub-block does not commute with the matrix absolute value. Lemma 1 is not contradicted: it transports the whole pair law, whereas this implementation redraws isotropic probes and restricts to blocks. Tuning cannot change that population target, consistent with the deep-tuned variant failing the same way.
+4. **Block-probed online fitting is flat.** Probing one tensor at a time ($v_B = 0$) fits each Kron factor to the diagonal-block pair $(v_A, H_{AA}v_A)$, whose fixed point is the GL-equivariant pullback metric. Result: 0.0050 (diag$\otimes$dense) and 0.0042 (dense$\otimes$dense) at every $c \in \{1, 3, 9, 27\}$, with per-seed relative differences below $3\times10^{-5}$ between $c=1$ and $c=27$, with no state transport and no rebalancing. The paper's scalar rebalancing at init reaches the same end another way (0.0049 at every $c$).
+
+Why it is exactly flat, and not merely after a warm-up: the scalar gauge $c$ rescales the diagonal-block pairs by powers of $c$, Li's on-the-fly initial scale $(\overline{v^2})^{1/4}(\overline{h^4})^{-1/8}$ absorbs that rescaling from the very first pair, and the normalized QEQ step and the weight-space clip are invariant to it. The warm-up driver confirms this: the relative error of the $A$-side fit to its population fixed point follows the same trajectory at $c=1$ and $c=27$ (about 0.31 after 100 fit-only iterations, set by probe noise at the warm-up rate), and a two-iteration warm-up (one fit per factor) gives the same final gap at $c=27$ as at $c=1$ (0.0038 diag$\otimes$dense, 0.0041 dense$\otimes$dense). On this testbed the warm-up length is a quality knob, not what makes the method gauge-robust; that comes from the block probes, the scale rule, and the clip. (This covers the scalar gauge $(cA, B/c)$ only; a general $R \in \operatorname{GL}(r)$ is not absorbed by a scalar initial scale.)
+
+![Block-probed warm-up. Left: relative error of the $A$-side Kron fit to its population fixed point during a 300-iteration fit-only phase, at gauge imbalance $c=1$ and $c=27$ (curves coincide). Right: final gap after 600 parameter steps versus warm-up length, iso, $c=1$ and $c=27$ (coincide). 10 held-out seeds.](../assets/images/lora_psgd_warmup.png){fig-alt="Warm-up fit error and final gap versus warm-up length for block-probed KronNewton at two gauge imbalances"}
+
+**Clipping must also be gauge-invariant.** With Li's gradient clipping in factor coordinates, the block-probed line lost its flatness at $c = 27$: a norm ball is only orthogonally invariant. Under $(A,B)\mapsto(cA,B/c)$ the $A$-side preconditioner scales as $c^2$ and its gradient as $1/c$, so the correct step scales as $c$, and a fixed factor-space cap truncates it. Capping the induced weight-space step $\lVert\Delta A\,B^\top + A\,\Delta B^\top\rVert_F$, which is gauge-invariant, restores the flat line.
+
+::: {.callout-note collapse="true"}
+## Learning-rate transfer across rank
+
+The paper's headline empirical property, replicated on this testbed (3 seeds, 400 steps per run):
+
+![Best tested learning rate versus LoRA rank. LoRA-Muon: flat at 0.0215 for ranks 2–16 (0.01 at rank 32). PSGD metric fixed point and both online KronNewton variants: flat across all ranks tested. AdamW's best lr also transfers on this synthetic task, so the panel shows only that the PSGD variants transfer no worse than LoRA-Muon.](../assets/images/lora_psgd_lr_transfer.png){fig-alt="Best tested learning rate versus LoRA rank for LoRA-Muon, PSGD variants, and AdamW"}
+:::
+
+### Continual learning with OGD constraints
+
+A two-task toy in which task-1 knowledge lives exactly in a $k{=}4$-dimensional singular block $(U_1, V_1)$: task 1 fits that block of $T_1$; task 2 pulls the full matrix toward a conflicting target. OGD protects the $(U_1, V_1)$ directions, so constraint leakage converts directly into forgetting. Learning rate per method chosen by task-2 progress; the dual step size $\sigma_\Lambda$ is additionally tuned for least forgetting. 5 seeds, mean ± sample std. Both violation columns are per-step means (see Part 4).
+
+| method | task-1 forgetting | linearized violation | realized violation | task-2 final loss |
+|---|---|---|---|---|
+| unconstrained LoRA-Muon | 0.182 ± 0.093 | $6.3\times10^{-3}$ | $6.3\times10^{-3}$ | 20.20 |
+| LoRA-Muon-OGD, $J{=}5$, cold $\Lambda$ | 0.180 ± 0.095 | $9.2\times10^{-3}$ | $9.2\times10^{-3}$ | 20.28 |
+| LoRA-Muon-OGD, $J{=}1$, warm $\Lambda$ | 0.0050 ± 0.0045 | $3.0\times10^{-2}$ | $3.0\times10^{-2}$ | 20.58 |
+| PSGD-OGD (closed form, joint) | 0.0042 ± 0.0029 | $3.8\times10^{-14}$ | $2.9\times10^{-4}$ | 20.76 |
+| **PSGD-OGD (sequential A-then-B)** | **$< 10^{-13}$** | $1.2\times10^{-3}$ | $1.3\times10^{-13}$ | 20.64 |
+
+![Task-1 forgetting during task-2 training under the OGD constraint. The sequential variant's forgetting sits at the $10^{-18}$ floor of the log axis.](../assets/images/lora_psgd_ogd_forgetting.png){fig-alt="Task-one forgetting during task-two training under an orthogonal-gradient constraint"}
+
+Cold-restarted dual ascent with five inner iterations barely enforces anything: its forgetting overlaps the unconstrained result. A warm-started multiplier works well on forgetting even though its per-step violation is the largest in the table; the persistent $\Lambda$ acts as integral control, overshooting in alternating directions that cancel across steps. The joint closed form satisfies the linearized constraint to $4\times10^{-14}$ at every step, but its realized violation is $3\times10^{-4}$ per step, and that second-order leak accounts for its residual forgetting, which is comparable to the warm-started method's.
+
+The sequential variant removes the leak: its realized violation is at roundoff, task-1 forgetting is below $10^{-13}$ on every seed, and its task-2 loss (20.64) is between the warm-started dual method (20.58) and the joint closed form (20.76). Its large "linearized" number is expected, since it enforces the realized constraint, not the tangent one. All of these solve different trust-region problems, so the task-2 differences are an empirical trade-off. The JSON is `assets/images/lora_psgd_continual.json`.
+
+
+## A Real LoRA Run
+
+KronNewton's lead survives on a real model; ScaledGD's does not. I fine-tuned LoRA adapters (rank 64, on every attention and MLP projection, 40.9M parameters) on a frozen Qwen3.5-0.8B-Base with 2,000 SFT steps of Dolci, chose each optimizer's learning rate on a 1k-step grid until the optimum was interior, then ran three fresh seeds. Block-probed KronNewton, the PSGD fit with a dense rank-side factor and a diagonal width-side factor, reached a held-out loss of 0.6773, ahead of AdamW (0.6807), LoRA-Muon (0.6812) and ScaledGD (0.6857). Paired by seed, every gap is at least seven times its standard deviation; the seed spread is tiny because the base weights are fixed.
+
+ScaledGD, the metric fixed point that wins both synthetic benchmarks, comes last here. I have not diagnosed why. My hypothesis is the trust region: as implemented it applies one global step size to an unclipped metric step on every adapter, while KronNewton fits a per-tensor curvature and clips the induced weight step, and ScaledGD's grid is flat at its top two learning rates (0.7011 at 0.512, 0.7014 at 1.024), which looks like a stability limit. A clipped ScaledGD run would test this; I have not run one.
+
+The probe costs time: fitting the preconditioner at every step doubles the step time. Fitting it on every fourth step instead loses 0.0002 and runs at $1.22\times$ AdamW's step time ($1.35\times$ its end-to-end wall time per step, which includes evaluation and warm-up). At matched wall clock (AdamW given 2,690 steps, one seed) KronNewton still leads, 0.6775 against 0.6792. AdamW's learning rate was selected at 1k steps and not re-tuned for the longer run. This is one model, one rank, and one dataset.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+Qwen3.5-0.8B-Base frozen in bf16 (JAX port, logits match EasyDeL to $1.4\times10^{-4}$ in fp32); fp32 adapters and optimizer state. Dolci SFT, sequence length 2048, 32 sequences per step, cosine schedule with 5% warm-up, no weight decay; held-out loss on 512 sequences. Adapters start from the offset initialization (`--lora_init offset`): both factors are full-rank random and their frozen product is subtracted, so the model starts at the base weights with invertible Grams, which ScaledGD and LoRA-Muon need. This is not PEFT's $B=0$ initialization. Learning rates on a $\times2$ grid at 1k steps, seed 0, extended at every edge (KronNewton 0.016, AdamW $1.25\times10^{-4}$, LoRA-Muon $2\times10^{-3}$, ScaledGD 0.512); reported runs are 2k steps, seeds 1–3, one TPU v5p chip each. KronNewton: Hessian-vector probe per adapter block, dense $r$-side $\otimes$ diagonal $d$-side, preconditioner step 0.1 after 100 warm-up steps at 0.5, damping $10^{-9}$, induced-weight clip 10. 1k-step grids, seed 0 (lr: loss): KronNewton $8\times10^{-3}$: 0.7000, 0.016: 0.6901, 0.032: 0.6996, 0.064: 0.7329; AdamW $6.25\times10^{-5}$: 0.6957, $1.25\times10^{-4}$: 0.6916, $2.5\times10^{-4}$: 0.7015; LoRA-Muon $10^{-3}$: 0.6986, $2\times10^{-3}$: 0.6934, $4\times10^{-3}$: 0.7021, $8\times10^{-3}$: 0.7384; ScaledGD 0.064: 0.7381, 0.128: 0.7219, 0.256: 0.7090, 0.512: 0.7011, 1.024: 0.7014.
+
+| arm | 2k, seed 1 | seed 2 | seed 3 | mean $\pm$ sd | minus KronNewton, paired | s/step |
+|---|---|---|---|---|---|---|
+| KronNewton | 0.67726 | 0.67734 | 0.67726 | 0.67729 ± 0.00005 | | 8.36 |
+| AdamW | 0.68073 | 0.68062 | 0.68061 | 0.68065 ± 0.00007 | +0.0034 ± 0.0001 | 4.25 |
+| LoRA-Muon | 0.68126 | 0.68127 | 0.68113 | 0.68122 ± 0.00008 | +0.0039 ± 0.0001 | 4.38 |
+| ScaledGD | 0.68579 | 0.68556 | 0.68576 | 0.68571 ± 0.00012 | +0.0084 ± 0.0002 | 4.29 |
+
+Equal wall clock (seed 1): KronNewton with the probe fitted on the warm-up steps and every fourth step thereafter (`--kb_every 4`) runs 2000 steps in 11,627 s (5.17 s/step) to 0.67750; AdamW with its cosine stretched to 2690 steps runs 11,599 s to 0.67922. Script: `tpu_bench/lora.py`; results, including the equal-wall-clock runs: [`tpu_lora_r64.json`](../assets/images/tpu_lora_r64.json).
+:::
+
+![LoRA rank 64 on Qwen3.5-0.8B-Base. Left: held-out loss at 1k steps against learning rate (seed 0), optimum starred. Middle: loss against step for the selected runs (mean of seeds 1–3). Right: the same curves against wall-clock hours on one chip.](../assets/images/tpu_lora_r64.png){fig-alt="Three panels comparing KronNewton, AdamW, LoRA-Muon and ScaledGD for LoRA fine-tuning of Qwen3.5-0.8B: learning-rate sweep, loss versus step, and loss versus wall-clock time"}
+
+## What Is and Is Not New
+
+**Prior work.** From Cesista et al. and the LoRA-Muon-OGD post: the spectral corner for low-rank finetuning and its transformer-scale evidence; the split weight-decay rule; the Spectron and LoRA-RITE analyses; the kernel design; and the Finsler dual-ascent method. The metric step is ScaledGD (Tong, Ma & Chi, 2021) and the Riemannian Preconditioned LoRA preconditioner ([Zhang & Pilanci, 2024](https://arxiv.org/abs/2402.02347)). The criterion, its Riccati characterization, and the Lie-group fitting machinery are Li's.
+
+**This post.** The equivariance dichotomy; the geometric-mean form of LoRA-Muon with its $B$-only, gauge-transported probe covariance; the closed-form constrained quadratic update and its sequential variant that enforces the realized constraint; the online measurement of the curvature extension with a dense$\otimes$dense block-probed fit; the joint-probe cross-block diagnosis with block probing and weight-space clipping as the fix; and the mixed criterion with its $\lambda=\tfrac12$ counterexample.
+
+**Limitations.** Apart from the single real LoRA run above, the experiments are synthetic and exactly solvable by design; they test the mathematics, not transformer-scale practice, which is where the paper's evidence lives. Online fitting costs an extra backward pass per preconditioner update plus warm-up evaluations, and the online variants tune extra hyperparameters. The dense$\otimes$dense online fits that realize the curvature extension cost $O(m^3)$ per step on the $m$-side factor, cheap at $m=64$ but growing cubically with width; with `psgd.py`'s default diagonal chart for that side, the advantage over the metric fixed point disappears on this testbed. The joint constrained closed form requires the quadratic trust region and is exact only to first order in the step; the sequential variant is exact but is a block-coordinate step.
+
+
+
+## Verification
+
+Numerical checks are in [`verify_lora_muon_psgd_identities.py`](../src/implementations/verify_lora_muon_psgd_identities.py) (36/36 pass, float64). Lean theorems are in the companion [Lean 4 project](../lean-proofs/README.md), in [`LoRAGaugePSGD.lean`](../lean-proofs/PsgdProofs/LoRAGaugePSGD.lean) unless marked (R) for [`RiccatiReduction.lean`](../lean-proofs/PsgdProofs/RiccatiReduction.lean).
+
+| Claim | Check | Lean theorem |
+|---|---|---|
+| Criterion GL-invariance; Riccati congruence-equivariance; geometric-mean solution | V5a, V5b | `psgd_criterion_GL_invariant`, `riccati_congruence_equivariant(_iff)`; `riccati_to_sqrt`, `sqrt_to_riccati`, `riccati_unique_of_sqrt_unique` (R; uniqueness taken as a classical lemma) |
+| Exponent −1 congruence-natural; $-\tfrac12$ only orthogonally natural ($2\times2$ shear; gap 0.26 at a random instance) | V4a–e | `inv_congruence_natural`, `whitening_not_congruence_natural`, `whitening_orthogonal_natural` |
+| Pullback metric, metric update, induced $G_WP_B$; gauge equivariance and invariance | V6a–c, V3a–c | `lora_newton_gauge_equivariant`, `lora_newton_gauge_invariant_induced` |
+| Gauge kernel dimension $r^2$; joint GN = tangent projection | V7a, V7b | — |
+| LoRA-Muon tangent form; split-chart factorization; gradient covariance; split weight decay | V1, V2, V9, V10a–b, V12 | — |
+| Geometric-mean (right-sided) form: representation, Riccati residual, gauge transport | V15a–c | — |
+| Constrained update: constraints, KKT, Schur identity, equivariance; OGD projector | V8a–d | `constrained_update_in_kernel`, `constrained_update_kkt`, `constrained_preconditioner_equivariant`, `ogd_projector_idempotent` (all for invertible $C^\top PC$; the pseudo-inverse case is checked numerically only) |
+| Joint-probe second moment, cross-block ratios, target mismatch; block-diagonal decoupling | V13a–d | `blockdiag_criterion_decouples`, `trace_fromBlocks_eq`, `blockdiag_inv` |
+| Mixed criterion: linearity, fixed point, $\lambda=0$ transport, $\lambda=\tfrac12$ counterexample (0.45); per-index action | V14a–d | `lora_gauge_equivariant_any_left` (R; fixed left operator, not estimator invariance) |
+
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Boumal, N. (2023). *An Introduction to Optimization on Smooth Manifolds.* Cambridge University Press.
+
+Cesista, F. L. (2026). LoRA-Muon-OGD: Spectral Orthogonal Gradient Projection on the Low-Rank Manifold for LLM Continual Learning. [leloykun.github.io/ponder/lora-muon-ogd](https://leloykun.github.io/ponder/lora-muon-ogd/)
+
+Cesista, F. L., Crowson, K., Simal, C., & Biderman, S. (2026). LoRA-Muon: Spectral Steepest Descent on the Low-Rank Manifold. [arXiv:2606.12921](https://arxiv.org/abs/2606.12921)
+
+Farajtabar, M., Azizan, N., Mott, A., & Li, A. (2020). Orthogonal gradient descent for continual learning. *AISTATS*, PMLR 108, 3762–3773.
+
+Jordan, K., Jin, Y., Boza, V., You, J., Cesista, F., Newhouse, L., & Bernstein, J. (2024). Muon: An optimizer for hidden layers in neural networks. [kellerjordan.github.io/posts/muon](https://kellerjordan.github.io/posts/muon/)
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202)
+
+Li, X. (2018). Preconditioner on Matrix Lie Group for SGD. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232)
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858)
+
+Lu, B., Deng, Z., Zhang, R., Hu, B., Zhao, Y., Tian, Y., Mou, C., Lin, G., & Li, X. (2026). Muon-OGD: Muon-based Spectral Orthogonal Gradient Projection for LLM Continual Learning. [arXiv:2605.08949](https://arxiv.org/abs/2605.08949)
+
+Pooladzandi, O., & Li, X. (2024). Curvature-Informed SGD via General Purpose Lie-Group Preconditioners. [arXiv:2402.04553](https://arxiv.org/abs/2402.04553)
+
+Tong, T., Ma, C., & Chi, Y. (2021). Accelerating Ill-Conditioned Low-Rank Matrix Estimation via Scaled Gradient Descent. *Journal of Machine Learning Research*.
+
+Vandereycken, B. (2013). Low-rank matrix completion by Riemannian optimization. *SIAM J. Optim.*, 23(2), 1214–1236.
+
+Yen, J.-N., Si, S., Meng, Z., Yu, F., Duvvuri, S. S., Dhillon, I. S., Hsieh, C.-J., & Kumar, S. (2024). LoRA Done RITE: Robust Invariant Transformation Equilibration for LoRA Optimization. [arXiv:2410.20625](https://arxiv.org/abs/2410.20625)
+
+Zhang, F., & Pilanci, M. (2024). Riemannian Preconditioned LoRA for Fine-Tuning Foundation Models. *ICML*. [arXiv:2402.02347](https://arxiv.org/abs/2402.02347)

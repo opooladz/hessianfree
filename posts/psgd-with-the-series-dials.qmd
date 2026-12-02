@@ -1,0 +1,173 @@
+---
+title: "Extending psgd.py: One-Sided Factors, Target Slots, Quotients, and a KLT Correction"
+author: "HessianFree"
+date: "2026-09-25"
+date-modified: "2026-11-28"
+description: "A thin option layer over Li's psgd.py that adds a scalar factor type, a target transform, quotient fitting, and a KLT correction, each checked against the identity it comes from and tried on the vocabulary matrices of a 60M-parameter language model, a smaller one, and a synthetic retention task."
+categories: ["Implementation"]
+image: "../assets/images/psgd_plus_retention.png"
+image-alt: "Retention against plasticity on a synthetic domain shift for AdamW, Kron-PSGD, post-projected Kron-PSGD, and the soft and hard targeted variants"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026dials"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The claim
+
+Several earlier posts read a recent optimizer as the fixed point of Li's Kronecker whitening fitter over some preconditioner family that `psgd.py` can represent: a one-sided dense family for vocabulary matrices in the [symmetry post](symmetry-compatible-is-psgd.qmd), a second "target" slot in the criterion in the [subspace-targeted post](subspace-targeted-psgd.qmd), a quotient for routers, and a KLT-weighted residual in the [KLT post](klt-objective-is-whitening-reweighted.qmd). For one-sided families that fixed point is also the minimizer of Li's criterion; on two-sided Kronecker families the default charts reach mode whitening, the forward-KL point, and only `dQ="EQ"` minimizes Li's criterion. Containing a family in principle is not the same as fitting it online. This post asks whether Li's shipped fitter can be given these families as options, with small changes.
+
+It can. [`psgd_plus.py`](../src/implementations/psgd_plus.py) wraps `psgd.py`'s machinery (its Kronecker contraction expressions, Kronecker action, spectral bound, Procrustes step, factor balancing, momentum warm-up, and RMS clip) and adds five per-parameter options:
+
+- **a `scalar` factor type**, which holds one Kronecker factor at a multiple of the identity. Its online fixed point is the one-sided polar corner. On a 60M-parameter language model's vocabulary matrices the default rule beats it (§2).
+- **a `target` option**, which puts a target covariance in the criterion's second slot, in a soft form and a hard (reduced-coordinate) form.
+- **a `centered_axis` option**, which fits on the quotient that removes a shared shift, for routers and LM heads.
+- **a `klt` option**, which replaces a dense factor's residual by the KLT-weighted blend in Li's QUAD chart.
+- **a `diag_ridge` option**, which reproduces a row-factor ridge used in an earlier small-scale vocabulary benchmark. It turns out not to correspond to any criterion: with a dense partner it has no joint fixed point, and it interpolates toward the scalar factor without reaching it.
+
+With no option set, the module is Li's code operation for operation.
+
+| option | what it is | check |
+|---|---|---|
+| none | Li's `KronWhiten`, unchanged | bit-identical state construction and updates |
+| `factor_types` with `"scalar"` | the one-sided family online: fixed point $Pg^\top Pg=vI$, so $Pg/\sqrt v=\operatorname{polar}(D)$ ([Muon post](muon-is-psgd.qmd), [symmetry post](symmetry-compatible-is-psgd.qmd) §1) | fixed point to $10^{-15}$; vocabulary-matrix $2\times2$ in §2 |
+| `diag_ridge` | the small-scale benchmark's row-factor ridge | no joint fixed point; not invariant under the factor-scale gauge |
+| `target = ("soft", S_L, S_R)` | the criterion's second slot, target $A=A_R\otimes A_L$ ([subspace-targeted post](subspace-targeted-psgd.qmd)) | mode target $XX^\top=\operatorname{tr}(A_R)A_L$ to $10^{-15}$; retention experiment |
+| `target = ("hard", U_f, V_f)` | the reduced-coordinate hard limit | protected singular triplets unchanged to $10^{-14}$; retention experiment |
+| `centered_axis` | Lau and Su's project-after quotient maps ([symmetry post](symmetry-compatible-is-psgd.qmd) §4) | the centered router map, to $10^{-4}$ after 9000 damped steps |
+| `target = ("hard", S, I)` on the horizontal basis | the reduced fit on the quotient | the same map to $10^{-15}$ with no damping |
+| `klt = (γ, r)` on dense factors, QUAD chart | $D=R+\gamma\Pi_r(\mathcal A_Q(R)-R)$ ([KLT post](klt-objective-is-whitening-reweighted.qmd)) | exact KLT at $\gamma=1$, Li's residual at $\gamma=0$; no gain over $\gamma=0$ on a rotated stream (§6) |
+
+Throughout, $D\in\mathbb R^{v\times d}$ is a frozen signal (a gradient or momentum matrix) with $v$ rows and $d\le v$ columns, and $Pg$ is the preconditioned signal reshaped to $v\times d$. This is a study implementation, not a fork of `psgd.py`; §7 says what would be worth upstreaming.
+
+## §1 What the module is
+
+`KronWhitenPlus(params, options, **li_hyperparameters)` takes the same hyper-parameters as Li's `KronWhiten` (learning rates, `betaL`, damping, momentum, clip, whether to whiten the gradient or the momentum, and the chart, here `Q0.5EQ1.5` or `QUAD`) and a dictionary of per-parameter `PlusOptions`. Its state is built by `init_kron_plus`, which is `init_kron` with an explicit per-dimension factor type in place of the size-and-skew rule; `default_factor_types` reproduces that rule, so an option-free instance has exactly Li's diagonal-on-the-long-side structure.
+
+The two update functions are Li's `Q0.5EQ1.5` and `QUAD` updates with each option spliced in at the one place it acts: the scalar type replaces a diagonal factor's residual by its mean, the ridge adds $\rho q_i^4$ to it, and the KLT correction replaces a dense factor's residual $R=T-bI$ by $D$. The step mirrors `KronWhiten.step`: transform the gradient through the target (if any), centre it (if asked), accumulate momentum in those coordinates, update the factors, apply the Kronecker action, project and map back, clip, and step. The soft target uses $\tilde G=S_LGS_R$ and $\Delta W=S_L\tilde\Delta S_R$; the hard target uses $\tilde G=U_f^\top GV_f$ and $\Delta W=U_f\tilde\Delta V_f^\top$, with the fitter's state built on the reduced shape. Two constructors, `soft_svd_target` and `hard_svd_target`, build weight-SVD targets from an anchor matrix and a protection rank.
+
+With no option set, the module uses the same expressions and the same action to the bit, and one `Q0.5EQ1.5` or `QUAD` step agrees with the shipped functions to $10^{-16}$ on the same random stream.
+
+## §2 The one-sided family, fitted online
+
+The [symmetry post](symmetry-compatible-is-psgd.qmd) reads Lau and Su's right-spectral update, Muon applied to a tall vocabulary matrix, as the right-dense one-sided corner of the whitening criterion, recomputed from scratch at every step. Li's default rule cannot express that family: it puts a diagonal factor on the long side, and a diagonal factor fits per-row scales. The `scalar` option holds the long-side factor at a multiple of the identity instead.
+
+Holding that factor scalar changes the fixed point. On a frozen $40\times6$ signal the scalar factor stays a multiple of the identity along the whole flow, and the dense factor whitens the column Gram, $Pg^\top Pg=vI$. With $D$ of full column rank, and since $Pg=sDB$ with $B\succ0$ (the scalar factor stays scalar), this gives $Pg/\sqrt v=\operatorname{polar}(D)$, to $10^{-15}$ in the check (taking the trace gives $\lVert Pg\rVert_F^2=vd$). So the online fit of the one-sided family converges to the polar corner. The default rule's fixed point is a different point, 52% away in this instance.
+
+To decide which family the fitter should be given on vocabulary matrices, I ran a $2\times2$ of family (default dial, one-sided) and preconditioner rate (0.1, 0.5) on the [symmetry post](symmetry-compatible-is-psgd.qmd)'s 60M-parameter decoder: width 512, 8 layers, untied $32000\times512$ embedding and LM head, FineWeb-Edu, 262k tokens per step, 10k steps (2.6B tokens). Only the optimizer of the two vocabulary matrices changes; the body uses Muon at 0.04 and the vector parameters AdamW. The default dial is `psgd.py`'s `KronWhiten` (diagonal on the 32000 side, dense on the 512 side, damping $10^{-5}$, momentum whitening). The one-sided arm is the same fitter with the long-side factor scalar and no damping, the setting each family kept in the small-scale run below. In each cell the parameter learning rate was swept on seed 0 by factors of two until the optimum was interior; the best cell of each family was then run on seeds 1 and 2. The score is held-out loss on 512 sequences from a shard never trained on.
+
+| family | preconditioner rate | lr (interior, seed 0) | 10k steps, seed 0 | 10k steps, seeds 0–2 |
+|---|---|---|---|---|
+| default dial | 0.1 | $4.8\times10^{-3}$ | 2.8975 | |
+| default dial | 0.5 | $9.6\times10^{-3}$ | 2.8965 | $\mathbf{2.8975\pm0.0016}$ |
+| one-sided | 0.1 | $1.5\times10^{-4}$ | 2.9288 | |
+| one-sided | 0.5 | $3\times10^{-4}$ | 2.9218 | 2.9242 ± 0.0023 |
+
+Seed-0 grids: default dial at rate 0.1, $2.4\times10^{-3}$: 2.9063, $4.8\times10^{-3}$: 2.8975, $9.6\times10^{-3}$: 2.9021; at rate 0.5, $2.4\times10^{-3}$: 2.9075, $4.8\times10^{-3}$: 2.8992, $9.6\times10^{-3}$: 2.8965, $1.92\times10^{-2}$: 2.9395. One-sided at rate 0.1, $7.5\times10^{-5}$: 2.9417, $1.5\times10^{-4}$: 2.9288, $3\times10^{-4}$: 2.9299, $6\times10^{-4}$: 2.9667; at rate 0.5, $1.5\times10^{-4}$: 2.9297, $3\times10^{-4}$: 2.9218, $6\times10^{-4}$: 2.9286. Mean $\pm$ sample standard deviation over seeds 0–2.
+
+At this scale the default dial is the better family. At preconditioner rate 0.5 it is ahead on every seed, by 0.0253, 0.0297 and 0.0251 (paired mean 0.0267 ± 0.0026); at rate 0.1 it is ahead by 0.0313 on seed 0. The preconditioner rate matters little for either family (seed 0: 0.0010 for the default dial, 0.0070 for the one-sided fit, both in favour of 0.5). At 20k steps, with the 10k-selected rates and preconditioner rate 0.5, the gap persists on seed 0: 2.8501 against 2.8679. The damping axis of the small-scale run was not repeated; each family ran at the damping it kept there.
+
+Neither cell is the best vocabulary-matrix configuration of the fitter. In the [symmetry post](symmetry-compatible-is-psgd.qmd) the default dial trails AdamW on these matrices at 5k steps, mostly on rare tokens, and fitting both factors diagonal on the gradient with a higher preconditioner rate and less damping closes the gap to a tie. What the $2\times2$ says is narrower: given Li's fitter, the one-sided family is not the one to give it on these matrices, and the scalar option's value here is that it fits the polar corner online, not that the corner trains better.
+
+**The earlier small-scale run reversed the sign.** On the symmetry post's earlier word-level GPT (tiny-shakespeare, two $4096\times64$ vocabulary matrices, 1500 CPU steps), the same $2\times2$ through the module ([`exp_psgd_plus_dials_lm.py`](../src/implementations/exp_psgd_plus_dials_lm.py), every run in [`psgd_plus_dials_lm.json`](../assets/images/psgd_plus_dials_lm.json)) had the one-sided family ahead by 0.206 ± 0.023 nats at preconditioner rate 0.1 and 0.172 ± 0.011 at 0.5 (five seeds; 4.953 ± 0.014 and 4.952 ± 0.007 against 5.160 ± 0.021 and 5.124 ± 0.006), and level with the right-spectral map (4.947 ± 0.020). Damping $10^{-5}$ helped the default dial there and hurt the one-sided fit. That model overfits within 1500 steps, and its result does not carry over: at 60M parameters the default dial wins by 0.027, and the right-spectral map is the worst of the symmetry post's vocabulary-matrix arms.
+
+## §3 The ridge does not correspond to a criterion
+
+The small-scale benchmark of §2 also tried a ridge on the row factor, $\rho q_i^4$ added to the diagonal factor's residual, and the default fit improved as $\rho$ grew. The ridged row condition reads $\sum_j Pg_{ij}^2+\rho q_i^4=d$. Summed over rows it gives $\lVert Pg\rVert_F^2=vd-\rho\sum_iq_i^4$, while the dense factor's condition $Pg^\top Pg=vI$ gives $\lVert Pg\rVert_F^2=vd$. For $\rho>0$ the two cannot hold together, and the flow settles at a compromise whose residuals are of the order of that sum-rule defect: at $\rho=0.3$, a row residual of $1.7\times10^{-2}$ against a defect of $3.3\times10^{-2}$, while $\rho=0$ converges to $10^{-15}$.
+
+The row spread does fall monotonically with $\rho$, from 1.40 to 0.79 at $\rho=30$, which matches the benchmark's improvement. But $\rho q_i^4$ is not invariant under the two-factor scale gauge $q\mapsto q/c$, $B\mapsto c^2B$, which the flow and Li's balancing step use freely. The ridge can be partly absorbed, and even $\rho=10^4$ leaves the direction percent-level away from the one-sided corner. The [RMNP post](rmnp-is-psgd.qmd)'s ridged diagonal corner is a criterion corner because there is no dense partner there. With a dense partner, the consistent version of a ridge is Li's damping, which is isotropic and, at the strength that would help the rows, also damps the dense factor's small directions. Through the module the ridge run reaches 5.025 ± 0.025, against 5.044 ± 0.019 for the hand-written version (same convention, three seeds). The ridge run was standing in for the scalar factor; where a one-sided family is wanted, the scalar factor is the option to use.
+
+## §4 The second slot, soft and hard
+
+The [subspace-targeted post](subspace-targeted-psgd.qmd) reduced the targeted criterion $\operatorname{tr}(P\Sigma)+\operatorname{tr}(P^{-1}A)$ to ordinary whitening of $A^{1/2}$-transformed gradients. The `target` option is that reduction as code. With the module's charts (`Q0.5EQ1.5`, `QUAD`) and Kronecker factors, what it fits is the mode-whitening point of the transformed signal, which coincides with the targeted criterion's minimizer for dense or one-sided factors. On a frozen $6\times40$ signal with a left-only soft target, the class fits the transformed signal with Li's default structure (dense on the 6 side, diagonal on the 40 side), and the mapped-back update satisfies the population mode target $XX^\top=\operatorname{tr}(A_R)A_L$ to $10^{-15}$. With a hard target, the fitter's state has the reduced shape ($4\times38$ for two protected triplets), and after fifty steps of a real update the anchor's protected singular triplets are unchanged to $10^{-14}$. That is Proposition 2.1 of my subspace-targeted note running as an optimizer.
+
+Whether the slot helps retention is an experiment. The note's digits data is not available here, so [`exp_psgd_plus_retention.py`](../src/implementations/exp_psgd_plus_retention.py) runs the note's protocol on a synthetic domain shift: ten Gaussian classes in $\mathbb R^{64}$ with an anisotropic within-class covariance and class means scaled so that the domains interfere, a $64\to64\to10$ tanh network without biases pretrained on the original features with AdamW, then adapted on the same labels under a fixed random orthogonal rotation of the inputs. Retention is accuracy on the original domain after adaptation, and plasticity is accuracy on the shifted one. Learning rates (on a five-point grid from $10^{-4}$ to $10^{-2}$, half a decade apart) and protection knobs are selected on seeds 0–2 by the harmonic mean of retention and plasticity, and twelve seeds 3–14 are held out.
+
+Six adapters run from the same anchors: AdamW; projected AdamW (the hard projector applied to AdamW's update); Kron-PSGD (the module with an isotropic target); post-projected Kron-PSGD (a full-space fit with the projector on the update); soft ST-PSGD (weight-SVD target, protection fraction selected from $\{0.25,0.5,0.75\}$ at $\varepsilon=0.4$); and hard ST-PSGD (reduced coordinates on the protected triplets). For every PSGD variant the fitter's own rate (0.5), damping ($10^{-4}$), and momentum (0.9) were fixed, not tuned. This is a proof of mechanism on synthetic data, not the note's digits task and not language-model evidence.
+
+| adapter | selected rate; fraction; $\varepsilon$ | retention | plasticity | harmonic mean |
+|---|---|---|---|---|
+| Kron-PSGD, isotropic target | $3\times10^{-4}$ | 0.948 ± 0.010 | 0.313 ± 0.036 | 0.47 |
+| soft ST-PSGD (target slot) | $10^{-3}$; 0.75; 0.4 | 0.798 ± 0.014 | 0.649 ± 0.056 | 0.72 |
+| hard ST-PSGD (reduced coordinates) | $10^{-3}$; 0.25 | 0.719 ± 0.018 | 0.600 ± 0.054 | 0.65 |
+| post-projected Kron-PSGD (same constraint) | $10^{-3}$; 0.25 | 0.666 ± 0.027 | 0.446 ± 0.053 | 0.53 |
+| AdamW | $10^{-3}$ | 0.620 ± 0.039 | 0.864 ± 0.021 | 0.72 |
+| projected AdamW | $3\times10^{-3}$; 0.25 | 0.482 ± 0.050 | 0.716 ± 0.036 | 0.58 |
+
+Held-out seeds, mean $\pm$ sample standard deviation over twelve seeds; the last column is the harmonic mean of the two means.
+
+![Figure 1. Left: retention against plasticity at each adapter's selected rate and knobs, twelve held-out seeds, mean and one sample standard deviation. Right: the trade-off each adapter traces as its learning rate runs over the five-point grid at its selected knobs, on the selection seeds.](../assets/images/psgd_plus_retention.png){fig-alt="Left: scatter of retention against plasticity with error bars for six adapters. Right: each adapter's retention-plasticity curve over five learning rates"}
+
+Before adaptation the anchors reach 0.98 on the original domain and 0.07 on the shifted one, so the domains interfere and every adapter faces a trade-off.
+
+The note's strongest claim reproduces. Under an identical hard constraint (residuals below $10^{-13}$ for both), fitting in reduced coordinates beats fitting in full space and projecting afterwards, by +0.054 retention and +0.155 plasticity on paired seeds (95% intervals $[0.040,0.067]$ and $[0.140,0.170]$).
+
+On the selection metric itself, AdamW is the best adapter: harmonic mean 0.690 on the selection seeds against 0.680 for soft ST-PSGD, and 0.722 against 0.716 on the held-out seeds. Soft ST-PSGD and AdamW sit at different operating points, with soft ST-PSGD retaining 0.178 more and adapting 0.215 less (both paired intervals away from zero). On the frontier panel, soft ST-PSGD's $10^{-3}$ point lies on AdamW's curve within the grid's resolution. The projected-AdamW row here uses the hard projector, and plain AdamW dominates it. This first experiment did not include the soft-projected AdamW baseline that the note compares against; the diagnosis below does.
+
+Kron-PSGD with an isotropic target has the lowest harmonic mean at its selected point. Its frontier jumps from high retention and low plasticity at $3\times10^{-4}$ to low retention and high plasticity at $10^{-3}$. The grid has no rate between those two, so this is a statement about the grid, not yet about the optimizer. Putting a weight-SVD target in the slot moves the selected point toward the middle of the trade-off.
+
+A frontier-level diagnosis settles this ([`exp_psgd_plus_retention_diag.py`](../src/implementations/exp_psgd_plus_retention_diag.py)). Every adapter's step hyper-parameters were tuned equally (PSGD: preconditioner rate, damping, momentum, clip, initial scale; AdamW: $\beta_1$, $\beta_2$), selected on seeds 0–2 by the area under the retention–plasticity frontier (AUF) traced by nine rates and scored on 30 held-out seeds. Kron-PSGD and AdamW then tie: AUF 0.681 ± 0.052 against 0.680 ± 0.051, paired difference +0.001 (95% interval $[-0.001,0.003]$). Elementwise PSGD, the diagonal whitening corner that Adam approximates, ties as well.
+
+Protection is what costs area on this shift. Soft ST-PSGD sits 0.009 below AdamW but 0.011 $[0.008,0.014]$ above soft-projected AdamW, its like-for-like baseline, and projecting AdamW costs it 0.020. Reduced coordinates still beat post-projection under the same hard constraint, by 0.054 $[0.050,0.059]$.
+
+![Figure 2. Held-out rate curves at the selected settings (left); share of the first-layer update in the old low-variance input half (right).](../assets/images/psgd_plus_retention_diag.png){fig-alt="Left: retention-plasticity curves for eight adapters, AdamW and Kron-PSGD overlapping. Right: low-variance energy fraction against learning rate"}
+
+## §5 The quotient, two ways
+
+The [symmetry post](symmetry-compatible-is-psgd.qmd) read Lau and Su's centered router and LM-head updates as constrained PSGD on the quotient that removes the shared-shift direction, and found that the reduced fit and the paper's project-after construction agree for the spectral family because the signal is centered before the fit. The module offers both. With `centered_axis` and a (dense, scalar) family, the fitted update is horizontal and its direction matches the paper's centered left-spectral router map to $10^{-4}$, but only after 9000 damped steps. The vertical direction carries no signal, so the dense factor's scale there is set by the damping alone and drifts, and the fit has to wait it out.
+
+With a hard target whose free basis is the horizontal basis, the fitter works on the reduced signal and reaches the same map to $10^{-15}$ in the ordinary number of steps with no damping. This is router centering written as the hard target $A=I\otimes\Pi^\perp$, and it is the form to prefer. For a row-diagonal factor the two constructions differ (the symmetry post measures the gap), and `centered_axis` gives the paper's project-after version.
+
+## §6 The KLT correction
+
+The [KLT post](klt-objective-is-whitening-reweighted.qmd) showed that the KLT gradient is Li's residual reweighted by $a(q_a/q_b)\ge1$ in the factor's eigenbasis. The `klt = (γ, r)` option, available in the QUAD chart, replaces a dense factor's residual by the blend $D=R+\gamma\Pi_r(\mathcal A_Q(R)-R)$ recommended in my KLT-QUAD note, and raises the spectral bound to $\lVert D\rVert_2$ when the correction is on. At $\gamma=1$ with a full-rank gate the direction equals the exact KLT direction from the note's reference code; at $\gamma=0$ it is Li's residual; and one QUAD step with the option is the congruence $(I-aD)Q(I-aD)$ with the module's normaliser. In the intermediate check the blend moved the direction only slightly ($\lVert D-R\rVert/\lVert R\rVert$ of 0.004 and 0.012). The KLT post's analysis says where to look: after a shift, where the factor and its residual do not commute, not on a stationary run.
+
+I benchmarked the option on the KLT post's stochastic setting ([`exp_psgd_plus_klt_option.py`](../src/implementations/exp_psgd_plus_klt_option.py), numbers in [`psgd_plus_klt_option.json`](../assets/images/psgd_plus_klt_option.json)): rank-one gradients $uv^\top$ with $8\times8$ factor covariances of condition number 100 each, both replaced by random orthogonal conjugates at step 2000, fitted from the identity by the module's QUAD update with both factors dense and $\gamma\in\{0,0.5,1\}$ at full rank. Each $\gamma$'s preconditioner rate was selected from six values between 0.01 and 0.5 on three tuning seeds by the mean LogDet divergence after the shift; all three selected 0.1, an interior point.
+
+On five held-out seeds the correction did not help. The mean post-shift divergence is 28.7 ± 6.1 for $\gamma=0$, 29.6 ± 6.0 for 0.5, and 30.5 ± 6.2 for 1 (paired differences against $\gamma=0$: +0.94 ± 0.15 and +1.80 ± 0.39, worse in every seed), the pre-shift floor rises from 10.7 to 11.8 and 12.3, and the time to get back below twice the floor is 130 ± 23, 120 ± 19, and 122 ± 16 steps. This matches the KLT post's multi-step finding: the amplified direction is better for a single step after a rotation, but it raises the step normaliser, and over many stochastic steps that costs more than the better direction gains. The other half of the test, the vocabulary benchmark after a data-distribution switch, was not run.
+
+## §7 What would be worth upstreaming
+
+Three of the options are one idea each and would sit naturally in `psgd.py`. A `scalar` factor type beside diagonal and dense is one enum value and a one-line change in the diagonal update, and it gives every one-sided family online. The target transform and the centring projector are a thin wrapper that never touches the fitter, and the hard form only changes the shape the state is built on. The KLT correction is already packaged as a patch in my note, but on the one benchmark run here it did not beat Li's residual, so I would not upstream it yet. The ridge is not worth upstreaming, for the reason in §3. Not in this module: Lau and Su's finite Polar Express and Newton–Schulz approximations to the polar map (here the fitter plays that role), any distributed or low-precision path, and Li's `QEQ`, `QEP`, `EQ`, `PRO4P`, and `QUAD4P` charts, which the options would carry over unchanged.
+
+## Verification
+
+| claim | check | artifact |
+|---|---|---|
+| option-free module = Li's code: structure, action, one step in each chart | P1a–d | suite |
+| scalar factor stays scalar; fixed point $Pg^\top Pg=vI$, $\lVert Pg\rVert_F^2=vd$; $Pg/\sqrt v=\operatorname{polar}(D)$; default rule's fixed point differs | P2a–d | suite |
+| ridge: no joint fixed point (sum-rule defect); monotone row spread; gauge-dependent, does not reach the corner | P3a–c | suite |
+| soft target: default structure on the transformed signal; mode target through the class; frozen parameter | P4a–c | suite |
+| hard target: reduced state shape; anchor triplets exact; nonzero free update | P5a–c | suite |
+| quotient: horizontality and direction by projection; vertical drift; exact reduced fit on the horizontal basis | P6a–c | suite |
+| KLT option: exact KLT at $\gamma=1$, Li's residual at $\gamma=0$, blend between, congruence step | P7a–d | suite |
+| benchmark rows through the module | — | [`exp_symmetry_lm.py`](../src/implementations/exp_symmetry_lm.py) modes `psgd_plus_onesided`, `psgd_plus_ridge` |
+| retention experiment | — | [`exp_psgd_plus_retention.py`](../src/implementations/exp_psgd_plus_retention.py); [`psgd_plus_retention.json`](../assets/images/psgd_plus_retention.json) |
+| retention diagnosis: grids, selections, paired intervals | — | [`exp_psgd_plus_retention_diag.py`](../src/implementations/exp_psgd_plus_retention_diag.py); [`psgd_plus_retention_diag.json`](../assets/images/psgd_plus_retention_diag.json) |
+| family-versus-preconditioner-rate $2\times2$, 60M-parameter decoder, 10k and 20k steps | — | `tpu_bench/lm.py` arms `kron`, `kron_onesided`; [`tpu_body_arms.json`](../assets/images/tpu_body_arms.json) (study `dials`) |
+| the same $2\times2$ on the small word-level benchmark, five seeds | — | [`exp_psgd_plus_dials_lm.py`](../src/implementations/exp_psgd_plus_dials_lm.py); [`psgd_plus_dials_lm.json`](../assets/images/psgd_plus_dials_lm.json) |
+| `klt` option on an abruptly rotated stream, $\gamma\in\{0,0.5,1\}$ | — | [`exp_psgd_plus_klt_option.py`](../src/implementations/exp_psgd_plus_klt_option.py); [`psgd_plus_klt_option.json`](../assets/images/psgd_plus_klt_option.json) |
+
+Suite: [`verify_psgd_plus.py`](../src/implementations/verify_psgd_plus.py), 26/26 in double precision (torch and `psgd.py` required). There is no Lean file for this post: the module's identities are the other posts' identities, and the checks are that the code realises them.
+
+**Prior structure.** Everything the module calls is Li's (`psgd.py`, 2015–2025); the weight-SVD target and its reduction are from my subspace-targeted note; the KLT correction is from my KLT-QUAD note; the one-sided, hybrid, and quotient maps are Lau and Su's, read here as constrained PSGD.
+
+**Added in this post.** The option layer and its checks, the identification of the ridge as gauge-dependent, the module-backed benchmark rows, and the retention experiment.
+
+## References
+
+Li, X. psgd_torch. [github.com/lixilinx/psgd_torch](https://github.com/lixilinx/psgd_torch). The pinned copy in this repository is [`psgd.py`](../src/implementations/psgd.py).
+
+Lau, T. T.-K., & Su, W. (2026). Symmetry-Compatible Principle for Optimizer Design: Embeddings, LM Heads, SwiGLU MLPs, and MoE Routers. [arXiv:2605.18106](https://arxiv.org/abs/2605.18106).
+
+Pooladzandi, O. (2026). Subspace-Targeted PSGD; Kronecker KLT-QUAD Preconditioning. Research notes, August 2026.
+
+Related posts: [symmetry-compatible optimizers](symmetry-compatible-is-psgd.qmd), [subspace-targeted PSGD](subspace-targeted-psgd.qmd), [the KLT objective](klt-objective-is-whitening-reweighted.qmd), [RMNP](rmnp-is-psgd.qmd), [Muon](muon-is-psgd.qmd).

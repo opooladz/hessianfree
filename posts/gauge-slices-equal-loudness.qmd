@@ -1,0 +1,257 @@
+---
+title: "Equal Loudness: Weight Constraints as Gauge Slices, and the Σ Sphere"
+author: "HessianFree"
+date: "2026-12-21"
+description: "A ReLU² neuron can be rescaled without changing the network, so a sphere on its input weights costs nothing; it only picks one point on each orbit. Picking that point in the metric of the layer's own input, the Σ sphere, makes every neuron equally loud, and it pairs with PSGD the way a constraint pairs with the preconditioner on the same Lie group. The same reading covers doubly normalized weights (Sinkhorn), a Σ-Sinkhorn built from the two K-FAC factors, Li's 2018 normalization groups, and orthogonality, which is free exactly where a GL gauge exists. On a small GPT every optimizer gains from a free slice; at 60M none does, and why is an open problem."
+categories: ["Theory", "Benchmarks"]
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026gaugeslices"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## TL;DR
+
+- **A sphere can be free.** A ReLU² neuron is unchanged by $w_i \mapsto c\,w_i,\ v_i \mapsto c^{-2}v_i$, so a constraint that picks one point on each such orbit (a *gauge slice*) costs nothing in what the network can express. Fixing both $\lVert w_i\rVert$ and $\lVert v_i\rVert$ is two constraints on one symmetry and is not free.
+- **The Σ sphere.** Picking that point in the metric of the layer's own input, $w_i^\top\Sigma w_i = R^2$ with $\Sigma = \mathbb E\,xx^\top$, makes every neuron's pre-activation equally large: equal loudness. It is the slice orthogonal to the orbits in function space, it does not depend on the input basis, and it is BatchNorm without centring or gain folded into the weights (the geometry is Kohler et al.'s "S-sphere").
+- **Constraint and preconditioner on one group.** Per-neuron PSGD (diag on neurons, dense on inputs) and the Σ sphere respect the same two symmetry groups. Li (2018) already writes feature normalization as a preconditioner on a sparse Lie group; the Σ sphere is the constraint on that group.
+- **Two-sided and dense versions.** Equal row and column norms (Sinkhorn on $W\circ W$) is a free slice of the neuron-and-norm-gain gauge; Σ-Sinkhorn does the same in K-FAC's two metrics. The dense version is orthogonality, which is free exactly where a $\mathrm{GL}$ gauge exists (attention QK and VO pairs) and is a real constraint on an MLP.
+- **Measured** on a small ReLU² GPT, 4 optimizers × about 25 slice configurations × 3 learning rates × 2 inits × 3–6 seeds (1,590 runs): every optimizer gains from a free slice, by 0.016 (PSGD) to 0.037 (Muon, whose silent quarter of neurons comes back). The best arm is PSGD with the plain row sphere, 1.6031 ± 0.0022, level with Muon + Σ sphere, 1.6047 ± 0.0046; AdamW's best is 1.6292. The Σ slices give the most even neurons (loudness spread 1.7–2.2 for every optimizer, activation kurtosis down by up to 4×). A slice that is not a gauge (Σ-orthogonal MLP weights) costs every optimizer 0.014–0.029. Balancing attention is neutral at this size.
+- **State transport.** A projection that keeps rescaling rows must carry the optimizer's per-row state with it. Per-neuron PSGD on the Σ sphere without that transport is 0.010 worse than unconstrained; with it, 0.005 better.
+- **No gain at 60M.** On a 60M GPT no slice beat its baseline, for PSGD or for Muon. A fixed-radius Σ sphere kills ReLU² neurons there because the MLP input is about 90% mean. A balanced slice keeps them alive but still costs PSGD 0.003–0.008 and Muon 0.030 (§9). Why the small-model gains do not carry over is open.
+
+## 1. Silent neurons and loud ones
+
+The [dead-ReLU² post](reviving-dead-relu2-neurons.qmd) started a ReLU² GPT with half its MLP neurons nearly silent and asked which optimizer brings them back. PSGD with a diagonal factor on the neuron axis revives almost all of them; Muon revives none. That post measured whether a neuron is alive. This one measures how loud each neuron is once training is over, and asks for a model in which every neuron speaks at the same level.
+
+For neuron $i$ of an MLP layer with input $x$, pre-activation $h_i = w_i^\top x$ and activation $a_i = \operatorname{relu}(h_i)^2$, call
+$$
+r_i = \sqrt{\mathbb E_{\text{tok}}\, a_i^2}
+$$
+its loudness. A neuron with $r_i \approx 0$ is silent. The spread of $r$ across neurons, and the tails of the activation tensor as a whole (kurtosis, peak over RMS), say how much range the layer's outputs need.
+
+## 2. Gauges, and why a sphere can be free
+
+A ReLU² neuron has a one-parameter symmetry. Scale its input row by $c > 0$ and its output column by $c^{-2}$:
+$$
+w_i \mapsto c\,w_i,\qquad v_i \mapsto c^{-2} v_i \quad\Longrightarrow\quad v_i\,\operatorname{relu}(w_i^\top x)^2 \text{ unchanged.}
+$$
+The network is a function of the orbits, not of the representatives. Any rule that picks one representative per orbit, a **gauge slice**, leaves the set of functions the model can express unchanged. A per-row sphere on the input weights, $\lVert w_i\rVert = R$, is such a slice: every nonzero row can be scaled onto it and the output column absorbs the factor.
+
+Two consequences follow without any experiment.
+
+- **One slice per gauge direction is free; two are not.** Fixing both $\lVert w_i\rVert$ and $\lVert v_i\rVert$ puts two constraints on one symmetry direction. The second removes a real degree of freedom, each neuron's output magnitude, and should cost loss. Adding back one learnable gain per neuron should return it.
+- **Which slice matters only through optimization.** All slices express the same functions, so they differ in what the optimizer sees: the scale of each row fixes the effective step size of that row, and the slice's shape fixes which directions count as "radial". This is where the choice of metric comes in.
+
+## 3. The Σ sphere
+
+The plain sphere measures rows in raw coordinates. The neuron does not see raw coordinates; it sees $h_i = w_i^\top x$, whose second moment is
+$$
+\mathbb E\,h_i^2 = w_i^\top \Sigma\, w_i,\qquad \Sigma = \mathbb E\,x x^\top .
+$$
+The **Σ sphere** is the slice $w_i^\top \Sigma w_i = R^2$ for every neuron, with $\Sigma$ a running average over training batches. After every optimizer step each row is rescaled onto it.
+
+**Equal loudness.** If $h_i$ is roughly centred Gaussian with variance $\sigma_i^2$, then $\mathbb E\operatorname{relu}(h_i)^4 = \tfrac32\sigma_i^4$, so $r_i = \sqrt{3/2}\,\sigma_i^2$. The Σ sphere sets every $\sigma_i$ to the same value, so every neuron is equally loud up to the shape of its pre-activation distribution (its mean over its spread). The plain sphere equalizes loudness only when $\Sigma \propto I$.
+
+**The slice orthogonal to the orbits in function space.** The orbit direction at $w_i$ is $w_i$ itself. A change $\delta w$ changes the pre-activation by $\delta h = \delta w^\top x$, with $\mathbb E\,\delta h^2 = \delta w^\top \Sigma\,\delta w$. The directions orthogonal to the orbit in that metric are $\{\delta w : \delta w^\top \Sigma w_i = 0\}$, which is exactly the tangent space of the Σ sphere at $w_i$. The plain sphere is the orthogonal slice for the Euclidean metric on raw weights, which is not the metric the function uses.
+
+**Invariance.** Change input coordinates, $x \mapsto A x$, and compensate the weights, $w \mapsto A^{-\top} w$. Then $\Sigma \mapsto A\Sigma A^\top$ and $w^\top\Sigma w$ is unchanged: the Σ sphere does not depend on the basis the layer's input is written in. The plain sphere is invariant only under orthogonal $A$.
+
+**What it is, and who saw it first.** Rescaling $w_i$ so that $\sigma_i = R$ computes the same function as BatchNorm on $h_i$ without centring and with a fixed gain, with the statistics folded into the weights. Kohler, Daneshmand, Lucchi and Zhou (AISTATS 2019) made exactly this observation: they write BatchNorm as $\tilde w = g\,w/\lVert w\rVert_S$ with $\lVert w\rVert_S = \sqrt{w^\top S w}$ and $S$ the input covariance, and contrast weight normalization on the unit sphere with BatchNorm "on the S-sphere". The geometry is theirs. What is new here is using it as a training rule (projection after every step onto a fixed radius, with a running $\Sigma$), reading it as a gauge slice, and pairing it with a preconditioner on the same group. Weight normalization (Salimans and Kingma, 2016) is the plain sphere plus a learnable gain.
+
+## 4. Why it should pair with PSGD
+
+PSGD's default factorization for an MLP input matrix (`max_skew=1`, $4d \times d$) is a diagonal factor on the neuron axis and a dense factor on the input axis. Its whitening fixed point transforms covariantly under two groups:
+
+- **neuron scalings** $D$ (the diagonal factor absorbs them), which is the ReLU² gauge, and
+- **input changes of basis** $A \in \mathrm{GL}(d)$ (the dense factor absorbs them).
+
+The Σ sphere is a slice of the first group and is invariant under the second. The optimizer and the constraint respect the same symmetries. AdamW's diagonal preconditioner is equivariant only under coordinate-wise rescalings and permutations; for it, a slice written in raw coordinates is the better match.
+
+**Li (2018) states the dual.** Reparametrizing $W = D\tilde W$ and running gradient descent on $\tilde W$ is preconditioned gradient descent on $W$ with a preconditioner built from $D$. [*Preconditioner on Matrix Lie Group for SGD*](https://arxiv.org/abs/1809.10232) uses this to place feature normalization inside the preconditioner family: its **scaling-and-normalization** preconditioner is a Kronecker product of a diagonal factor on the outputs and, on the input augmented with a constant 1, a factor with nonzeros only on the diagonal and the last column. That sparse group contains the normalization map $x \mapsto (x - m)/\sigma$, and the paper relates it to batch normalization. Its **scaling-and-whitening** preconditioner replaces the second factor by an upper-triangular one.
+
+So the Σ sphere and the per-neuron PSGD factor are a constraint and a preconditioner on the same Lie group. The constraint fixes each neuron's size in the function metric (primal side); the preconditioner's fixed point equalizes each row's whitened update energy (dual side). Li's normalization group also contains the mean, which suggests a centred Σ sphere, $w_i^\top \operatorname{Cov}(x)\, w_i = R^2$ with a bias, alongside his two groups as preconditioners.
+
+## 5. Two-sided: doubly hyperball and Σ-Sinkhorn
+
+**Doubly hyperball.** A matrix can have all row norms equal and all column norms equal at once. Sinkhorn applied to the squared entries $W \circ W$ finds diagonal $D_1, D_2$ with $D_1 (W\circ W) D_2$ doubly stochastic, so
+$$
+W' = D_1^{1/2}\,W\,D_2^{1/2}
+$$
+has row norms $R$ and column norms $C$ with $mR^2 = nC^2 = \lVert W\rVert_F^2$. For a matrix with no zero entries the scaling is unique up to one scalar. The projection is alternating row and column normalization, warm-started from the previous step.
+
+On the MLP input matrix this is still a pure gauge slice. Row scalings are the neuron gauge (absorbed by the output weights). Column scalings are absorbed by the learnable gain of the RMSNorm or LayerNorm in front of the layer. The group has $m + n - 1$ dimensions and the doubly hyperball imposes $m + n - 1$ independent constraints.
+
+Its preconditioner dual is diag$\otimes$diag: that fixed point equalizes the row and column energies of the update, which is Sinkhorn on the gradient's second moments (the operation SinkGD, Scetbon et al. 2025, applies to gradients directly). The closest weight-side relative is equi-normalization (Stock, Graham, Gribonval and Jégou, ICLR 2019), which uses the rescaling symmetry between consecutive layers to minimize the network's joint norm with a Sinkhorn-like iteration; it balances layers against each other rather than making one matrix doubly normalized.
+
+**Σ-Sinkhorn.** Replace the two Euclidean norms by the two metrics the layer actually has. Rows in the forward metric, columns in the backward metric:
+$$
+w_i^\top \Sigma\, w_i = R^2\ \ \forall i,\qquad W_{:,j}^\top\, \Gamma\, W_{:,j}\ \text{equal}\ \ \forall j,\qquad \Sigma = \mathbb E\,xx^\top,\ \ \Gamma = \mathbb E\,g_h g_h^\top,
+$$
+with $g_h$ the gradient at the layer's output. Every neuron is equally loud, and every input coordinate receives the same backward energy, so the gradient flows back into the residual stream evenly. $\Sigma$ and $\Gamma$ are K-FAC's two factors, the ones a dense$\otimes$dense PSGD learns. Both scalings are diagonal and both are gauge, so the slice is free. The same alternating iteration solves it (each row's norm depends only on its own scale given the columns, and vice versa); with $\Sigma = \Gamma = I$ it reduces to the doubly hyperball.
+
+## 6. Dense: orthogonality, and where it is free
+
+The dense version of Sinkhorn is operator scaling: find $L, R$ in the full linear groups with $LWR$ balanced on both sides. For one matrix the answer is all singular values equal, the orthogonal polar factor that Muon applies to its update. So
+$$
+\text{diag}\otimes\text{diag} \;:\; \text{doubly hyperball} \;=\; \text{dense}\otimes\text{dense} \;:\; \text{orthogonal weights}.
+$$
+In the Σ metric the dense constraint $W\Sigma W^\top \propto I$ is decorrelated batch normalization folded into the weights.
+
+Whether that costs anything depends on the gauge, not on the optimizer.
+
+- **On the MLP neuron axis it is not a gauge.** An elementwise nonlinearity commutes only with diagonal scalings and permutations. Forcing equal singular values on the MLP input matrix (`ortho`), or on $W\Sigma^{1/2}$ (`sortho`), constrains the functions the model can express. It should cost loss.
+- **In attention it is.** A head sees $W_Q^h, W_K^h$ only through $(W_Q^h)^\top W_K^h$, invariant under $W_Q^h \mapsto A W_Q^h,\ W_K^h \mapsto A^{-\top}W_K^h$ for any $A \in \mathrm{GL}(d_h)$; likewise $W_O^h W_V^h$ under $W_V^h \mapsto BW_V^h,\ W_O^h \mapsto W_O^h B^{-1}$. There a two-sided normalization is free.
+
+**The balanced slice is the minimum-energy representative.** Over the QK orbit,
+$$
+\min_{A}\ \lVert AW_Q\rVert_F^2 + \lVert A^{-\top}W_K\rVert_F^2
+$$
+is attained when $W_QW_Q^\top = W_KW_K^\top$: with $X = A^\top A$ the objective is $\operatorname{tr}(XG_Q) + \operatorname{tr}(X^{-1}G_K)$, convex in $X$, stationary at $XG_QX = G_K$, solved by the matrix geometric mean $X = G_Q^{-1}\#G_K$. In the Σ metric the same computation minimizes $\mathbb E\lVert q\rVert^2 + \mathbb E\lVert k\rVert^2$ and lands on $\mathbb E\,qq^\top = \mathbb E\,kk^\top$: queries and keys equally loud, head by head, as matrices. The slice is unique up to $O(d_h)$; fixing that rotation by diagonalizing $\mathbb E\,qq^\top$ gives decorrelated, mutually Σ-orthogonal query and key channels, the full dense slice (`sbalrot`). Orthogonality here is a choice of representative, not a constraint.
+
+Picking the minimum-norm point on a rescaling orbit is Saul's weight balancing (TMLR 2023) for per-unit scalings, and balancedness is the quantity gradient flow conserves (Arora, Cohen and Hazan 2018; Du, Hu and Lee 2018). For attention, Kim (2026) periodically equalizes the Frobenius norms of the QK and VO pairs, the scalar part of this gauge. The full $\mathrm{GL}(d_h)$ slice, and its Σ version, are what is tested here.
+
+The Euclidean balanced slice can also be used as a *frame*: compute the update there and map it back, leaving the weights where they are. Projecting the weights onto the slice and leaving them there gives the same function after every step, so the Euclidean-balanced arm here also tests that frame. As a control, `qortho` forces equal singular values on $W_Q^h$ alone, which is not a gauge and should cost.
+
+## 7. Which gauges survive
+
+The catalogue above is for the small model of the experiments: ReLU² MLPs, plain attention, LayerNorm. In a Qwen3-style decoder fewer gauges survive, and that decides where each slice can be free:
+
+| pair | small ReLU² GPT | SwiGLU, QK-norm, RoPE |
+|---|---|---|
+| MLP neuron (input row, output column) | $(\mathbb R_{>0})^m$, the ReLU² scaling | diagonal only on the up/down pair; the gate has none |
+| MLP input columns | LayerNorm gain (diagonal) | RMSNorm gain (diagonal) |
+| attention VO, per head | $\mathrm{GL}(d_h)$ | $\mathrm{GL}(d_h)$ |
+| attention QK, per head | $\mathrm{GL}(d_h)$ | gone: QK-norm leaves only a per-block scale |
+
+So in a modern decoder the Σ sphere is free on the SwiGLU up rows (the down columns absorb it) and costs something on the gate rows, the Σ-balanced slice is free on VO, and QK has nothing to slice. §9 tests the up rows and VO at 60M.
+
+## 8. Experiments
+
+**Setup.** The dead-ReLU² post's char-GPT (2 layers, width 128, 4 heads, ReLU² MLP of width 512, 2500 steps), on its *healthy* init and its *poor* init (half of each MLP's neurons scaled down by $10^{-2}$). Four optimizers on the matrices, AdamW on the rest: AdamW, Muon (Newton–Schulz, Nesterov), PSGD with `max_skew=1` (diagonal on the neuron axis, dense on the input axis), and dense$\otimes$dense PSGD. Each slice is a projection applied after every step:
+
+- `row`, `sigma`, `csigma` (centred, with a bias) and `double`/`ssink` on the MLP input matrix;
+- `sigma_out_gain`: the Σ sphere plus a sphere on the output columns plus one learnable gain per neuron;
+- `ortho` and `sortho`: all singular values of $W$ or $W\Sigma^{1/2}$ equal (not a gauge);
+- on attention, `bal`, `sbal`, `sbalrot` (§6) and `qortho`: $W_Q^h$ alone orthogonal (not a gauge).
+
+The running $\Sigma$ and $\Gamma$ are EMAs (0.99) over training batches. Gauge projections are checked to leave the network's output unchanged to $10^{-6}$ in float32; `qortho` changes it, as it should.
+
+**Protocol.** Three learning rates per optimizer ($\times\{\tfrac12, 1, 2\}$ of its tuned value) for every slice, both inits, seeds 0–2; the learning rate is selected on the poor init at seed 0, the dead-ReLU² post's protocol, and the table reports the mean over both inits and all seeds at that rate (6 values, or 12 where seeds 3–5 were added for the front-runners), ± one standard error. Runs are on CPU, two threads each.
+
+![Final validation loss by optimizer and slice, mean over both inits and all seeds at the selected learning rate (± 1 s.e.). PSGD's Σ sphere point is the run with state transport.](../assets/images/gauge_slices_loss.png){#fig-gs-loss}
+
+| slice | AdamW | Muon | PSGD diag$\otimes$dense | PSGD dense$\otimes$dense |
+|---|---|---|---|---|
+| none | 1.6528 ± 0.0039 | 1.6422 ± 0.0054 | 1.6189 ± 0.0040 | 1.6283 ± 0.0035 |
+| row sphere | 1.6292 ± 0.0032 | 1.6144 ± 0.0048 | **1.6031 ± 0.0022** | 1.6300 ± 0.0062 |
+| doubly hyperball | 1.6299 ± 0.0064 | 1.6082 ± 0.0046 | 1.6108 ± 0.0027 | 1.6287 ± 0.0073 |
+| Σ sphere | 1.6616 ± 0.0029 | **1.6047 ± 0.0046** | 1.6285 ± 0.0066 | **1.6104 ± 0.0031** |
+| Σ sphere + state transport | | | 1.6139 ± 0.0056 | 1.6148 ± 0.0073 |
+| Σ-Sinkhorn | 1.6643 ± 0.0031 | 1.6070 ± 0.0060 | 1.6075 ± 0.0025 | 1.6222 ± 0.0046 |
+| centred Σ sphere (+ bias) | 1.6442 ± 0.0073 | 1.6173 ± 0.0061 | 1.6178 ± 0.0066 | 1.6149 ± 0.0063 |
+| Σ sphere + output columns + gain | 1.6763 ± 0.0023 | 1.6349 ± 0.0042 | 1.6361 ± 0.0054 | 1.6232 ± 0.0035 |
+| orthogonal $W$ (not a gauge) | 1.6417 ± 0.0051 | 1.6209 ± 0.0039 | 1.6304 ± 0.0062 | 1.6246 ± 0.0065 |
+| Σ-orthogonal $W$ (not a gauge) | 1.6707 ± 0.0046 | 1.6668 ± 0.0069 | 1.6479 ± 0.0048 | 1.6422 ± 0.0051 |
+| attention: balanced | 1.6528 ± 0.0073 | 1.6360 ± 0.0053 | 1.6219 ± 0.0051 | 1.6181 ± 0.0044 |
+| attention: Σ-balanced | 1.6563 ± 0.0026 | 1.6296 ± 0.0052 | 1.6310 ± 0.0059 | 1.6287 ± 0.0058 |
+| attention: Σ-balanced, decorrelated | 1.6694 ± 0.0042 | 1.6430 ± 0.0046 | 1.6321 ± 0.0045 | 1.6245 ± 0.0062 |
+| attention: $W_Q$ orthogonal (not a gauge) | 1.6705 ± 0.0052 | 1.6416 ± 0.0061 | 1.6394 ± 0.0053 | 1.6238 ± 0.0054 |
+| Σ sphere + Σ-balanced attention | 1.6598 ± 0.0046 | 1.6145 ± 0.0082 | 1.6095 ± 0.0047 | 1.6163 ± 0.0052 |
+
+What the table says:
+
+- **Every optimizer gains from a free MLP slice.** AdamW by 0.024 (row sphere), Muon by 0.037 (Σ sphere), per-neuron PSGD by 0.016 (row sphere), dense PSGD by 0.018 (Σ sphere). Muon gains most because it is the one optimizer that leaves neurons silent: a quarter of them on these runs (half on the poor init, none on the healthy). Every slice that fixes each row's size brings them back.
+- **The best two arms tie.** Per-neuron PSGD with the row sphere, 1.6031 ± 0.0022, and Muon with the Σ sphere, 1.6047 ± 0.0046, over 12 runs each. AdamW's best is 0.026 behind.
+- **AdamW wants slices in raw coordinates.** Row and doubly: −0.024; Σ and Σ-Sinkhorn: +0.009 and +0.012. That is the §4 prediction for an optimizer equivariant only under coordinate scalings.
+- **Per-neuron PSGD on the Σ sphere needs its state carried along.** Without transport it is 0.010 *worse* than unconstrained and its neurons end up less even than with no slice at all. Each projection rescales rows by a few percent, while PSGD's per-row diagonal factor and momentum still describe the old scale. Rescaling them with the rows (diagonal factor $\times c_i$, momentum $\div c_i$, the covariant transport) gives 1.6139, 0.005 better than unconstrained, with even neurons. Muon carries no per-row state and needs nothing; the row sphere barely moves rows once they are on it.
+- **A second constraint on the same gauge direction costs**, as §2 predicts: adding the output-column sphere loses 0.01–0.03 against the Σ sphere alone. The learnable gain did not win it back here, so the second half of that prediction failed.
+- **Not-a-gauge constraints cost.** Σ-orthogonal MLP weights lose 0.014–0.029 for every optimizer and raise the activation kurtosis 1.7–3×. In attention, forcing $W_Q^h$ alone orthogonal loses up to 0.021 (per-neuron PSGD) and 0.018 (AdamW). Plain orthogonal $W$ is mixed: it costs per-neuron PSGD 0.012, and helps AdamW and Muon against their unconstrained runs, because it also fixes row sizes.
+- **Balancing attention is roughly neutral at this size**: the effects are of both signs and at most 0.013 (Σ-balanced helps Muon by that much and costs per-neuron PSGD about as much), and the decorrelated version costs AdamW 0.017. Being gauge, they cannot change what the model expresses; they change only the coordinates the optimizer sees, and with 4 heads of width 32 there is little to gain. The Euclidean-balanced arm, which also tests the balanced frame of §6, tied as well.
+
+**Evenness.** Loudness spread (90th over 10th percentile among non-silent neurons) and activation kurtosis, same runs:
+
+| slice | AdamW | Muon | PSGD diag | PSGD dense |
+|---|---|---|---|---|
+| none | 3.51 / 252 | 2.25 / 148 | 2.48 / 163 | 2.58 / 181 |
+| row sphere | 2.72 / 157 | 2.20 / 109 | 2.36 / 129 | 9.66 / 216 |
+| Σ sphere (PSGD: + transport) | 1.87 / 58 | 1.85 / 126 | 2.17 / 150 | 2.17 / 161 |
+| Σ-Sinkhorn | 1.85 / 59 | 1.86 / 119 | 1.94 / 141 | 1.74 / 95 |
+| Σ sphere + output columns + gain | 2.47 / 75 | 1.60 / 89 | 1.74 / 142 | 1.43 / 64 |
+| Σ-orthogonal $W$ (not a gauge) | 2.07 / 423 | 1.98 / 350 | 2.18 / 487 | 2.31 / 401 |
+
+![Sorted loudness of the 512 neurons of layer 2 on the poor init, normalized by the 75th percentile and averaged over seeds. Left: Muon leaves half the neurons four orders of magnitude below the rest; on the Σ sphere they speak at the level of the others. Right: per-neuron PSGD already keeps every neuron alive; the slices flatten the loud end.](../assets/images/gauge_slices_loudness.png){#fig-gs-loud}
+
+The Σ slices do what §3 says: the spread falls to 1.7–2.2 for every optimizer. Activation kurtosis falls by up to 4× (AdamW) and much less for the others, whose unconstrained tails were already lighter. Equal second moments are not exactly equal loudness, because a neuron's pre-activation can be shifted as well as scaled; that is the residual spread. The row sphere is the best for loss with PSGD and the Σ slices are the best for evenness; on this model they are different slices.
+
+**Li's groups.** Per-neuron PSGD with the MLP input augmented by a constant 1, so that its last column is a bias, and Li's 2018 groups on the input factor. Note that the augmented baseline (dense input factor) is itself 0.009 behind the unaugmented one.
+
+| input factor | alone | + centred Σ sphere |
+|---|---|---|
+| dense | 1.6277 ± 0.0028 | 1.6236 ± 0.0084 |
+| scaling-and-normalization (diagonal + last column) | 1.6378 ± 0.0050 | 1.6264 ± 0.0058 |
+| scaling-and-whitening (upper triangular) | 1.6343 ± 0.0022 | 1.6258 ± 0.0053 |
+
+The normalization group has $O(d)$ parameters instead of $O(d^2)$ and is 0.010 behind dense; with the centred Σ sphere doing the normalization in the weights, the gap closes to 0.003. The triangular group with the centred Σ sphere has the lowest activation kurtosis of any per-neuron PSGD arm (76, spread 1.82).
+
+## 9. At 60M
+
+We ported the slices to the 60M model of the [what-to-run post](what-to-run.qmd) (width 512, 8 layers, 8 heads, 5000 steps), keeping the Σ estimator (an EMA of the MLP input's second moment), the compensation on the down projection, and the state transport. The PSGD baseline is dense$\otimes$dense with the eigenbasis clip, the default of the [KL-tracking post](kl-shampoo-subspace-tracking-vs-psgd.qmd), at its tuned learning rate (0.006) and weight decay (0.3). Muon uses the matched recipe of the [DiMuon post](dimuon-is-psgd.qmd): Nesterov, shape multiplier, learning rate 0.02, weight decay 0.1. Each gauge projection leaves the loss unchanged up to bf16 rounding. Final validation loss:
+
+| MLP | optimizer | slice | s0 | s1 | s2 | vs. no slice |
+|---|---|---|---|---|---|---|
+| SwiGLU | PSGD | none | 2.9009 | 2.9049 | 2.9050 | |
+| | | row sphere on $W_{\rm up}$ | 3.0254 | 3.0035 | 3.0150 | +0.111 |
+| | | Σ sphere on $W_{\rm up}$ + transport | 2.9123 | 2.9149 | 2.9139 | +0.010 |
+| | | balanced slice + transport | 2.9056 | 2.9063 | 2.9437 | +0.003 (s0, s1) |
+| | | balanced VO heads | 2.9159 | 2.9181 | 2.9189 | +0.014 |
+| | | Σ sphere + balanced VO | 2.9240 | 2.9247 | 2.9265 | +0.022 |
+| | | Σ sphere on the gate (not a gauge) | 2.9068 | 2.9091 | 2.9082 | +0.004 |
+| ReLU² | PSGD, wd 0.3 | none | 2.9071 | 2.9059 | 3.1107 | |
+| | | Σ sphere + transport | 2.9641 | 2.9716 | | +0.061 |
+| | | balanced slice | 2.9533 | 2.9092 | 2.9694 | +0.025 (s0, s1) |
+| | | balanced, centred Σ | 2.9144 | 2.9154 | 2.9525 | +0.008 (s0, s1) |
+| | PSGD, wd 0 | none | 2.9263 | 2.9246 | 2.9273 | |
+| | | Σ sphere + transport | 3.0399 | 3.0443 | | +0.117 |
+| | | balanced slice | 2.9279 | 2.9329 | 2.9317 | +0.005 |
+| | Muon, wd 0.1 | none | 2.9191 | 2.9172 | 2.9190 | |
+| | | balanced slice | 2.9490 | 2.9495 | 2.9466 | +0.030 |
+| | Muon, wd 0 | none | 2.9463 | | | |
+| | | balanced slice | 2.9919 | | | +0.046 |
+
+No slice beats its baseline on any seed. Seed 2 of the ReLU² baseline at weight decay 0.3 had a loss spike and is left out of the comparisons marked (s0, s1).
+
+- **The fixed-radius Σ sphere kills ReLU² neurons.** The MLP input at 60M is about 90% mean ($\lVert\mu\rVert^2 / \mathbb E\lVert x\rVert^2 \approx 0.9$), so the uncentred Σ mostly measures $\mu^\top w_i$. A neuron can sit on the sphere, $\mathbb E\,h_i^2 = R^2$, with a pre-activation that is almost always negative. Without weight decay, 41–84% of the neurons in layers 2–4 ended silent.
+- **The compensation grows without bound.** Each projection shrinks $w_i$ by $c_i<1$ and multiplies the down-projection row by $c_i^{-2}$. Over training $\lVert v_i\rVert$ went from about 1 to $10^3$–$10^4$, largest on the silent neurons. A larger $v_i$ gives a larger gradient on $w_i$, a larger step off the sphere, a smaller $c_i$, and a larger $v_i$ again.
+- **A balanced slice stops both.** Drop the fixed radius and put each neuron where $c^2\lVert w_i\rVert_\Sigma^2 + c^{-2e}\lVert v_i\rVert^2$ is smallest ($e = 2$ for ReLU², 1 for SwiGLU), which is also the point weight decay pulls toward: $c^{2+2e} = e\lVert v_i\rVert^2 / \lVert w_i\rVert_\Sigma^2$. It is still a gauge slice, and applying it twice changes $c$ by less than $10^{-3}$. In 1500-step runs without weight decay the silent fraction dropped from up to 84% to at most 0.1%, and $\lVert v_i\rVert$ stayed near 2. The loss gap fell from 0.06–0.12 to 0.003–0.008. With weight decay 0.3, four of nine slice runs spiked, against one of three baselines.
+- **The slice hurts Muon.** On the small model Muon gained the most, 0.037, because a quarter of its neurons were silent. Matched Muon at 60M leaves about 3% silent in the first layer and at most 1% elsewhere. The balanced slice raises the first layer to 10–13% and costs 0.030 on every seed. A possible cause, untested: Muon's step has a fixed spectral size whatever the weight norm, so a neuron the slice shrinks takes a relatively larger step.
+- **A constraint that is not a gauge cost less than the gauges.** The Σ sphere on the SwiGLU gate changes the function and costs 0.004; the Σ sphere on the up projection leaves it unchanged and costs 0.010. The loss comes from how the projection changes the optimizer's trajectory, since the model can express the same functions either way.
+
+**Open problem.** On the small model a free slice helped every optimizer by 0.016–0.037. At 60M we found no slice that helps any optimizer. Our guess is that the small-model gains came mostly from bringing back silent or very quiet neurons. A tuned 60M run has almost none, so the projection perturbs the trajectory with little to repair. Experiments that would test this:
+
+- apply the slice only to neurons that fall silent, with a health gate as in the [dead-ReLU² post](reviving-dead-relu2-neurons.qmd), instead of to every neuron at every step;
+- transport the full dense$\otimes$dense PSGD state, including the down projection's factor (here only the neuron-axis factor and momentum are transported);
+- measure the slice in the PSGD preconditioner's metric instead of an EMA of Σ, so constraint and preconditioner share one group in the implementation and not only in the theory of §4;
+- run longer and at larger scale, where silent neurons are more common.
+
+## 10. Scope
+
+- The toy results (§8) are one small model (two layers, width 128), 2500 steps, one dataset. The 60M runs (§9) are 5000 steps, three seeds for most arms and two for some, without retuning learning rate or weight decay per slice.
+- Learning rates were swept over a factor of 4 per optimizer and selected on one seed; preconditioner learning rates, momentum and the EMA rate of $\Sigma$ were not retuned per slice.
+- Differences below about 0.008 (two standard errors) are not resolved. The two best arms are such a pair.
+- State transport was implemented for PSGD's neuron-axis factor and momentum under row rescalings only. Σ-Sinkhorn and the doubly hyperball also rescale columns, and no arm transports state under the attention gauges.
+- The evenness statistics are measured on one fixed validation batch.
+
+Credits: the S-sphere view of BatchNorm is Kohler, Daneshmand, Lucchi and Zhou (AISTATS 2019); the normalization and whitening groups as preconditioners are Li (2018); the ReLU² row-plus-spectral picture is Thomas Pethick's, via the [symmetry post](symmetry-compatible-is-psgd.qmd).
+
+## Reproducing
+
+[`exp_dead_neurons.py`](../src/implementations/exp_dead_neurons.py) runs every arm: `run ARM INIT LR SEED [ball=row|sigma|csigma|double|ssink|ortho|sortho] [ballout=1] [gain=1] [aff=1] [tr=1] [attn=bal|sbal|sbalrot|qortho]`, with `ARM` one of `adamw`, `muon`, `kron`, `kron_inf`, `plus_li` (with `grp=dense|scan|tri`), and `DN_ACT=1` to record the loudness and weight statistics. Li's sparse groups are the `tri` and `scan` factor types in [`psgd_plus.py`](../src/implementations/psgd_plus.py). [`analyze_gauge_slices.py`](../src/implementations/analyze_gauge_slices.py) applies the selection protocol, prints the tables and draws the figures (`--plot`).
