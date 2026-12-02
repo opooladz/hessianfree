@@ -1,0 +1,129 @@
+---
+title: "SOAP, KL-SOAP and PSGD: One Target, Three Estimators"
+author: "HessianFree"
+date: "2026-12-01"
+description: "Khona et al.'s KL-SOAP makes SOAP practical for pretraining by tracking KL-Shampoo's factors with one QR step per step. Its factors share PSGD's mode-whitening fixed point. On a 60M decoder it beats the original SOAP order on every seed, a one-line initialization fix gains 0.005 more, and it ties PSGD fitted to Li's criterion with Nesterov momentum."
+categories: ["Shampoo & SOAP", "Benchmarks"]
+image: "../assets/images/soap_klsoap_psgd.png"
+image-alt: "Validation loss at 5k steps per seed for matched Muon, KL-Shampoo, SOAP, KL-SOAP, KL-SOAP with an RMS start, PSGD EQ, and PSGD EQ with Nesterov momentum"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: false
+    toc: true
+    toc-depth: 2
+citation:
+  id: "pooladzandi2026soap"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The short version
+
+SOAP ([Vyas et al., 2024](https://arxiv.org/abs/2409.11321)) runs Adam in the eigenbasis of Shampoo's Kronecker factors. KL-SOAP ([Khona et al., 2026](https://arxiv.org/abs/2607.20548)) swaps those factors for KL-Shampoo's and refreshes the basis with one QR power-iteration step on every optimizer step, after the current gradient has entered the factors. I ported the reference code ([NVIDIA Emerging-Optimizers](https://github.com/NVIDIA-NeMo/Emerging-Optimizers)) to the 60M-parameter benchmark used across this blog and ran it against the same baselines.
+
+- **Same target as PSGD's default.** KL-SOAP's factor recursion is the KL-Shampoo EMA, whose fixed point is the Kronecker mode-whitening point that `psgd.py`'s default chart also converges to ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd)). What KL-SOAP adds is a diagonal Adam scale inside that point's eigenbasis, the $Q^\top\Sigma Q$ shape of the [diagonal-between-Kronecker-factors post](diagonal-between-the-triangles.qmd).
+- **The paper's changes help.** Over three seeds at 5k steps KL-SOAP reaches 2.9383 ± 0.0019 against 2.9412 ± 0.0004 for the original SOAP order, better on every seed (−0.0030 ± 0.0020 paired).
+- **The reference initialization stalls the basis.** Starting the eigenvalue estimates at zero makes the first gradient enter the factors with weight about $1/\epsilon=10^8$, and on square matrices the tracked basis then lags for 100–200 steps. Starting them at the gradient's RMS gives 2.9334 ± 0.0027, better on every seed (−0.0049 ± 0.0029 paired).
+- **PSGD matches it.** PSGD fitted to Li's criterion (`dQ="EQ"`, dense factors) with Nesterov momentum reaches 2.9333 ± 0.0029, level with the fixed KL-SOAP, and both are ahead of KL-Shampoo (2.9414) and matched Muon (2.9427). At 20k steps KL-SOAP (2.8152) ties PSGD-EQ without Nesterov (2.8146); with Nesterov, PSGD-EQ reaches 2.8112, ahead of KL-SOAP on every seed.
+
+![Validation loss at 5000 steps, three seeds each (dots), with the mean (bar). PSGD arms in red. Same model, data order and schedule for every arm.](../assets/images/soap_klsoap_psgd.png){fig-alt="Dot plot of validation loss per seed for seven optimizers; PSGD EQ with Nesterov and KL-SOAP with an RMS start are lowest, near 2.933"}
+
+## What KL-SOAP does
+
+For a matrix gradient $G\in\mathbb R^{m\times n}$, KL-SOAP keeps two Kronecker factors $L$ and $R$, their tracked eigenbases $Q_L,Q_R$ and eigenvalue estimates $\lambda_L,\lambda_R$, and Adam's two moments in the rotated coordinates. With $\hat b_t$ the bias-corrected EMA weight, each step updates
+
+$$
+L_t=\hat b_tL_{t-1}+\tfrac{1-\hat b_t}{n}\,G_t\,Q_R\operatorname{diag}(\lambda_R)^{-1}Q_R^\top G_t^\top,\qquad
+R_t=\hat b_tR_{t-1}+\tfrac{1-\hat b_t}{m}\,G_t^\top Q_L\operatorname{diag}(\lambda_L)^{-1}Q_L^\top G_t,
+$$
+
+with each $\lambda$ clamped below at $\epsilon=10^{-8}$. It then refreshes each basis by one QR power-iteration step, $Q\leftarrow\operatorname{qr}(LQ)$ (an eigendecomposition at step 1), sets $\lambda=\operatorname{diag}(Q^\top LQ)$, rotates the first moment into the new basis, and takes a bias-corrected Adam step there. The original SOAP differs in three places: Shampoo's statistics $GG^\top$ and $G^\top G$ instead of the KL forms, a basis refreshed every 10 steps by eigendecomposition, and a refresh computed before the current gradient enters the factors.
+
+The KL factor recursion is exactly the KL-Shampoo EMA, so its fixed point is KL-Shampoo's: the Kronecker mode-whitening point, the fixed point of Li's whitening flow in the QEQ-family charts ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd), §3). It is not the minimizer of Li's own criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$ over the Kronecker family unless the gradient covariance is a Kronecker product. The Adam denominator on top is a diagonal in the Kronecker eigenbasis, the class $P=Q^\top\Sigma Q$ with $Q$ orthogonal Kronecker and $\Sigma$ a full diagonal.
+
+## The benchmark
+
+The model is the Qwen3-style decoder used throughout this blog: width 512, 8 layers, 8 heads, FFN 1536, 60M parameters, FineWeb-Edu, 262k tokens per step, 5% warm-up then cosine, one TPU v5p chip per run. Only the hidden matrices change optimizer; embeddings, head and vectors use AdamW. Every arm uses the same data order per seed and no weight decay. KL-SOAP uses the paper's betas (0.9, 0.95), shampoo beta 0.95, $\epsilon=10^{-8}$ and no update clip. Its learning rate on seed 0 is interior: $10^{-3}$: 2.9619, $2\times10^{-3}$: 2.9415, $4\times10^{-3}$: 2.9382, $8\times10^{-3}$: 2.9415.
+
+**5000 steps, three seeds.**
+
+| Hidden-matrix optimizer | val loss (mean ± sd) | per seed | s/step |
+|---|---|---|---|
+| PSGD Kron, `dQ="EQ"`, dense, Nesterov momentum (ν = 0.95) | **2.9333 ± 0.0029** | 2.9299 / 2.9349 / 2.9351 | 0.63 |
+| KL-SOAP, RMS start | **2.9334 ± 0.0027** | 2.9304 / 2.9355 / 2.9343 | 0.70 |
+| PSGD Kron, `dQ="EQ"`, dense, EMA momentum | 2.9382 ± 0.0010 | 2.9376 / 2.9376 / 2.9394 | 0.63 |
+| KL-SOAP, reference start | 2.9383 ± 0.0019 | 2.9382 / 2.9402 / 2.9364 | 0.70 |
+| SOAP, original order | 2.9412 ± 0.0004 | 2.9408 / 2.9414 / 2.9415 | 0.70 |
+| KL-Shampoo (debiased EMA, eigh every 10 steps) | 2.9414 ± 0.0053 | 2.9462 / 2.9357 / 2.9423 | 0.94 |
+| Muon, matched recipe (Nesterov + ANVIL II multiplier) | 2.9427 ± 0.0019 | 2.9406 / 2.9431 / 2.9442 | 0.62 |
+
+Paired by seed:
+
+- KL-SOAP minus the original SOAP order is −0.0026, −0.0012, −0.0051 (−0.0030 ± 0.0020).
+- The RMS start minus the reference start is −0.0078, −0.0047, −0.0021 (−0.0049 ± 0.0029).
+- PSGD-EQ with Nesterov minus KL-SOAP with the RMS start is −0.0005, −0.0006, +0.0008: a tie.
+
+Nesterov momentum here means stepping on $0.95\,m_t+0.05\,g_t$ with $m_t$ the EMA. Xi-Lin Li suggested a decoupled variant with a smaller second coefficient ($0.8\,m_t+0.2\,g_t$); on this benchmark it was worse than plain EMA (2.9403 and 2.9408 on seeds 0 and 2, with a loss spike to 3.2488 on seed 1), and its learning-rate grid on seed 0 is interior (2.9433, 2.9403, 2.9505 at $2$, $4$, $8\times10^{-3}$).
+
+**20000 steps.** KL-SOAP at the same settings reaches 2.8141, 2.8158 and 2.8158 (2.8152 ± 0.0010). PSGD-EQ with EMA momentum reaches 2.8146 ± 0.0007, so KL-SOAP ties it (+0.0006 ± 0.0004 paired). PSGD-EQ with Nesterov momentum reaches 2.8124, 2.8089 and 2.8123 (2.8112 ± 0.0020), ahead of KL-SOAP on every seed (−0.0040 ± 0.0026 paired) and level with KL-Shampoo's 2.8122 ± 0.0010 (−0.0010 ± 0.0017). KL-SOAP with the RMS start at 20k is not in yet.
+
+**Weight decay.** With decoupled weight decay 0.1, KL-SOAP reaches 2.9213 on seed 0, 0.017 better than without. No other arm in these tables uses weight decay, so that number is not a comparison; the same weight decay on PSGD and matched Muon is being run.
+
+## What the paper's changes buy
+
+Single-seed ablations at $4\times10^{-3}$, seed 0 (KL-SOAP 2.9382; seed spread about ±0.002):
+
+| change from KL-SOAP | val loss |
+|---|---|
+| plain SOAP statistics ($GG^\top$, $G^\top G$) | 2.9424 |
+| basis refreshed every 10 steps | 2.9459 |
+| basis refreshed before the current gradient enters (stale) | 2.9366 |
+| all three: the original SOAP order | 2.9408 (2.9412 ± 0.0004 over three seeds) |
+
+The per-step refresh carries most of the gain on its own. The KL statistics help by about 0.004 on this seed. Using the current gradient in the refresh made no measurable difference. The three changes do not add: together they are worth 0.003 over three seeds, less than the refresh alone on seed 0.
+
+## The initialization stall
+
+The reference code starts $\lambda_L=\lambda_R=0$. At step 1 the clamp makes the inverse $\epsilon^{-1}=10^8$, so the first gradient enters $L$ and $R$ with that weight and dominates the factors until the EMA forgets it at rate 0.95 per step. On a rectangular matrix the rank-deficient factor's null directions keep $\lambda$ at the clamp and the inverse large, which corrects the imbalance within a few steps. On a square matrix nothing does.
+
+A float64 simulation on a frozen power-law gradient stream measures how well the top-8 tracked left basis matches the true one (mean cosine of principal angles, median over five seeds; [`exp_klsoap_init.py`](../src/implementations/exp_klsoap_init.py), [`klsoap_init.json`](../assets/images/klsoap_init.json)):
+
+| shape, gradient scale | start | step 50 | step 100 | step 200 | step 400 |
+|---|---|---|---|---|---|
+| 96×96, 0.01 | zero (reference) | 0.557 | 0.552 | 0.755 | 0.988 |
+| 96×96, 0.01 | RMS | 0.618 | 0.848 | 0.974 | 0.988 |
+| 96×96, $10^{-5}$ | zero (reference) | 0.661 | 0.951 | 0.981 | 0.988 |
+| 96×96, $10^{-5}$ | RMS | 0.926 | 0.983 | 0.980 | 0.988 |
+| 64×192, 0.01 | zero (reference) | 0.989 | 0.995 | 0.995 | 0.996 |
+
+Starting $\lambda$ at the root-mean-square of the first gradient removes most of the stall on square matrices and changes nothing on rectangular ones. The model's attention matrices are 512×512, and on the language model the fix is worth 0.0049 at 5k steps over three seeds.
+
+## One claim that does not survive averaging
+
+The paper motivates the KL factors by conditioning (its Eq. 13): the KL factor's condition number is the square root of Shampoo's. For a single gradient $G=USV^\top$ that is exact. Shampoo's factor is $GG^\top=US^2U^\top$, and the KL factor with $R=(G^\top G)^{1/2}$ (pseudo-inverse $R^+$ when $G$ lacks full column rank) is $GR^+G^\top=USU^\top$. For an average over many gradients it fails. On a matrix-normal population $G=A^{1/2}ZB^{1/2}$, Shampoo's left factor is $\mathbb E[GG^\top]=\operatorname{tr}(B)\,A$, and at the fixed point $R\propto B$ the KL factor is $\mathbb E[GB^{-1}G^\top]=n\,A$. Both are multiples of $A$ and have the same condition number. Lean: [`KLSoapMoments.lean`](../lean-proofs/PsgdProofs/KLSoapMoments.lean).
+
+## Cost
+
+KL-SOAP replaces KL-Shampoo's periodic eigendecompositions with one QR step per step and costs 0.70 s/step here, against 0.94 for KL-Shampoo, 0.63 for PSGD-EQ and 0.62 for Muon. Its state per matrix is the two factors, their two bases and Adam's two moments, about 6.8M numbers for a 512×1536 matrix, roughly three times PSGD-EQ's triangular factors plus momentum.
+
+## Protocol
+
+Harness: `tpu_bench/lm.py`. KL-SOAP is arm `div_klsoap` in `tpu_bench/jdiv.py`, a JAX port of the reference `rekls.py`/`soap.py`; in float64 on a full-rank square case it matches a numpy transcription of the reference to $4\times10^{-8}$ in every mode. Ablation flags: `--sp_kl 0` (plain statistics), `--sp_freq 10`, `--sp_stale 1`, `--sp_init rms`. PSGD-EQ is arm `div_li` with `--dv_fit grad --dv_lrp 0.3`, and Nesterov is `--dv_nest_nu 0.95`. The KL-SOAP and PSGD momentum numbers are in [`tpu_div_summary.json`](../assets/images/tpu_div_summary.json) under `klsoap` and `momentum_5k`, the KL-Shampoo, PSGD-EQ and timing baselines under `5k`, `20k_3seeds` and `step_s`, and matched Muon in [`tpu_anvil_runs.json`](../assets/images/tpu_anvil_runs.json) under `matched_5k_no_decay`. Figure: [`exp_soap_figure.py`](../src/implementations/exp_soap_figure.py). Means are over seeds 0–2 with sample standard deviations; paired differences use the same seeds.
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Khona, M., et al. (2026). SOAP, Muon, and beyond: Pushing LLM pretraining scales. [arXiv:2607.20548](https://arxiv.org/abs/2607.20548). Code: [NVIDIA-NeMo/Emerging-Optimizers](https://github.com/NVIDIA-NeMo/Emerging-Optimizers).
+
+Vyas, N., et al. (2024). SOAP: Improving and stabilizing Shampoo using Adam. [arXiv:2409.11321](https://arxiv.org/abs/2409.11321).
+
+Lin, W., Lowe, S. C., Dangel, F., Eschenhagen, R., Xu, Z., & Grosse, R. B. (2025). Understanding and improving Shampoo and SOAP via Kullback–Leibler minimization. [arXiv:2509.03378](https://arxiv.org/abs/2509.03378).
+
+Li, X. (2024). Stochastic Hessian fittings with Lie groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Gupta, V., Koren, T., & Singer, Y. (2018). Shampoo: Preconditioned stochastic tensor optimization. *ICML*.

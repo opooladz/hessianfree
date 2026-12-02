@@ -1,0 +1,609 @@
+---
+title: "Streaming SVD After Parts 3–5: Efficiency, Gauge, and Constraint Tracking"
+author: "HessianFree"
+date: "2026-03-22"
+date-modified: "2026-11-28"
+description: "Su's later streaming-Muon posts change the compute story, explain QR as a stabilizing gauge, and broaden streaming into online constraint correction. I check the claims, compare with one-sided whitening PSGD, and add local stress tests."
+categories: ["Implementation"]
+image: "../assets/images/streaming_svd_thumbnail.png"
+image-alt: "Matrix singular vectors and an online optimization trajectory illustrating geometry tracking"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026streaming"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## Summary
+
+Su Jianlin's five-part streaming-Muon series ([Part 1](https://kexue.fm/archives/11654), [2](https://kexue.fm/archives/11673), [3](https://kexue.fm/archives/11697), [4](https://kexue.fm/archives/11710), [5](https://kexue.fm/archives/11719)) replaces Muon's Newton–Schulz polar step with a block-power SVD tracker whose basis is carried across optimizer steps. The main points:
+
+1. For a frozen full-rank matrix, the streamed SVD and one-sided whitening PSGD have the same target, the polar factor, up to a known scalar; their states and dynamics differ.
+2. Part 3 makes the tracker cheap: inside the basis update, tall $O(nm^2)$ work drops from four operations to one.
+3. Part 4 explains intermediate QR/SCQR as a right-triangular gauge that keeps raw matrix powers from overflowing or collapsing.
+4. Part 5 turns "streaming" into a schedule: when a target drifts slowly, carry an iterative correction (a basis, parameter correction, top singular mode, or dual variable) through training instead of restarting a full solve.
+
+I also test where each piece breaks (SCQR conditioning, reassociation in finite precision, the cubic Stiefel basin, one-mode clipping) and where carried PSGD is the better or worse tracker.
+
+## Parts 1–2: the basic streamed SVD
+
+For a tall momentum matrix $M_t\in\mathbb R^{n\times m}$ with $n\ge m$, the basic method carries an approximate right singular basis $V_t$:
+
+$$
+M_t=\beta M_{t-1}+G_t,
+\qquad
+V_t=\operatorname{QR}\!\left(M_t^\top\operatorname{ColNorm}(M_tV_{t-1})\right).
+$$
+
+It then forms approximate spectral factors
+
+$$
+U_t=\operatorname{ColNorm}(M_tV_t),
+\qquad
+\widehat\Sigma_t=\operatorname{diag}(U_t^\top M_tV_t),
+\qquad
+X_t=U_tV_t^\top.
+$$
+
+Part 1 reports training curves close to its Newton–Schulz baseline. My experiments use this Part-1-style teaching baseline, not Su's optimized Part 3:
+
+```python
+def colnorm(X, eps=1e-12):
+    return X / (np.linalg.norm(X, axis=0, keepdims=True) + eps)
+
+def part1_streaming_step(M, V_prev):
+    A = M.T @ colnorm(M @ V_prev)
+    V, _ = np.linalg.qr(A, mode="reduced")
+    U = colnorm(M @ V)
+    return V, U @ V.T
+```
+
+## Part 3: the cost model changes
+
+Parts 2–3 favor a double-orthogonalization update
+
+$$
+V_t=\operatorname{QR}\!\left(M_t^\top\operatorname{QR}(M_tV_{t-1})\right),
+$$
+
+implemented with shifted Cholesky QR (SCQR):
+
+$$
+R^\top R=A^\top A+\delta I,
+\qquad
+Q=AR^{-1},
+$$
+
+and falls back to a framework QR if Cholesky fails or the result is non-finite. Larger $\delta$ makes Cholesky more reliable and $Q$ less orthogonal.
+
+### The original two-SCQR pipeline
+
+Suppressing the time index,
+
+$$
+\begin{aligned}
+C &= MV, \\
+R_1^\top R_1 &= C^\top C+\delta_1 I, \\
+Q_1 &= CR_1^{-1}, \\
+D &= M^\top Q_1, \\
+R_2^\top R_2 &= D^\top D+\delta_2 I, \\
+V^+ &= DR_2^{-1}.
+\end{aligned}
+$$
+
+Inside this basis update, $MV$, $C^\top C$, $CR_1^{-1}$, and $M^\top Q_1$ are four $O(nm^2)$ operations.
+
+### Part 3's reordered pipeline
+
+Associativity moves the large work to one Gram product:
+
+$$
+\begin{aligned}
+A &= (M^\top M)V, \\
+R_1^\top R_1 &= V^\top A+\delta_1 I, \\
+B &= AR_1^{-1}, \\
+R_2^\top R_2 &= B^\top B+\delta_2 I, \\
+V^+ &= BR_2^{-1}.
+\end{aligned}
+$$
+
+The identity is simply
+
+$$
+M^\top(MVR_1^{-1})=(M^\top M)VR_1^{-1}.
+$$
+
+After $M^\top M$, every operation is on $m\times m$ matrices. Forming $U$ and the output $UV^\top$ adds two more tall operations, so a full step has roughly three tall products plus $O(m^3)$ small work. The reassociation is exact (checked in Lean), but in finite precision the reordered program materializes $M^\top M$, whose condition number is $\kappa_2(M)^2$.
+
+### The shift is a heuristic, not a theorem
+
+For $H=A^\top A\succeq0$ and $\delta>0$,
+
+$$
+\kappa(H+\delta I)
+=\frac{\lambda_{\max}(H)+\delta}{\lambda_{\min}(H)+\delta}
+\le 1+\frac{\lambda_{\max}(H)}{\delta}.
+$$
+
+Choosing $\delta\ge\epsilon\lambda_{\max}(H)$ caps this at $1+1/\epsilon$. Part 3 argues that an aligned cached basis makes the first Gram entry approximate $\lambda_{\max}$, so it uses
+
+$$
+\delta=\epsilon H_{00},
+\qquad \epsilon=10^{-7}.
+$$
+
+A cold start, drift, or a misordered basis can make $H_{00}$ underestimate $\lambda_{\max}(H)$: with $H=\operatorname{diag}(10^{-8},1)$ and $\epsilon=10^{-3}$, the $H_{00}$ rule produces condition number about $9.99\times10^7$, not the nominal 1001.
+
+```python
+def solve_right(A, R):
+    return np.linalg.solve(R.T, A.T).T  # A @ inv(R), without forming inv(R)
+
+def shift(H, eps=1e-7):
+    return H + eps * H[0, 0] * np.eye(H.shape[0])
+
+def part3_v_step(M, V, eps=1e-7):
+    A = (M.T @ M) @ V
+    try:
+        R1 = np.linalg.cholesky(shift(V.T @ A, eps)).T
+        B = solve_right(A, R1)
+        R2 = np.linalg.cholesky(shift(B.T @ B, eps)).T
+        V_new = solve_right(B, R2)
+        if not np.isfinite(V_new).all():
+            raise FloatingPointError
+        return V_new
+    except (np.linalg.LinAlgError, FloatingPointError):
+        return np.linalg.qr(A, mode="reduced")[0]
+```
+
+Part 3 gives no hardware table, fallback-rate study, or training ablation, and a non-finiteness fallback misses a finite, poorly orthogonal result. "Near Newton–Schulz efficiency" is Su's conclusion; I have not reproduced it.
+
+## Part 4: QR is a stabilizing gauge
+
+Let $H=A^\top A$ for a fixed full-column-rank $A$, and consider exact orthogonal iteration
+
+$$
+V_t=\operatorname{QR}(HV_{t-1}),
+\qquad V_0=I.
+$$
+
+If $HV_{t-1}=V_tR_t$, then
+
+$$
+V_t=H^tR_1^{-1}R_2^{-1}\cdots R_t^{-1}.
+$$
+
+With the SVD $A=U\Sigma\bar V^\top$, Part 4 rewrites the iterate as
+
+$$
+V_t=\bar V B_tC_t,
+\qquad
+B_t=\Sigma^{2t}\bar V^\top\Sigma^{-2t},
+\qquad
+C_t=\Sigma^{2t}R_1^{-1}\cdots R_t^{-1},
+$$
+
+where $C_t$ is upper triangular and
+
+$$
+(B_t)_{ij}=\bar V_{ji}\left(\frac{\sigma_i}{\sigma_j}\right)^{2t}.
+$$
+
+For $\sigma_1>\cdots>\sigma_m>0$, entries below the diagonal decay, and right multiplication by an invertible upper-triangular matrix preserves the ordered QR flag of a full-column-rank input, up to column signs,
+
+$$
+\operatorname{QR}(XT)\sim\operatorname{QR}(X).
+$$
+
+Intermediate QR thus picks stable representatives of the same flag, where raw $H^t$ would overflow or collapse.
+
+### Two qualifications
+
+First, the initial flag must be nondegenerate, not just the spectrum separated:
+
+$$
+H=\operatorname{diag}(1,4),\qquad V_0=I
+$$
+
+has distinct eigenvalues, yet positive-diagonal QR returns $V_t=I$ forever instead of the descending-order permutation. Second, repeated singular values make individual vectors non-identifiable, but the invariant subspace and $UV^\top$ can remain well defined.
+
+### What SCQR "nonaccumulation" means
+
+For shifted Cholesky QR,
+
+$$
+R^\top R=X^\top X+\delta I,
+\qquad \widetilde Q=XR^{-1},
+$$
+
+so
+
+$$
+\widetilde Q^\top\widetilde Q
+=I-\delta R^{-\top}R^{-1}.
+$$
+
+$\widetilde Q$ is not orthogonal when $\delta>0$, but it is still $X$ times an invertible upper-triangular matrix, so a later exact QR recovers the same flag. In that exact-algebra sense shift bias does not accumulate; this does not remove roundoff, certify the final shifted step, or prove tracking under drift.
+
+## Part 5: streaming becomes a general schedule
+
+Part 5's larger idea is:
+
+> If an iterative correction targets a slowly changing object, perform a small number of correction steps per training step and carry the progress through time.
+
+### One streaming Stiefel correction
+
+For full-column-rank $W\in\mathbb R^{n\times m}$, the nearest Stiefel point in Frobenius norm is the polar factor:
+
+$$
+\widetilde W_t=W_{t-1}-\eta\Phi_t,
+\qquad
+W_t=\operatorname{msign}(\widetilde W_t).
+$$
+
+When the tentative point stays close to the manifold, Part 5 proposes one cubic Newton–Schulz correction instead of a full solve:
+
+$$
+W_t=\frac32\widetilde W_t-\frac12\widetilde W_t\widetilde W_t^\top\widetilde W_t
+=\frac12\widetilde W_t(3I-\widetilde W_t^\top\widetilde W_t).
+$$
+
+With
+
+$$
+E=\widetilde W_t^\top\widetilde W_t-I,
+$$
+
+one has
+
+$$
+W_t^\top W_t-I=-\frac34E^2+\frac14E^3.
+$$
+
+A small Gram defect becomes second order. In my reading (not Part 5's), the map is a gradient step of size $1/2$ on
+
+$$
+c_{\mathrm{St}}(W)=\frac14\lVert W^\top W-I\rVert_F^2,
+\qquad
+\nabla c_{\mathrm{St}}(W)=W(W^\top W-I).
+$$
+
+It is local, not a projection: zero singular values cannot be repaired, and convergence needs a basin (below).
+
+### One top-mode spectral hammer
+
+Exact $\operatorname{mclip}$ sets every singular value above one to one. Part 5 instead estimates a leading singular triplet by a few vector power iterations,
+
+$$
+v\leftarrow\frac{W^\top Wv}{\lVert W^\top Wv\rVert},
+\qquad
+\sigma_1=\lVert Wv_1\rVert,
+\qquad
+u_1=\frac{Wv_1}{\sigma_1},
+$$
+
+and applies one rank-one correction
+
+$$
+W^+=W-[\sigma_1-1]_+u_1v_1^\top.
+$$
+
+With an exact triplet this fixes one offending singular value, so it equals $\operatorname{mclip}$ only when at most one exceeds one. For a simple top singular value it is a unit gradient step on
+
+$$
+c_{\mathrm{spec}}(W)=\frac12[\sigma_{\max}(W)-1]_+^2,
+\qquad
+\nabla c_{\mathrm{spec}}(W)=[\sigma_1-1]_+u_1v_1^\top.
+$$
+
+At a repeated top value it is a selected subgradient step. Power iteration adds initialization, gap, and tracking error; carrying $v$ across steps in my experiment is my choice, since Part 5 does not specify it. Su relates the rule to the "Spectral Hammer" of Newhouse et al. (2025). Part 5 also proposes carried dual updates for constrained steepest descent and MoE balancing, without code, timing, training curves, or convergence theorems; I test only the one-step maps and a moving top-mode tracker.
+
+## A common right action
+
+The streamed output (an optimizer direction) and the Part-5 maps (state corrections $W^+=WP$) all factor as a matrix times a structured right factor. For the idealized exact-column-normalization output, let $v_i$ be the columns of an invertible cached frame $V$ and define
+
+$$
+D=\operatorname{diag}(\lVert Mv_1\rVert,\ldots,\lVert Mv_m\rVert).
+$$
+
+If $M$ has full column rank, then $D\succ0$, column normalization is $U=MVD^{-1}$, and
+
+$$
+UV^\top=MP_V,
+\qquad
+P_V=VD^{-1}V^\top\succ0.
+$$
+
+With column-major vectorization,
+
+$$
+\operatorname{vec}(UV^\top)
+=(P_V\otimes I_n)\operatorname{vec}(M).
+$$
+
+So the streamed direction is an SPD preconditioner applied to the momentum, even before the frame is orthogonal. That alone says little, since any direction with positive inner product with $\operatorname{vec}(M)$ has this form; the content is that $P_V\otimes I_n$ is one-sided, built from the cached frame and column norms, with the whitening fixed point below as its frozen limit. It does not make the recurrence that creates $V_t$ Li-criterion PSGD.
+
+The right factors of the Part-5 maps, writing the tentative parameter as $W$, are:
+
+| map | exact right-action factor $P$ in $W^+=WP$ | positivity and limitation |
+|---|---|---|
+| cubic Stiefel step | $P_c=\tfrac12(3I-W^\top W)$ | $P_c\succ0$ iff $\lVert W\rVert_2<\sqrt3$; outside that domain the right factor loses positivity |
+| one hammer, unit $v$, $\sigma=\lVert Wv\rVert>1$ | $P_h=I-(1-1/\sigma)vv^\top$ | $P_h\succ0$; it rescales only the selected direction and can miss other violations |
+| exact `mclip`, $W=U\Sigma V^\top$ | $P_{\mathrm{clip}}=V\operatorname{diag}(p_i)V^\top$, $p_i=\min(1,1/\sigma_i)$ for $\sigma_i>0$ and $p_i=1$ at zero | $P_{\mathrm{clip}}\succ0$ and acts on every mode |
+
+Positivity of the cubic factor ends at $\sqrt3$, but the contraction boundary is elsewhere: for one mode, $e=\sigma^2-1$ obeys $e^+=\tfrac14e^2(e-3)$, so every $0<\sigma<\sqrt5$, $\sigma\ne1$, shrinks the Gram defect, $\sigma=\sqrt5$ is neutral, and larger values expand it. The out-of-basin test below uses $\sigma_{\max}=2.5>\sqrt5$, so this predicts its worsening.
+
+## The PSGD comparator
+
+My comparator is the one-sided whitening fitter that Li (2024, v5) and his reference code label $Q^{0.5}\mathcal E Q^{1.5}$. It carries $P_t=Q_t^\top Q_t$ and, suppressing the small randomized damping probe inside the fitted statistic, uses
+
+$$
+\mathcal E_t=(P_tG_t)(P_tG_t)^\top,
+\qquad
+Q_{t+1}=Q_t-\frac{\mu}{L_t}(\mathcal E_t-nI)Q_t,
+$$
+
+followed by a small Procrustes gauge correction, where $L_t$ is a running norm estimate, and applies $P_tG_t$ ([`run_experiments.py`](../src/implementations/run_experiments.py) has the exact ordering).
+
+## The frozen polar target is the same
+
+For a frozen full-column-rank $M\in\mathbb R^{n\times m}$, PSGD's one-sided whitening criterion applied to $G=M^\top\in\mathbb R^{m\times n}$ has fixed point
+
+$$
+P^*=\sqrt n\,(M^\top M)^{-1/2}.
+$$
+
+Therefore
+
+$$
+(P^*G)^\top
+=\sqrt n\,M(M^\top M)^{-1/2}
+=\sqrt n\,\operatorname{msign}(M).
+$$
+
+This is equality of frozen, full-rank targets up to a scalar, not of online trajectories, rates, cost, or noise response: a carried PSGD state whitens $\mathbb E[GG^\top]$, it does not polarize every drifting realization. For rank-deficient $M$ the unregularized criterion has no finite minimizer in null directions, and the Moore–Penrose polar action is only a damped or range-restricted limit.[^polar-id]
+
+[^polar-id]: For a tall full-column-rank $M$, the right form $M(M^\top M)^{-1/2}$ is well defined. The ordinary-inverse identity with $(MM^\top)^{-1/2}M$ requires the square full-rank case; rectangular left-hand forms use support-restricted pseudoinverses.
+
+| method | persistent state | dominant dense work | exposes spectrum? | main numerical risks |
+|---|---:|---|---|---|
+| Part-1 baseline | $V\in\mathbb R^{m\times m}$ | repeated tall products + framework QR | approximate full spectrum | orthogonality and basis lag |
+| Part-3 streamed SVD | $V\in\mathbb R^{m\times m}$ | one tall Gram in `v_step`, small Cholesky/solves, output products | approximate full spectrum | Gram conditioning, shift bias, fallback, drift |
+| PSGD $Q^{0.5}\mathcal E Q^{1.5}$ | $Q\in\mathbb R^{m\times m}$ | matrix products + gauge correction | no | conditioning, damping, fitting lag, gauge drift |
+| Part-5 top-mode hammer | optional $v\in\mathbb R^m$ | $k$ matrix–vector power steps + rank-one update | only leading mode | gap, initialization, missed violating modes |
+
+Operation counts do not determine wall-clock order.
+
+## Tracking benchmarks
+
+Every streamed-SVD number here uses the Part-1 teaching baseline, not Part 3, on identical streams. The score is relative Frobenius error
+
+$$
+\frac{\lVert \widehat X_t-\operatorname{polar}(M_t)\rVert_F}
+{\lVert\operatorname{polar}(M_t)\rVert_F}.
+$$
+
+Scores are over 20 held-out seeds, with paired 95% intervals for "baseline minus PSGD" (Protocol box). These are synthetic tracking results, not training results. The first three subsections use Gaussian matrices, which have single-digit condition numbers; the last prescribes $\kappa$ from 10 to $10^4$.
+
+### Fixed matrices
+
+With one baseline update per step over 100 steps:
+
+| Matrix size | Part-1 baseline | PSGD $Q^{0.5}\mathcal E Q^{1.5}$ | paired gap, 95% CI |
+|---|---:|---:|---:|
+| $64\times32$ | $1.49\times10^{-3}$ | $6.71\times10^{-10}$ | $[0.00121,\ 0.00177]$ |
+| $128\times64$ | $2.28\times10^{-3}$ | $6.56\times10^{-10}$ | $[0.00214,\ 0.00243]$ |
+
+The one-step baseline is still converging at step 100.
+
+![Fixed, well-conditioned 64 by 32 matrix: PSGD reaches error below one billionth while the one-step Part-1 baseline remains near one thousandth at step 100.](../assets/images/exp_fixed_64x32.png){fig-alt="Polar-factor tracking error over one hundred steps for a fixed 64 by 32 matrix"}
+
+### Drifting and noisy matrices
+
+One update per step each, PSGD lightly tuned, not compute-matched; noisy rows are scored against the clean polar factor.
+
+| setting | Part-1 baseline, $k=1$ | PSGD | paired gap, 95% CI |
+|---|---:|---:|---:|
+| $64\times32$, 5% drift | 0.132 | 0.123 | $[0.00644,\ 0.01091]$ |
+| $128\times64$, 5% drift | 0.135 | 0.120 | $[0.01302,\ 0.01615]$ |
+| $64\times32$, 10% drift | 0.168 | 0.152 | $[0.01380,\ 0.01747]$ |
+| $64\times32$, 15% drift | 0.191 | 0.185 | $[0.00379,\ 0.00794]$ |
+| $64\times32$, 5% drift + noise | 0.636 | 0.607 | $[0.02874,\ 0.03024]$ |
+| $128\times64$, 5% drift + noise | 0.635 | 0.606 | $[0.02913,\ 0.02981]$ |
+
+![Drifting 64 by 32 matrix: one baseline update per step against one PSGD update per step.](../assets/images/exp_drift5pct_64x32.png){fig-alt="Polar-factor tracking error for a drifting 64 by 32 matrix"}
+
+![Noisy drifting 64 by 32 matrix, scored against the clean polar factor.](../assets/images/exp_noisy_drift_64x32.png){fig-alt="Polar-factor tracking error for a drifting noisy 64 by 32 matrix"}
+
+### Iteration budget and compute
+
+[`exp_streaming_frontier.py`](../src/implementations/exp_streaming_frontier.py) runs the baseline with $k=1,\dots,5$ steps and PSGD with $k=1,\dots,4$ updates per observation, tuned per size, drift and $k$. Cost is $k$ times the single-threaded NumPy time of one update ($105\,\mu$s baseline and $304\,\mu$s PSGD at $64\times32$; 2.98 ms and 4.23 ms at $512\times128$).
+
+| setting | baseline $k=1$ | $k=3$ | $k=5$ | PSGD $k=1$ | PSGD $k=2$ | PSGD $k=4$ |
+|---|---:|---:|---:|---:|---:|---:|
+| $64\times32$, 5% drift | 0.132 | 0.063 | 0.043 | 0.083 | 0.0117 | 0.00030 |
+| $64\times32$, 10% drift | 0.168 | 0.080 | 0.053 | 0.134 | 0.0222 | 0.00130 |
+| $64\times32$, 15% drift | 0.191 | 0.090 | 0.059 | 0.168 | 0.0352 | 0.00234 |
+| $64\times32$, 5% drift + noise | 0.636 | 0.624 | 0.622 | 0.596 | 0.598 | 0.604 |
+| $512\times128$, 5% drift | 0.110 | 0.058 | 0.041 | 0.0330 | 0.00242 | $1.9\times10^{-6}$ |
+| $512\times128$, 10% drift | 0.138 | 0.073 | 0.051 | 0.0550 | 0.00513 | $1.2\times10^{-5}$ |
+| $512\times128$, 15% drift | 0.156 | 0.083 | 0.058 | 0.0730 | 0.00716 | $7\times10^{-5}$ |
+| $512\times128$, 5% drift + noise | 0.592 | 0.585 | 0.583 | 0.565 | 0.572 | 0.575 |
+
+At $64\times32$ one PSGD update costs about three baseline steps, and those three steps are lower on every noise-free drift row (paired differences 0.021–0.079).
+
+From two updates on, PSGD is far below the whole baseline frontier: two updates cost slightly more than five baseline steps (608 against $527\,\mu$s) and reach 0.012–0.035 against 0.043–0.059. At $512\times128$ one PSGD update costs less than two baseline steps and beats them (0.033–0.073 against 0.075–0.108).
+
+On these well-conditioned matrices a stable PSGD rate is large ($\mu=0.7$ was selected almost everywhere), so each fitting update contracts the error geometrically, while each block-power step contracts it only at the spectral-gap rate. On the noisy rows PSGD is lower at every budget (paired differences 0.008–0.029, all intervals excluding zero), and extra updates slightly hurt by fitting the noisy observation more closely. The baseline repeats the full teaching step, none of this includes Part 3, and CPU timings do not determine accelerator order.
+
+![Tracking error against modelled CPU time per observation for the teaching baseline (k = 1 to 5 steps) and tuned PSGD (k = 1 to 4 updates), at two sizes and four drift settings, 20 held-out seeds. The chart excludes Part 3 and is not an accelerator benchmark.](../assets/images/streaming_iteration_budget.png){fig-alt="Eight panels of tracking error versus CPU time per observation for PSGD and streamed-SVD iteration budgets at 64 by 32 and 512 by 128"}
+
+### Limit: ill-conditioned drifting targets
+
+At high condition number the ordering reverses, because of a step-size limit of the PSGD fit, not its target. [`exp_streaming_kappa.py`](../src/implementations/exp_streaming_kappa.py) builds $64\times32$ matrices with singular values log-spaced from 1 to $1/\kappa$ and counts the observations until the polar error stays below $10^{-3}$, over 500 observations.
+
+| $\kappa_2(M)$ | Part-1 baseline, one step | PSGD $k=1$ | PSGD $k=2$ | PSGD $k=4$ | selected PSGD lr | stability bound $2/(\sqrt\kappa+1/\sqrt\kappa)$ |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 46 | 10 | 5 | 3 | 0.4 | 0.575 |
+| $10^2$ | 25.5 | 48 | 33 | 17 | 0.2 / 0.1 / 0.1 | 0.198 |
+| $10^3$ | 18 | 176 | 88 | 44 | 0.05 | 0.063 |
+| $10^4$ | 14.5 | not within 500 | 441 | 221 | 0.025 / 0.0125 / 0.0125 | 0.020 |
+
+(Medians. All seeds settled except PSGD $k=1$ at $\kappa=10^2$ (19 of 20) and $\kappa=10^4$ (none). Rates differing across $k$ are listed $k=1$ / 2 / 4.)
+
+Linearized at $P^*=\sqrt n(M^\top M)^{-1/2}$, where $\mathcal E=nI$ and $L\approx2n$, an off-diagonal error of $P$ between singular directions with ratio $r=s_i/s_j$ is multiplied by $1-\mu(\sqrt r+1/\sqrt r)$ per update, so the fit is stable only for $\mu<2/(\sqrt\kappa+1/\sqrt\kappa)$. In every reliably settled cell the selected rate is the largest grid value below that bound ($\kappa=10^2$, $k=1$ took 0.2, essentially at the bound, and left one seed unsettled). A stable rate therefore needs $O(\sqrt\kappa)$ updates to bring weak directions in from a scalar start: $k$ updates divide the count by $k$, and each factor of ten in $\kappa$ multiplies it by 2.6 to 6.6 in the measured cells, around the $\sqrt{10}\approx3.2$ the bound predicts. (The baseline improves with $\kappa$ because these spectra have larger relative gaps.)
+
+A whitened warm start, $Q_0=n^{1/4}(M_0^\top M_0)^{-1/4}$, settles at observation 1 for every seed, $\kappa$ and $k$, but costs one eigendecomposition, as much as the polar factor itself.
+
+Tracking a *drifting* ill-conditioned target is where carried whitening loses. At $\kappa\in\{10^2,10^3\}$ both singular frames rotate by a Stiefel step of 0.01 (slow) or 0.10 (fast) per observation; entries are mean $\pm$ sd of the final ten of 500 observations, scalar start (the warm start is within 10%).
+
+| setting | Part-1 baseline, one step | PSGD $k=1$ | PSGD $k=2$ | PSGD $k=4$ |
+|---|---:|---:|---:|---:|
+| $\kappa=10^2$, fixed | $3.5\times10^{-11}$ | $4.1\times10^{-8}$ | $3.0\times10^{-8}$ | $2.2\times10^{-8}$ |
+| $\kappa=10^2$, slow drift | $(9.82\pm0.16)\times10^{-4}$ | 0.0287 ± 0.0022 | 0.0114 ± 0.0003 | 0.00596 ± 0.00008 |
+| $\kappa=10^2$, fast drift | 0.00974 ± 0.00015 | 0.292 ± 0.005 | 0.163 ± 0.004 | 0.0681 ± 0.0063 |
+| $\kappa=10^3$, fixed | $2.9\times10^{-10}$ | $8.4\times10^{-7}$ | $5.8\times10^{-7}$ | $3.8\times10^{-7}$ |
+| $\kappa=10^3$, slow drift | $(8.29\pm0.16)\times10^{-4}$ | 0.212 ± 0.005 | 0.145 ± 0.005 | 0.0582 ± 0.0044 |
+| $\kappa=10^3$, fast drift | 0.00822 ± 0.00015 | 0.586 ± 0.007 | 0.484 ± 0.005 | 0.375 ± 0.005 |
+
+Under drift, four PSGD updates per observation leave 6 to 70 times the one-step baseline's error, and one update 29 to 256 times. The fixed-point bound above is not what binds here: the tuned drift rates run from half the bound to thirteen times it (0.1–0.4 against 0.198 at $\kappa=10^2$, 0.1–0.8 against 0.063 at $\kappa=10^3$), mostly trading convergence of the weakest directions for tracking speed.
+
+The cause is the carried state. $P^*=\sqrt n(M^\top M)^{-1/2}$ has condition number $\kappa$, so when the frames rotate by $\delta$, entry $(i,j)$ of the output $MP$ moves by about $(s_i/s_j)\delta$, and a carried dense $Q$ has to undo that on every observation. The block-power step carries an orthonormal frame, with condition number one, and recomputes the scale from the current matrix.
+
+I also tried the other fitting dials: more updates, `psgd.py`'s QUAD and QUAD4P charts (QUAD4P fits $P$ directly; there is no Newton-type whitening step), and a rate tied to the bound, $\mu_t=c\cdot2/(\sqrt{\hat\kappa_t}+1/\sqrt{\hat\kappa_t})$ with $\hat\kappa_t=\kappa(P_t)$ and $c$ tuned.
+
+| setting | baseline | PSGD $k=8$ | PSGD $k=16$ | QUAD $k=4$ | QUAD4P $k=4$ | bound-tied rate, $k=4$ |
+|---|---:|---:|---:|---:|---:|---:|
+| $\kappa=10^2$, slow drift | $9.8\times10^{-4}$ | $1.31\times10^{-3}$ | $1.34\times10^{-4}$ | 0.0106 | 0.0183 | 0.00605 |
+| $\kappa=10^2$, fast drift | 0.0097 | 0.0158 | $4.4\times10^{-4}$ | 0.121 | 0.123 | 0.0764 |
+| $\kappa=10^3$, slow drift | $8.3\times10^{-4}$ | 0.0290 | 0.0111 | 0.134 | 0.141 | 0.0655 |
+| $\kappa=10^3$, fast drift | 0.0082 | 0.297 | 0.206 | 0.454 | 0.474 | 0.387 |
+
+The alternative charts carry the same (QUAD) or a worse (QUAD4P, $\kappa$ rather than $\sqrt\kappa$) dependence on the singular-value ratio, and the bound-tied schedule (tuned $c$ between 0.5 and 4) lands within 13% of the tuned constant rate. More updates close the gap only at a large price: at $\kappa=10^2$ sixteen beat the one-step baseline ($7\times$ slow, $22\times$ fast) at about 46 times its CPU cost; at $\kappa=10^3$ sixteen are still 13–25 times worse.
+
+The winner is itself one-sided whitening, in a different corner of the family. The baseline's output is $UV^\top=MVD^{-1}V^\top$ with $D=\operatorname{diag}(\lVert Mv_i\rVert)$, and $D^{-1}$ is exactly the fixed point of *diagonal* whitening of the rotated matrix $MV$: a diagonal $P$ with $P\operatorname{diag}((MV)^\top MV)P=I$ has $p_i=1/\lVert Mv_i\rVert$. So the Part-1 baseline is a diagonal whitening fit in a frame carried by one block-power step. [`exp_streaming_basis_diag.py`](../src/implementations/exp_streaming_basis_diag.py) runs that corner with an online diagonal $Q^{0.5}\mathcal EQ^{1.5}$ fit in place of the exact one. Linearized at its fixed point, every diagonal coordinate contracts by $1-2\mu$ per update whatever the singular values are, so this fit has no $\sqrt\kappa$ bound, and one update per observation ($\mu=0.4$) matches the baseline to within $4\times10^{-6}$ relative in all four drifting cells ($9.82\times10^{-4}$, 0.00974, $8.29\times10^{-4}$, 0.00822; [`streaming_basis_diag.json`](../assets/images/streaming_basis_diag.json)).
+
+On ill-conditioned drifting streams the comparison is therefore between two states of one-sided whitening: a dense carried $Q$, which inherits the conditioning of $P^*$, loses; an orthonormal carried basis with a diagonal fit, which is what the baseline is, wins. The limit at high $\kappa$ belongs to the dense chart, not to the frozen-target identity or to whitening.
+
+![Left: observations until the polar error stays below one thousandth, against the condition number, for the Part-1 baseline and PSGD with one, two and four updates per observation. Right: the selected PSGD learning rates against the predicted stability bound.](../assets/images/streaming_kappa.png){fig-alt="Two log-log panels: settling time versus condition number for the baseline and three PSGD update budgets, and selected learning rates versus the stability bound curve"}
+
+## Local stress tests for Parts 3 and 5
+
+### Part 3: successful Cholesky is not a stability certificate
+
+[`streaming_part3_simulations.py`](../src/implementations/streaming_part3_simulations.py) compares the Part-1 QR baseline and both SCQR layouts (same shift $10^{-7}H_{00}$) on $48\times12$ matrices, with Muon's five-step quintic Newton–Schulz as a reference, across drift, spectra, initial flags, and float32/float64. The conditioning sweep (slow drift, float64) is the clearest result. State defect is $\lVert V^\top V-I\rVert_F/\sqrt m$; "poor finite" means defect above $10^{-2}$ without fallback; direction error $\sqrt{1-\cos^2(X,\operatorname{polar}(M))}$ is scale-free.
+
+| prescribed $\kappa_2(M)$ | Part-3 polar error | Part-3 direction error | state defect | fallback-step rate | poor-finite-step rate | Part-1 QR polar error | NS-5 polar / direction error |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | $1.17\times10^{-3}$ | $1.17\times10^{-3}$ | $3.6\times10^{-6}$ | 0 | 0 | $1.17\times10^{-3}$ | 0.212 / 0.194 |
+| $10^2$ | $9.27\times10^{-4}$ | $9.24\times10^{-4}$ | $3.20\times10^{-4}$ | 0 | 0 | $9.12\times10^{-4}$ | 0.190 / 0.163 |
+| $10^3$ | 0.0154 | 0.0143 | 0.0301 | 0 | 0.995 | $7.37\times10^{-4}$ | 0.264 / 0.257 |
+| $10^4$ | 0.412 | 0.412 | 0.421 | 0 | 1.000 | $6.10\times10^{-4}$ | 0.473 / 0.472 |
+| $10^6$ | 0.648 | 0.648 | 0.653 | 0 | 1.000 | $4.28\times10^{-4}$ | 0.684 / 0.669 |
+
+SCQR fails between $\kappa=10^2$ and $10^3$: at $10^3$ the basis is non-orthogonal on 99.5% of steps while polar error is 1.5%, and fallback never fires. The unshifted Part-1 baseline stays below $1.2\times10^{-3}$ at every $\kappa$. NS-5 maps singular values into a band around one, not onto one, so it has 19–68% polar error with almost the same direction error; by this metric Part 3 at $\kappa\le10^3$ is far closer to the polar factor than Muon's own orthogonalizer, and comparable at $\kappa\ge10^4$; whether that accuracy matters for training is untested.
+
+The cause is not mainly $H_{00}$ misalignment ($H_{00}/\lambda_{\max}(H)$ averaged 0.9857 at $\kappa=10^4$ and 0.9882 at $10^6$, and fell below 0.1 on fewer than 0.8% of calls): the fixed-$\epsilon$ ridge becomes large relative to weak Gram eigenvalues, so Cholesky succeeds and returns a strongly non-orthogonal basis. In float32, fallback occurred on only 0.42% of steps at $\kappa=10^4$ and 1.67% at $10^6$.
+
+![Part-2 and Part-3 SCQR polar error, state orthogonality defect, fallback rate, and finite poor-orthogonality rate across controlled condition numbers; the polar-error panel adds the Part-1 QR baseline and Muon NS-5 (polar and direction error) as references.](../assets/images/streaming_part3_stability.png){fig-alt="Four panels show Part-2 and Part-3 SCQR stability versus matrix condition number in float32 and float64. Polar error and orthogonality defect rise sharply while fallback remains rare."}
+
+The original/reordered output gap was about $10^{-12}$ in float64 at $\kappa=10^3$; in float32 about $10^{-3}$, rising to 0.011 at $\kappa=10^4$ and 0.019 at $10^6$. The shift also costs accuracy: at $\kappa=10^3$ in float64, Part 3's mean polar error was 0.01543 (fixed), 0.01545 (slow drift) and 0.01719 (fast drift), and the unshifted Part-1 baseline was lower on all three. The ledger is [`streaming_part3_summary.csv`](../assets/images/streaming_part3_summary.csv), with per-seed rows in [`streaming_part3_trials.csv`](../assets/images/streaming_part3_trials.csv) and matched original/reordered gaps in [`streaming_part3_pairwise.csv`](../assets/images/streaming_part3_pairwise.csv).
+
+A CPU microbenchmark ($384\times48$, float64) does not separate the methods: median full-step times of 0.46, 0.58, 0.47 and 0.48 ms for the reordered pipeline, the original, the Part-1 baseline and NS-5, with overlapping IQRs ([`timing CSV`](../assets/images/streaming_part3_cpu_timing.csv)). Uncompiled CPU numbers say nothing about Part 3's advantage at scale.
+
+### Part 5: local contraction and one-mode limits
+
+[`streaming_part5_simulations.py`](../src/implementations/streaming_part5_simulations.py) applies no correction, one cubic step, or an exact polar completion to $64\times m$ tentative matrices at distance $\eta=\lVert\widetilde W-Q\rVert_2$ from a Stiefel point $Q$; defect is $\lVert W^\top W-I\rVert_F/\sqrt m$. For $m=16$ (mean $\pm$ 95% half-width):
+
+| controlled case | no correction | one cubic step | observed consequence |
+|---|---:|---:|---|
+| update size 0.02 | 0.01837 ± 0.00085 | 0.000403 ± 0.000019 | local contraction |
+| update size 0.20 | 0.1936 ± 0.0093 | 0.04130 ± 0.00192 | contraction, but not projection |
+| update size 1.50 | 2.030 ± 0.108 | 3.942 ± 0.013 | defect worsened in every seed |
+| one missing singular direction | 0.2605 ± 0.0009 | 0.25008 ± 0.00001 | rank deficiency persisted in every seed |
+
+The second experiment carries one power-iteration vector $v$ through moving $64\times16$ streams; entries are the remaining violation $[\sigma_{\max}(W)-1]_+$:
+
+| moving spectrum | no correction | carried one-power hammer | exact top hammer | exact full `mclip` |
+|---|---:|---:|---:|---:|
+| one violating mode, slow | 0.372 | $3.72\times10^{-5}$ | $<2\times10^{-12}$ | $<2\times10^{-12}$ |
+| four violating modes, slow | 0.413 | 0.313 | 0.313 | $<2\times10^{-12}$ |
+| clustered crossing, slow | 0.293 | 0.242 | 0.207 | $<2\times10^{-12}$ |
+| repeated top value, fast | 0.320 | 0.320 | 0.320 | $<2\times10^{-12}$ |
+
+The carried-versus-exact-top gap is tracking error; the exact-top-versus-`mclip` gap is the structural cost of correcting one mode. With one violation the carried hammer cut the violation by about four orders of magnitude (95% half-width $2.10\times10^{-6}$) but missed a strict $10^{-8}$ tolerance on every final-window step (clustered case half-width 0.00983). With several or repeated top violations, even an exact triplet cannot clip fully in one step.
+
+![Controlled Part-5 simulations show local Stiefel contraction near the manifold, failure outside the basin, and the difference between a carried one-mode hammer, an exact top-mode correction, and full spectral clipping.](../assets/images/streaming_part5_simulations.png){fig-alt="Four panels compare one cubic Stiefel correction with exact polar completion and compare carried and exact one-mode spectral corrections with full clipping on moving streams."}
+
+Exact completion had machine-scale defect throughout. No non-finite result or power-iteration breakdown occurred; the failures are structural ([`Part-5 summary`](../assets/images/streaming_part5_simulations_summary.csv), [`raw ledger`](../assets/images/streaming_part5_simulations.csv), 26,320 rows).
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Common.** Target streams are generated before the methods run; data and algorithm RNGs are separate. PSGD uses the fixed analytical scale $1/\sqrt n$. Hyperparameters are selected on seeds 0–9; reported numbers use held-out seeds 10–29. Paired 95% intervals are $1.96\,\mathrm{SE}$. Gaussian matrices are `rng.standard_normal((n, m))`, drifted by Gaussian increments.
+
+**Fixed and one-step drift tables.** Each seed's final ten steps of 100. The one-step drift rows use $\mu=0.4$, $\beta_L=0.8$ ($\mu=0.5$, $\beta_L=0.7$ at 10% and 15% drift), chosen from a six-point grid in [`streaming_sensitivity_summary.csv`](../assets/images/streaming_sensitivity_summary.csv) on seeds 0–9; five of those six settings lost to the one-step baseline at 10% drift.
+
+**Iteration budget.** PSGD's learning rate and $\beta_L$ are selected separately for every size, drift level and $k$, from a grid extended past any edge; errors are the final ten of 100 observations. Direct multi-$k$ timings agree with $k$ times the single-update time within 1%. $\beta_L$ was extended along $0,0.02,\dots,0.99,0.995,0.999$; the few selections left at 0 or 0.999 sit at the ends of that range, and every selection is in [`streaming_frontier.json`](../assets/images/streaming_frontier.json).
+
+**Ill-conditioned sweep.** For every $(\kappa,k)$, PSGD's learning rate and $\beta_L$ are selected by mean settling time. Where no rate settles ($\kappa=10^4$, $k=1$) the selection falls back to the smallest final error. For the warm start every stable rate ties at one observation, so its selected rate is the one with the smallest final error. In the drifting cells, rate and $\beta_L$ are tuned for every cell and every $k$, from both the scalar and the warm start; the bound-tied schedule's $c$ is tuned; QUAD and QUAD4P are run at $k=1$ and 4. Each arm's $\beta_L$ was extended along $0,0.02,\dots,0.99,0.995,0.999$ past any edge; selections at 0 or 0.999 sit where the score barely changes. All selections are in [`streaming_kappa.json`](../assets/images/streaming_kappa.json). The carried-basis diagonal arm uses the same streams and seeds, one block-power basis step per observation, and $k\in\{1,2,4\}$ diagonal updates with rate and $\beta_L$ tuned on seeds 0–9 (selected $\mu=0.4$, interior to 0.1–0.8).
+
+**Part-3 suite.** Polar error and state defect average each seed's final 15 of 60 steps; fallback and poor-finite rates use all 60. NS-5 uses Jordan's quintic coefficients, applied to each observation. The microbenchmark uses randomized block order, 21 blocks of 50 steps, on a machine shared with other jobs; IQRs are 0.32–0.71 (reordered), 0.48–0.83 (original), 0.36–0.56 (Part-1) and 0.36–0.64 ms (NS-5).
+
+**Part-5 suite.** One-step map tests use pre-generated $64\times m$ matrices, $m\in\{4,16,32\}$; at rank deficiency the exact completion is one SVD-selected completion. The hammer streams are 80-step moving $64\times16$ matrices, with corrected matrices not fed forward; entries average each seed's final 20 steps over 20 seeds.
+:::
+
+## What the comparison establishes, and what it does not
+
+On well-conditioned streams, tuned dense-$Q$ PSGD with two or more updates per observation tracks the polar factor far more accurately than the teaching baseline at similar CPU cost; on ill-conditioned drifting streams the baseline wins, and the baseline is the carried-basis, diagonal-whitening corner of the same one-sided family. Not established: equality with Li's online PSGD trajectory, an accelerator compute winner, strict constraint satisfaction for the hammer, or a replacement for explicit $U f(\Sigma)V^\top$ when full-spectrum shaping is required.
+
+Open: matched accelerator kernels, SCQR ridge policies in BF16, carried Stiefel trajectories, end-to-end training.
+
+## Verification
+
+[`verify_streaming_parts_3_5.py`](../src/implementations/verify_streaming_parts_3_5.py) runs 38 float64 checks ([ledger](../assets/images/streaming_parts3_5_validation.csv)): residuals at $10^{-15}$–$10^{-17}$ for every identity, plus counterexamples for the $H_{00}$ shift bound, unqualified ordered-basis convergence, and one hammer step with three violations. Lean checks the reusable algebra:
+
+| claim | Lean theorem |
+|---|---|
+| Part-3 reassociation | [`streaming_reordered_power_step`](../lean-proofs/PsgdProofs/StreamingSVD.lean) |
+| streamed output as a right action | [`streaming_output_right_action`](../lean-proofs/PsgdProofs/StreamingSVD.lean) |
+| symmetry of the streamed right factor | [`streaming_right_preconditioner_symmetric`](../lean-proofs/PsgdProofs/StreamingSVD.lean) |
+| positivity of the streamed right factor | [`streaming_right_preconditioner_posDef`](../lean-proofs/PsgdProofs/StreamingSVD.lean) |
+| transposed whitened direction (square case) | [`whitened_transpose_direction`](../lean-proofs/PsgdProofs/StreamingSVD.lean) |
+| symmetric Gram factoring | [`symmetric_gram_factored`](../lean-proofs/PsgdProofs/StreamingSVD.lean) |
+| inverse-square-root criterion gives orthogonal columns (square case) | [`inverse_sqrt_gram_gives_orthogonal_columns`](../lean-proofs/PsgdProofs/WhiteningFramework.lean) |
+| classical cubic NS error polynomial (square case) | [`ns_recurrence_clean`](../lean-proofs/PsgdProofs/MatrixNSConvergence.lean) |
+
+Empirical numbers come from [`exp_streaming_kappa.py`](../src/implementations/exp_streaming_kappa.py) ([`streaming_kappa.json`](../assets/images/streaming_kappa.json)), [`exp_streaming_frontier.py`](../src/implementations/exp_streaming_frontier.py) ([`streaming_frontier.json`](../assets/images/streaming_frontier.json)), [`exp_streaming_basis_diag.py`](../src/implementations/exp_streaming_basis_diag.py) ([`streaming_basis_diag.json`](../assets/images/streaming_basis_diag.json)), the Part-3 and Part-5 suites, and [`check_streaming_svd_post.py`](../src/implementations/check_streaming_svd_post.py), which pins the Part-3, Part-5 and fixed/drift tracking numbers; every selected hyperparameter and per-seed value is in the JSON.
+
+The reassociation and streamed-action theorems are typed for rectangular $M$; positivity assumes a positive-definite normalization and an invertible frame. Tall Part-5 identities are checked numerically only; rectangular polar identification, drifting-target convergence and SCQR stability are not formalized. The Lean NS theorem uses $E=I-X^\top X$, giving $E^+=\tfrac14E^2(3I+E)$; with Part 5's $E=X^\top X-I$ the same step gives $E^+=-\tfrac34E^2+\tfrac14E^3$.
+
+## References
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202)
+
+Li, X. (2018). Preconditioner on Matrix Lie Group for SGD. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232)
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858v5](https://arxiv.org/abs/2402.11858v5)
+
+Pooladzandi, O., & Li, X. (2024). Curvature-Informed SGD via General Purpose Lie-Group Preconditioners. [arXiv:2402.04553](https://arxiv.org/abs/2402.04553)
+
+Su, J. (2026). 基于流式幂迭代的Muon实现：1. 初识. [Part 1](https://kexue.fm/archives/11654)
+
+Su, J. (2026). 基于流式幂迭代的Muon实现：2. 加速. [Part 2](https://kexue.fm/archives/11673)
+
+Su, J. (2026). 基于流式幂迭代的Muon实现：3. 雕琢. [Part 3](https://kexue.fm/archives/11697)
+
+Su, J. (2026). 基于流式幂迭代的Muon实现：4. 原理. [Part 4](https://kexue.fm/archives/11710)
+
+Su, J. (2026). 基于流式幂迭代的Muon实现：5. 延伸. [Part 5](https://kexue.fm/archives/11719)
+
+Newhouse, L., Hess, R. P., Cesista, F., Zahorodnii, A., Bernstein, J., & Isola, P. (2025). Training Transformers with Enforced Lipschitz Constants. [arXiv:2507.13338](https://arxiv.org/abs/2507.13338)
+
+Jordan, K. (2024). Muon: An optimizer for hidden layers in neural networks. [kellerjordan.github.io/posts/muon](https://kellerjordan.github.io/posts/muon/)

@@ -1,0 +1,394 @@
+---
+title: "Ideal Compositional Muon Legs Are Partner-Targeted PSGD"
+author: "HessianFree"
+date: "2026-07-10"
+description: "Each ideal full-rank half-split leg of Compositional Muon applies the unique SPD minimizer of Li's whitening criterion whose second statistic is the fixed, signal-independent partner inverse Gram (BᵀB)⁻¹."
+categories: ["Muon"]
+image: "../assets/images/compositional_muon_psgd.png"
+image-alt: "Compositional Muon product-step control and numerical PSGD identity errors across partner condition numbers"
+date-modified: "2026-11-29"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026compositional"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The verdict
+
+Tilde Research's [*Towards Compositional Steepest Descent*](https://blog.tilderesearch.com/blog/compositional-muon) makes an important design move: for attention factors, control the perturbation of the composed maps $W_QW_K^\top$ and $W_OW_V$, rather than treating each matrix as an isolated operator. We abbreviate Compositional Muon as CM below.
+
+> Under exact matrix functions and full-rank assumptions, every half-split CM leg applies the unique symmetric positive-definite (SPD) minimizer of Li's whitening criterion with a second-moment pair $(\Sigma_h,\Sigma_v)$, where $\Sigma_v=(B^\top B)^{-1}$ is fixed by the partner factor. Ordinary point-mass Muon whitens toward the identity; CM changes the target covariance to the partner's inverse geometry.
+
+The complete released optimizer is broader. Momentum, fresh partner geometry, head wiring, damping, finite polynomial matrix functions, gauge corrections, optional norm restoration, and the choice between split and joint rules form an ordered Generalized PSGD program. This is a classification, not an attribution of CM to Li, and the released recurrence is not Li's online (dynamic) PSGD.
+
+Here is the classification up front:
+
+| claim | status |
+|---|---|
+| ideal full-rank half-split leg is PSGD-form relative to its named signal | **exact** |
+| the same leg is a closed-form Li-criterion corner whose target $(B^\top B)^{-1}$ does not depend on the signal | **exact**, for the partner-conditioned pair law derived below |
+| its one-leg product perturbation meets the split spectral budget | **exact**, without damping and with an exact polar factor |
+| the complete practical optimizer is Generalized PSGD | **yes**, when its state, wiring, corrections, and schedule are named |
+| the complete practical trajectory is Dynamic Li PSGD | **no claim** |
+| the source's 340M/1B gains are reproduced here | **no**; they remain source-reported training evidence |
+
+## The composed problem
+
+Write a single factorized map as
+
+$$
+M=AB^\top,
+\qquad
+A,B\in\mathbb R^{d\times r}.
+$$
+
+For QK, $(A,B)=(W_Q,W_K)$. A first-order factor perturbation gives
+
+$$
+\Delta M=\Delta A B^\top+A\Delta B^\top.
+$$
+
+If $G_M=\nabla_M L$, the fresh factor gradients are
+
+$$
+G_A=G_MB,
+\qquad
+G_B=G_M^\top A.
+$$
+
+The first-order composition-level spectral problem couples both factors through the norm of their sum. Tilde's half-split surrogate assigns a separate budget $\epsilon/2$ to each leg. For the $A$ leg,
+
+$$
+\min_{\Delta A}\ \langle Z,\Delta A\rangle
+\quad\text{subject to}\quad
+\lVert \Delta A B^\top\rVert_2\le \frac\epsilon2,
+$$
+
+where $Z$ must be named. In the fresh-gradient derivation $Z=G_A$; in a practical optimizer it may instead be a carried momentum or Nesterov signal.
+
+Let
+
+$$
+S=B^\top B\succ0,
+\qquad
+C=S^{1/2}.
+$$
+
+The right polar decomposition $B=U_BC$ has $U_B^\top U_B=I$. With the chart
+
+$$
+Y=\Delta A C,
+$$
+
+we have
+
+$$
+\lVert\Delta A B^\top\rVert_2
+=\lVert\Delta A C U_B^\top\rVert_2
+=\lVert Y\rVert_2,
+$$
+
+and
+
+$$
+\langle Z,\Delta A\rangle
+=\langle ZC^{-1},Y\rangle.
+$$
+
+The subproblem is now ordinary spectral steepest descent in the partner chart. Its ideal solution is
+
+$$
+\Delta A_{\rm CM}
+=-\frac\epsilon2\,
+\operatorname{polar}(ZC^{-1})C^{-1}.
+$$
+
+That is Tilde's partner-whitened half-split rule.
+
+## The exact Li criterion
+
+Set
+
+$$
+H=Z^\top Z\succ0.
+$$
+
+On $R\in\mathbb S_{++}^r$, consider Li's whitening criterion with a partner-conditioned second statistic:
+
+$$
+\mathcal J(R;Z,B)
+=\operatorname{tr}(RH)
++\operatorname{tr}(R^{-1}S^{-1}).
+$$
+
+The first variation is
+
+$$
+d\mathcal J[R](E)
+=\operatorname{tr}\!\left[
+E\left(H-R^{-1}S^{-1}R^{-1}\right)
+\right].
+$$
+
+Stationarity is therefore the Riccati equation
+
+$$
+RHR=S^{-1}.
+$$
+
+Its unique SPD solution is
+
+$$
+R_\star
+=C^{-1}
+\left(C^{-1}HC^{-1}\right)^{-1/2}
+C^{-1}.
+$$
+
+Now apply that fitted operator to the named signal:
+
+$$
+\begin{aligned}
+ZR_\star
+&=ZC^{-1}
+\left(C^{-1}Z^\top ZC^{-1}\right)^{-1/2}
+C^{-1}\\
+&=\operatorname{polar}(ZC^{-1})C^{-1}.
+\end{aligned}
+$$
+
+Hence
+
+$$
+\boxed{
+\Delta A_{\rm CM}=-\frac\epsilon2 ZR_\star
+}
+$$
+
+exactly. In column-major vectorization,
+
+$$
+\operatorname{vec}(ZR_\star)
+=(R_\star\otimes I_d)\operatorname{vec}(Z),
+$$
+
+and $R_\star\otimes I_d\succ0$. The leg is therefore PSGD-form relative to $Z$ and a closed-form Li-criterion corner.
+
+That statement would be empty without one more fact. For any SPD $R$, the step $ZR$ is the corner of Li's criterion for the target $\Sigma_v:=RHR$, and any direction with positive inner product with $Z$ is $P\,Z$ for some SPD $P$ (see the [framework post](generalized-psgd.qmd)'s definition of PSGD-form). What makes the Li reading non-trivial is that the target CM needs, $\Sigma_v=S^{-1}=(B^\top B)^{-1}$, does not depend on the signal $Z$ at all. It is a fixed statistic of the partner factor, so CM is Li's criterion with an ordinary signal Gram on one side and a signal-independent partner Gram on the other, not a target reverse-engineered from the step.
+
+The target has a clean interpretation. Since $R_\star H R_\star=S^{-1}$,
+
+$$
+(ZR_\star C)^\top(ZR_\star C)=I_r.
+$$
+
+Ordinary point-mass Muon chooses an identity whitening target for the matrix signal itself. Compositional Muon asks the factor update to become semi-orthogonal after multiplication by the partner Gram root. This is the target required to control the composed-side perturbation.
+
+### Where the pair law comes from
+
+Li's criterion accepts the second moments of its two signals. Here they are
+
+$$
+\Sigma_h=Z^\top Z,
+\qquad
+\Sigma_v=S^{-1}.
+$$
+
+For example, let $I$ be uniform on $\{1,\ldots,d\}$ and take $h=\sqrt d\,Z_{I,:}^\top$. Then $\mathbb E[hh^\top]=Z^\top Z$. Independently, $v=C^{-1}\xi$ with $\xi\sim\mathcal N(0,I)$ has covariance $S^{-1}$. In Li's Newton criterion $(h,v)$ would be a gradient response to a parameter perturbation; here the two are drawn independently, so this is the whitening (independent-probe) form of the criterion with the probe covariance unpinned, the same second slot the [subspace-targeted post](subspace-targeted-psgd.qmd) uses. The criterion form is Li's. Selecting this partner-conditioned pair law and recognizing its minimizer as CM are the present identification, not a historical attribution to Li.
+
+Replacing the exact refit by Li's online group update would produce a new carried-state optimizer. It would target the same population Riccati equation only under the stated sampling and stationarity conditions; it would not reproduce the restarted closed-form CM trajectory automatically.
+
+## Product-budget control follows immediately
+
+Because $\operatorname{polar}(ZC^{-1})$ has operator norm one and $U_B^\top$ has orthonormal rows,
+
+$$
+\begin{aligned}
+\lVert\Delta A_{\rm CM}B^\top\rVert_2
+&=\frac\epsilon2
+\left\lVert
+\operatorname{polar}(ZC^{-1})C^{-1}CU_B^\top
+\right\rVert_2\\
+&=\frac\epsilon2.
+\end{aligned}
+$$
+
+Independent Muon instead uses $\Delta A\propto\operatorname{polar}(Z)$. Its induced product norm can grow in proportion to the partner operator norm. That is the geometry CM corrects.
+
+The equality above is for one ideal half-split leg. The two-leg first-order sum obeys the triangle-inequality budget $\epsilon$. It does not solve the original coupled problem's generally noncompact trust region, and it cannot exploit cancellation between the two legs. The 50/50 split is a design choice, not a theorem that both sides deserve equal budget.
+
+## This is the same factor geometry as LoRA-Muon
+
+The QK map $W_QW_K^\top$ and the LoRA map $AB^\top$ have the same factorization and the same general-linear-group $GL(r)$ gauge. Consequently, the ideal QK half-split formula is algebraically the factor rule already analyzed in [*LoRA-Muon Through PSGD Geometry*](lora-muon-is-psgd.qmd).
+
+That post proves the same factor is the unique SPD solution $P_\#=S^{-1}\#(Z^\top Z)^{-1}$, which is $R_\star$ here: the fitted operator is the $r\times r$ right factor, and $H=Z^\top Z\succ0$ whenever $Z$ has full column rank, so the minimizer is interior. Its alternative left/right chart writes the same step as an ambient ($d\times d$) whitening of $Y=ZC^{-1}$ followed by $C^{-1}$. There $YY^\top$ has rank $r<d$, so that factor is a range-restricted boundary limit rather than a finite SPD minimizer. The realized update is the same in both charts.
+
+This is a reuse claim, not a priority claim: once Generalized PSGD records the product map, pullback metric, whitening target, and gauge action, the same derivation applies to any factorized operator with compatible shapes.
+
+The OV path changes the wiring, not the calculus. The $V$ side is head-local; the $O$ side concatenates head blocks before taking a global polar factor. Left-acting versions follow by transposition, and a block-diagonal $C$ handles headwise partner Grams. The framework makes those choices explicit in the state family and composition graph.
+
+## Gauge, momentum, and practical exactness
+
+The factorization is invariant under
+
+$$
+(A,B)\mapsto(AT,BT^{-\top}),
+\qquad T\in GL(r).
+$$
+
+For exact undamped matrix functions, the CM factor updates transform equivariantly and the induced first-order product update is invariant. The reason is the same as in the LoRA case: partner whitening reduces the residual gauge action in the whitened chart to an orthogonal one, and the polar factor is orthogonally equivariant.
+
+Four qualifications matter:
+
+1. **Fresh gradients versus carried signals.** The trust-region derivation uses $G_A=G_MB$ and $G_B=G_M^\top A$ at the current factors. A momentum buffer generally ceases to be the pullback of one current product gradient after the factors move. The Li identity above remains exact relative to the named signal $Z=m_t$; the interpretation as the exact current-loss compositional LMO does not.
+2. **Damping changes symmetry and target.** Replacing $B^\top B$ by $B^\top B+\lambda I$ regularizes inverse roots, but $\lambda I$ is not transported by a general nonorthogonal gauge. Exact $GL(r)$ equivariance is therefore lost unless the regularizer itself is transported.
+3. **Finite matrix functions are approximate.** The [pinned release](https://github.com/tilde-research/comp-muon-release/tree/8044bcbf60ef07669481c3c0961b2d5d9a5da36f) uses a coupled Newton--Schulz inverse-root iteration with the [CANS coefficient schedule](https://arxiv.org/abs/2506.10935) on its default no-connection path, eigendecomposition when a full gauge connection needs reusable eigenpairs, and an eight-step [Polar Express (PE-8)](https://arxiv.org/abs/2505.16932) bfloat16 polar approximation. None is algebraically the exact spectral function used above.
+4. **Rank deficiency is a boundary case.** If $Z$ is not full column rank, $H$ is singular and the displayed balanced criterion has no finite SPD minimizer in its null directions. A pseudopolar action can be obtained as a range-restricted or ridge limit, not as the same full-SPD optimum.
+
+The source post proposes a horizontal gauge correction, obtained from a Sylvester equation, for vertical drift in carried momentum. In Generalized PSGD this is a separately typed correction component. An exact solve removes the declared vertical residual without changing the first-order product perturbation; a damped or scalar solve is a different, budgeted correction.
+
+## The complete design record
+
+| Generalized PSGD slot | Compositional Muon instantiation |
+|---|---|
+| input $z_t$ | fresh factor gradient, EMA, or Nesterov-adjusted factor signal; it must be named |
+| structured state | partner Gram roots/inverse roots, optional momentum, gauge state, and head/block product state |
+| local problem | half-split or joint composition-level spectral trust region |
+| fitting criterion | $\operatorname{tr}(RZ^\top Z)+\operatorname{tr}(R^{-1}S^{-1})$ for each ideal half-split leg |
+| geometry | SPD/Lie-group geometry for $R$; quotient connection for factor gauge |
+| oracle | exact SVD/eigendecomposition, CANS, PE-8, or isotropic scalar approximation |
+| proposal/application | $Z\mapsto\operatorname{polar}(ZC^{-1})C^{-1}$ |
+| correction | optional horizontal projection and optional per-leg Frobenius-norm restoration |
+| composition | Q/K headwise, V headwise, O global across head blocks; split or joint variants |
+| schedule | momentum ordering, fresh partner geometry, damping, polynomial budgets, precision, and weight decay |
+
+Each engineering choice maps to one slot in the table. That does not make the choices consequences of one Li recurrence.
+
+## Local verification
+
+[`verify_compositional_aurora_psgd.py`](../src/implementations/verify_compositional_aurora_psgd.py) uses exact SVD polar factors and deterministic double-precision matrices. It needs NumPy, pandas and matplotlib, and it writes its CSV and figure into `assets/images`, overwriting the published copies. The Compositional Muon half of the suite passes 700/700 checks over partner condition numbers through $10^6$ and nonorthogonal gauges through condition number 100.
+
+It checks:
+
+- $\operatorname{polar}(ZC^{-1})C^{-1}=ZR_\star$;
+- $R_\star Z^\top ZR_\star=S^{-1}$;
+- the partner-chart identity;
+- exact one-leg product-budget control;
+- positivity of $R_\star$;
+- invariance of the induced two-leg product perturbation under an undamped $GL(r)$ gauge change.
+
+The largest observed CM-versus-PSGD action error was $6.7\times10^{-11}$. The largest Riccati residual was $5.7\times10^{-5}$ at the most ill-conditioned $10^6$ case; the product-budget ratio remained between 1 and 1.0000305. The largest induced-update gauge error was $2.1\times10^{-11}$.
+
+![Compositional Muon controls the product step while the closed-form PSGD action, Riccati equation, and induced gauge invariance agree to numerical precision.](../assets/images/compositional_muon_psgd.png){fig-alt="Compositional Muon product-step control and numerical PSGD identity errors across partner and gauge condition numbers"}
+
+These are identity and geometry tests, not transformer training.
+
+### Formal scope
+
+[`CompositionalMuon.lean`](../lean-proofs/PsgdProofs/CompositionalMuon.lean) machine-checks the conditional Riccati identity, its inverse-root specialization, the action factorization, SPD of the right preconditioner, and orthonormality of the partner-chart columns. It does not formalize uniqueness of the matrix-criterion minimizer, rectangular-polar optimality, finite CANS/PE-8 approximations, or optimizer convergence.
+
+## Source and evidence
+
+The source deserves credit for the composition-level trust region, the QK/OV wiring, the gauge discussion, the practical approximations, and the reported training experiments. Several boundaries should remain visible in our retelling.
+
+### The joint rule is not pinned consistently
+
+The source post's Appendix B horizontally concatenates the two whitened QK signals, producing a $d\times2r$ spectral problem. The pinned release's [`_qk_full`](https://github.com/tilde-research/comp-muon-release/blob/8044bcbf60ef07669481c3c0961b2d5d9a5da36f/src/compositional_muon.py#L352-L357) stacks them vertically, producing a $2d\times r$ spectral problem. Those are different spectral balls and generally different directions. “Joint CM” therefore needs a shape-level definition before results from the prose and code are treated as the same algorithm.
+
+### The Track 3 benchmark tested a narrower composition
+
+The modded-NanoGPT Track 3 optimization benchmark minimizes steps with unlimited wall-clock budget; it is not the wall-clock speedrun. The merged [PR #311](https://github.com/KellerJordan/modded-nanogpt/pull/311) reports a 2875-step first pass from $n=20$ submitted runs, 15 steps earlier than its PR #309 parent's 2890-step result from $n=16$ runs. It applied an isotropic partner post-scaling, global per-leg Frobenius-norm restoration, and scalar gauge correction to the V/O legs of an already elaborate optimizer stack. It did not isolate the complete full-matrix, pre-and-post-whitened QK+OV theory, and the two entries are not a paired component ablation.
+
+The result is accepted historical benchmark evidence, not evidence for every CM variant. At the time of writing, the accepted record is [PR #328](https://github.com/KellerJordan/modded-nanogpt/pull/328) at 2690 steps with $n=8$ and a Tail-EMA evaluation readout. Its [pinned benchmark ledger](https://github.com/KellerJordan/modded-nanogpt/blob/edf47a05a12062d661c4cfd4eef848c5ab5bed32/records/track_3_optimization/README.md#active-techniques-in-current-record) explicitly says the current stack uses neither Circuit-Muon nor Aurora; its PR #321 base had removed both as neutral in that later stack. This does not refute CM, but it prevents treating PR #311 as an isolated or current-record result.
+
+### Large-scale claims remain attributed
+
+The 340M and 1B pretraining results, Gram evolution, and architecture ablations are source-reported. The post provides a training-configuration table, and the public release contains the optimizer and a demo; it does not provide the complete training code, raw logs, and pipeline detail needed for an independent end-to-end reproduction here. The source itself reports that downstream evaluations were largely comparable rather than a clear CM win; that restraint should be preserved.
+
+## A small training test of the carried fit
+
+The Li reading suggests a carried-state variant: keep $R_t=Q_t^\top Q_t$ per leg and take one normalised Li step per iteration toward $R H R=S^{-1}$,
+
+$$
+Q\leftarrow Q-\frac{\eta_p}{L}\big(QHQ^\top-Q^{-\top}S^{-1}Q^{-1}\big)Q,
+\qquad
+L=\lVert QHQ^\top\rVert_2+\lVert Q^{-\top}S^{-1}Q^{-1}\rVert_2,
+$$
+
+with $H=Z^\top Z$ from the leg's momentum and $S=B^\top B$ from the current partner, warm-started at the exact corner and applied as $\Delta A\propto ZR_t$. I compared it with exact half-split CM and with independent per-factor Muon on the char-level GPT of the [RMNP post](rmnp-is-psgd.qmd) (2 layers, $d=128$, 4 heads of width 32, 2,500 steps), where only the attention legs vary: each head's $W_Q,W_K$ and $W_V,W_O$ pairs are four legs with partners as in the QK/OV wiring above, all signals are slices of one $\beta=0.95$ momentum, the MLP matrices use Muon at lr 0.02 and the remaining parameters AdamW, exactly as in that post. All matrix functions are exact (float64 SVD and eigendecompositions).
+
+Learning rates were selected on seed 0 with grids extended until interior (and $\eta_p\in\{0.1,0.5,1\}$ for the carried fit); the table reports seeds 1–5 as mean $\pm$ sample standard deviation, with the realised product step $\lVert\Delta A\,B^\top\rVert_2$ per unit step size (CM's half-split budget makes it exactly 1), median over legs and over training.
+
+| attention-leg update | selected lr | final validation loss (seeds 1–5) | paired minus exact CM | realised product step |
+|---|---|---|---|---|
+| exact CM, $\operatorname{polar}(ZC^{-1})C^{-1}$ | 0.01 | 1.628 ± 0.009 | | 1.000 |
+| carried Li fit of $R_t$ ($\eta_p=0.5$) | 0.02 | 1.632 ± 0.016 | +0.004 ± 0.023 | 1.34–1.40 |
+| independent Muon per factor, $\operatorname{polar}(Z)$ | 0.02 | 1.632 ± 0.020 | +0.004 ± 0.025 | 3.6–3.7 |
+
+The three are indistinguishable on loss at this scale. The product-step column shows the geometric difference the composition argument is about: per-factor Muon's realised product step is about 3.6 times its step size, because it ignores the partner's scale, while the carried fit lags the moving partner and overshoots the budget by about a third. On this small model the loss does not register either difference. The runs are in [`compositional_lm_runs.json`](../assets/images/compositional_lm_runs.json), from [`exp_compositional_lm.py`](../src/implementations/exp_compositional_lm.py). The release's finite CANS / PE-8 approximations and its gauge corrections are not implemented here.
+
+### At 60M parameters
+
+I repeated the test on a Qwen3-style decoder: width 512, 8 layers, 8 heads of width 64, 60M parameters. It was trained on FineWeb-Edu for 5,000 steps of 262k tokens. As above, only the attention legs vary. The MLP matrices use Muon at its selected learning rate, and the embedding and head use AdamW. All matrix functions are exact, computed in single precision with full-precision products. A parity test against the CPU script agrees to $4\times10^{-6}$. Learning rates were selected on seed 0, and every selected value is interior. The table reports seeds 0–2, including the selection seed, with held-out validation loss. The reference is whole-matrix Muon (Newton–Schulz on $W_Q,W_K,W_V,W_O$) at its own interior learning rate.
+
+Every arm, and the MLP Muon, uses the Muon recipe of the [RMNP post](rmnp-is-psgd.qmd): EMA momentum 0.95, no Nesterov, no per-matrix shape multiplier. A recipe-matched Muon (Nesterov momentum plus the per-matrix shape multiplier of [ANVIL II](https://github.com/KellerJordan/modded-nanogpt/pull/360) (Hyperstition, modded-nanogpt record #360) on every body matrix, as in the [Echelon post](echelon-is-psgd.qmd)) reaches 2.9427 ± 0.0019 on this model, so the reference row is not the strongest Muon available; all arms in the table share the weaker recipe. The runs, grids and paired differences are in [`compositional_tpu_runs.json`](../output/compositional_tpu_runs.json).
+
+| attention-leg update | selected lr | final validation loss (seeds 0–2) | paired minus whole-matrix Muon | realised product step |
+|---|---|---|---|---|
+| whole-matrix Muon (reference) | 0.04 | 2.9571 ± 0.0019 | | |
+| independent Muon per factor, $\operatorname{polar}(Z)$ | 0.01 | 2.9535 ± 0.0010 | −0.0037 ± 0.0027 | 5.0 |
+| exact CM, $\operatorname{polar}(ZC^{-1})C^{-1}$ | 0.005 | 2.9645 ± 0.0027 | +0.0073 ± 0.0016 | 1.000 |
+| carried Li fit of $R_t$ ($\eta_p=1$) | 0.005 | 2.9675 ± 0.0006 | +0.0104 ± 0.0024 | 1.35 |
+
+At this scale the loss does register the geometry, and not in the direction the composition budget suggests. Exact CM trails per-factor polar by 0.011 ± 0.003 and whole-matrix Muon by 0.007 ± 0.002, positive on every seed. Per-factor polar ties whole-matrix Muon. The product-step pattern is the one seen at small scale: CM holds its budget exactly, the carried fit overshoots it by about a third, and per-factor polar overshoots it by about five times its step size.
+
+This model differs from the CPU one in ways that bear on the comparison:
+
+- it applies per-head RMS normalisation and rotary embeddings to queries and keys, so the plain product $W_QW_K^\top$ behind the QK budget is only an approximation of what the attention scores see. In particular the loss cannot see the scale of $W_K$, yet CM divides the $W_Q$ step by the partner root $C=(W_K^\top W_K)^{1/2}$. As the weights grow (per-factor polar's product step reaches 9.5 times its step size at lr 0.02), that division acts as a hidden learning-rate decay on the QK legs (tested below);
+- the budget is split 50/50 between the two legs;
+- every arm shares the MLP learning rate.
+
+The carried fit was tuned in both its step sizes. Its preconditioner step is interior at $\eta_p=1$: $\eta_p=2$ diverges, while 0.5 and 0.1 are worse (2.9741 and 2.9836 at lr 0.01). Its learning rate is interior at 0.005 (2.9748 at 0.0025, 2.9683 at 0.01). It tracks its own target, exact CM, to within the seed noise (+0.0031 ± 0.0028 paired), so the carried estimator costs little relative to the restarted one. Its gap to whole-matrix Muon is the CM family's gap, not a failure of the fit.
+
+To test the QK-normalisation reading, I replaced the partner root by its scale-free version $C/\lVert C\rVert_2$ in every leg, keeping everything else of exact CM. On seed 0, with learning rates $\{0.0025,0.005,0.01,0.02\}$ giving 2.9584, 2.9529, 2.9594, 2.9788 (interior at 0.005), the scale-free arm reaches 2.9529. That is 0.0085 below exact CM on the same seed (2.9614), and level with per-factor polar (2.9537) and whole-matrix Muon (2.9553). It gets there by giving up the budget: its realised product step is about 5.7 times its step size, the same regime as per-factor polar. So under the shared recipe the CM deficit is the partner's scale, as diagnosed, and holding the product budget exactly does not help on this model.
+
+This is one seed; the deficit it removes is about three times the seed spread. The diagnosis does not explain the gap to the recipe-matched Muon: the scale-free arm is still 0.010 behind 2.9427. That remaining gap has the size of the recipe gap between the two Muon rows (2.9571 vs 2.9427, 0.014), but none of the leg arms was run with Nesterov and the shape multiplier, so whether a matched-recipe CM leg closes it is untested.
+
+At 20k steps I tuned the two leg rules' learning rates on seed 0 and ran a second seed. Exact CM is interior at lr 0.005 (2.8327, 2.8297, 2.8303 at 0.0025, 0.005, 0.01). Per-factor polar gives 2.8233, 2.8246, 2.8264 at 0.005, 0.01, 0.02; its best seed-0 value sits at the low edge of that grid, and the second seed was run at its 5k rate 0.01. The reference is whole-matrix Muon at its own 20k optimum, lr 0.02 (seed-0 grid 2.8287, 2.8255, 2.8292, 2.8284 at 0.01–0.08):
+
+| attention-leg update | lr | 20k validation loss (seeds 0, 1) | mean | paired minus whole-matrix Muon |
+|---|---|---|---|---|
+| whole-matrix Muon | 0.02 | 2.8255, 2.8276 | 2.8265 | |
+| independent Muon per factor | 0.01 | 2.8246, 2.8268 | 2.8257 | −0.0009, −0.0008 |
+| exact CM | 0.005 | 2.8297, 2.8321 | 2.8309 | +0.0042, +0.0045 |
+
+With both rules tuned at 20k, exact CM trails whole-matrix Muon by 0.0044 (down from 0.0073 at 5k) and per-factor polar ties it; per-factor polar at 0.005 is 0.0022 below Muon on seed 0. The difference between exact CM and per-factor polar does not shrink with the horizon: +0.0051 and +0.0053 on the two seeds, consistent with the scale-free test above. All of these use the weaker Muon recipe. A recipe-matched Muon at 20k (seed 0; 2.8183, 2.8175, 2.8219 at lr 0.01, 0.02, 0.04) reaches 2.8175, ahead of every leg arm here by 0.006–0.012. The runs come from `src/implementations/tpu_bench/lm.py` (body arms `cm_exact`, `cm_carried`, `muon_perfactor`, implemented in `jcm.py`).
+
+## Open directions
+
+Once CM is written as a target covariance rather than a frozen formula, several extensions become design questions:
+
+- **carried partner-target PSGD:** fit $R_t$ online instead of restarting an inverse root and polar factor every step (tested at small scale above);
+- **curvature plus composition:** replace $Z^\top Z$ by Newton, Gauss--Newton, or noise-aware statistics while retaining the partner target $S^{-1}$;
+- **adaptive split:** allocate the two leg budgets from measured marginal alignment or residuals rather than fixing 50/50;
+- **gauge-aware damping:** regularize with a transported metric instead of a coordinate-pinned $\lambda I$;
+- **QK-normalization-aware targets:** include the normalization Jacobian in the composition oracle rather than pretending the loss still sees only a plain product;
+- **budget selection:** choose exact roots, CANS/PE approximations, isotropic scalars, or a carried state from a declared error/compute budget.
+
+In short: Compositional Muon contributes the target and the evidence; the PSGD reading gives its exact criterion, its gauge behaviour, and a list of variants to try.
+
+## References
+
+- Ben Keigwin, Li Yang, Dhruv Pai, Yunzhe Zhang, and Alec Dewulf. [*Towards Compositional Steepest Descent*](https://blog.tilderesearch.com/blog/compositional-muon). 2026.
+- Tilde Research. [*Compositional Muon release*, commit 8044bcb](https://github.com/tilde-research/comp-muon-release/tree/8044bcbf60ef07669481c3c0961b2d5d9a5da36f). 2026.
+- Xi-Lin Li. [*Preconditioned Stochastic Gradient Descent*](https://arxiv.org/abs/1512.04202). 2015.
+- Xi-Lin Li. [*Preconditioner on Matrix Lie Group for SGD*](https://arxiv.org/abs/1809.10232). 2018.
+- Xi-Lin Li. [*Stochastic Hessian Fittings with Lie Groups*, v5](https://arxiv.org/abs/2402.11858v5). 2024.

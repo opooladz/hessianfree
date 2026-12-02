@@ -1,0 +1,358 @@
+-- Formal verification of mathematical claims from the PSGD blog series.
+--
+-- # Framework shape
+--
+-- Criterion-structured rule modules use the shape
+--
+--     "under assumptions X, update rule Y satisfies criterion Z."
+--
+-- Criteria are `Prop`s defined in `WhiteningFramework.lean`. Update
+-- rules are plain functions. Adding a new criterion + new rule is a
+-- matter of adding one file of the same shape.
+--
+-- # Criteria (all in `WhiteningFramework.lean`)
+--
+--   * `IsWhitening P Σ c`              — `P Σ P = c • I`
+--   * `IsEmpiricallyWhitening P G c`   — `(PG)(PG)ᵀ = c • I`
+--   * `IsOrthogonal Q`                 — `Qᵀ Q = I`
+--   * `IsInverseSquareRoot P Σ`        — `P² = Σ⁻¹`
+--   * `IsFixedPoint update x`          — `update x = x`
+--   * `PreservesGramFactorization Ω`   — `∀Q, (ΩQ)ᵀ(ΩQ) = QᵀQ`
+--   * `IsCoordinateChange Q`           — invertible Q intertwines
+--                                        precond/plain SGD
+--   * `IsDiagonalPositive d`           — `∀i, 0 < d i`
+--   * `IsSymmetricMatrix A`            — `Aᵀ = A`
+--   * `IsSkewSymmetric A`              — `Aᵀ = -A`
+--   * `IsScalarWhiteningOptimum p σ n` — `p² = n/σ`
+--   * `IsSignalNoiseCovariance R H Rθ Rε C` — Riccati decomposition
+--   * `IsSNRGain ρ s n`                — `ρ = √s / √(s+n)`
+--   * `IsContractingGain ρ`            — `0 < ρ ≤ 1`
+--   * `IsSecondMomentDecomp M sig noise` — 4-term outer-product split
+--
+-- # Rule files (each proves rule ↔ criterion contracts)
+--
+--   * `QEQRule`              — `qeqUpdate Q E c α` : IsFixedPoint ↔ E = cI
+--   * `NSRule`               — `nsOrthogonal`, `psgdDirectUpdate` +
+--                              inverse-sqrt fixed-point characterization
+--   * `CayleyRule`           — `cayley A`   : skew ⇒ IsOrthogonal
+--   * `ExpGaugeRule`         — `expGauge R a` : skew ⇒ IsOrthogonal
+--   * `GaugeCorrection`      — IsOrthogonal ⇒ PreservesGramFactorization
+--   * `SNRGainRule`          — `psgdGain s n` + criterion equivalences
+--                              + IsSNRGain ⇒ IsContractingGain
+--                              + monotonicity in criterion form
+--   * `AROBaseRule`          — Sign / Adam / RowNorm scalings all
+--                              satisfy IsDiagonalPositive
+--   * `MomentFramework`      — Riccati second-moment decomposition:
+--                              (Hv+ε)(Hv+ε)ᵀ satisfies
+--                              IsSecondMomentDecomp and
+--                              IsSignalNoiseCovariance
+--   * `CoordinateChangeRule` — IsUnit Q ⇒ IsCoordinateChange Q
+--
+-- # Build status
+--   `lake build` is the acceptance test.  Declaration counts and searches
+--   for `sorry`/`admit` are reported by reproducible commands in the README;
+--   theorem statements still have to be read for the strength of their
+--   assumptions.
+
+-- Framework
+import PsgdProofs.WhiteningFramework
+
+-- Algebraic translation-state example for the generalized-PSGD terminology:
+-- squared tracking loss, EMA update, and homogeneous translation action.
+import PsgdProofs.GeneralizedPSGD
+
+-- Typeclass-form criteria + composition instances for auto-chaining
+import PsgdProofs.TypeclassCriteria
+import PsgdProofs.TypeclassDemo
+
+-- Update rules + criterion-structured theorems
+import PsgdProofs.QEQRule
+import PsgdProofs.NSRule
+import PsgdProofs.CayleyRule
+import PsgdProofs.ExpGaugeRule
+import PsgdProofs.GaugeCorrection
+import PsgdProofs.SNRGainRule
+import PsgdProofs.AROBaseRule
+import PsgdProofs.MomentFramework
+import PsgdProofs.CoordinateChangeRule
+
+-- Agent-facing API: OptimizerProblem / OptimizerSolution
+import PsgdProofs.AgentAPI
+
+-- Uniqueness + minimality (upgrades "stationary point" to
+-- "unique minimum" where provable)
+import PsgdProofs.Uniqueness
+
+-- Bridge to Mathlib's Matrix.orthogonalGroup — group structure on
+-- orthogonal matrices agrees with our typeclass composition
+import PsgdProofs.OrthogonalGroupBridge
+
+-- Kronecker PosDef preservation (via Mathlib's PosSemidef.kronecker)
+import PsgdProofs.KroneckerPD
+
+-- SPD square root existence (via Mathlib's CFC.sqrt)
+import PsgdProofs.SPDSquareRoot
+
+-- ARO containment theorem (full vec-level equivalence of ARO and PSGD)
+import PsgdProofs.AROContainmentTheorem
+
+-- Spectral / NS error-matrix recurrence (first step toward quadratic
+-- convergence; full rate needs Frobenius-norm infrastructure)
+import PsgdProofs.SpectralBounds
+
+-- Scalar NS convergence — the FIRST genuine convergence theorem in
+-- the project. Proves quadratic contraction on the scalar NS
+-- iteration. Matrix version requires Frobenius norm; this is the
+-- provable scalar reduction.
+import PsgdProofs.ScalarConvergence
+
+-- Frank–Wolfe / LMO interpretation of Muon-style updates.
+-- Scalar analog of "msign(G) ∈ argmax_{‖X‖_op ≤ 1} ⟨X, G⟩":
+-- at the scalar PSGD fixed point, the applied update is the FW
+-- direction over `|x| ≤ 1`.
+import PsgdProofs.FrankWolfeConnection
+
+-- Matrix Newton-Schulz error recurrence via noncomm_ring in the
+-- single-variable sub-ring generated by XᵀX. The polynomial
+-- identity (2+E)(1-E)(2+E) + E²(3+E) = 4.
+import PsgdProofs.MatrixNSConvergence
+
+-- Matrix Newton–Schulz quadratic convergence in Frobenius norm.
+-- Upgrades the algebraic identity in MatrixNSConvergence to a
+-- genuine norm bound: ‖E²(3+E)‖_F ≤ ‖E‖_F²(3+‖E‖_F). This is the
+-- matrix analog of ScalarConvergence.nsScalar_quadratic_convergence.
+import PsgdProofs.MatrixNSFrobenius
+
+-- Frank–Wolfe / LMO over a generic inner-product-space ball.
+-- Lifts the scalar statement in FrankWolfeConnection to any real
+-- inner-product space, specializing to vector/matrix Frobenius cases.
+import PsgdProofs.InnerProductFW
+
+-- Muon / operator-norm Frank–Wolfe: the diagonal case of
+-- msign(G) ∈ argmax_{‖X‖_op ≤ 1} ⟨X, G⟩_F. Combinatorial heart of
+-- the full statement; the Hermitian case reduces here via the
+-- spectral theorem.
+import PsgdProofs.MuonFW
+
+-- Hermitian Muon FW: lifts MuonFW.muon_fw_diagonal to any
+-- Hermitian matrix via spectral_theorem conjugation + operator-norm
+-- invariance under orthogonal conjugation + cyclic Frobenius trace.
+import PsgdProofs.HermitianMuonFW
+
+-- Stochastic PSGD: Strong Law of Large Numbers applied to the
+-- empirical outer product g gᵀ, establishing the measure-theoretic
+-- bridge between stochastic updates and deterministic QEQ analysis.
+import PsgdProofs.StochasticPSGD
+
+-- Robbins-Siegmund deterministic core. Lyapunov telescope gives
+-- ∑ γ < ∞ from V_{k+1} ≤ V_k + β_k - γ_k with summable β. Algebraic
+-- heart of the stochastic Robbins-Siegmund convergence theorem.
+import PsgdProofs.RobbinsSiegmund
+
+-- Matrix absolute value |A| = sqrt(AᴴA) via continuous functional
+-- calculus, with basic algebraic properties. Foundation for extending
+-- Muon FW to general (non-Hermitian) real matrices.
+import PsgdProofs.MatrixAbs
+
+-- General Muon FW for any invertible square real matrix, via the
+-- polar decomposition A = polarFactor A · |A| reducing to the
+-- Hermitian Muon FW applied to |A|.
+import PsgdProofs.GeneralMuonFW
+
+-- Lyapunov-convergence scaffold.  These are implication theorems from a
+-- supplied pathwise/a.e. drift inequality; deriving that inequality for a
+-- concrete optimizer remains a separate obligation.
+import PsgdProofs.ConcretePSGDConvergence
+
+-- Bridge to leloykun/steepest-descent-lean: our general_muon_fw
+-- provides the concrete LMO witness for the matrix / operator-norm
+-- instance of their abstract steepest-descent framework. Together:
+-- explicit Muon convergence rates + hyperparameter scaling laws.
+import PsgdProofs.SteepestDescentLMO
+
+-- Abstract steepest-descent convergence core: L-smooth descent lemma
+-- + telescoped O(1/√T) gradient-norm rate. Ready to instantiate with
+-- any concrete LMO (Muon matrix case via SteepestDescentLMO).
+import PsgdProofs.SteepestDescentCore
+
+-- Exact-polar Muon convergence rate for square invertible gradients under
+-- an explicitly supplied operator-norm smoothness model and exact update.
+-- Gives the usual O(1/√T) minimum nuclear-gradient bound.
+import PsgdProofs.MuonRate
+
+-- Scalar linear-update algebra and pathwise drift bounds.  The theorem whose
+-- historical name contains `conditional` assumes the realized cross term is
+-- nonpositive a.e.; it does not integrate a conditional expectation.
+import PsgdProofs.LinearSGDDrift
+
+-- Nesterov momentum residual split: the algebraic identity
+-- g - C = β(g - m) + (1-β)(g - ĝ) underlying leloykun's β-dependent
+-- convergence rate. Ports key lemmas from his NesterovMomentumBounds.
+import PsgdProofs.NesterovResidual
+
+-- PSGD variant update rules (EQ, QE, split-power) with scalar-reduced forms,
+-- error polynomials, deterministic contraction bounds, and a bounded-noise
+-- one-step scalar recurrence.  This is not a general stochastic matrix
+-- convergence theorem for the carried optimizer state.
+import PsgdProofs.PSGDVariants
+
+-- Generic inner-error/outer-contraction composition.  The outer recurrence
+-- is an explicit hypothesis; this module does not derive it from the actual
+-- PSGD parameter and preconditioner updates.
+import PsgdProofs.PSGDOuterConvergence
+
+-- Consequences of the generic perturbed contraction
+-- Δ_{k+1} ≤ (1-ρ)Δ_k + b_k.  Motivated by two-timescale tracking, but the
+-- recurrence and target-drift bounds are supplied rather than derived here.
+import PsgdProofs.TwoTimescale
+
+-- Frobenius bounds for the supplied linear perturbation recurrence
+-- E⁺ = (1-α)E + αN.  The module does not derive this recurrence from a
+-- stochastic matrix QEQ trajectory.
+import PsgdProofs.MatrixStochasticDrift
+
+-- Almost-sure wrapper composing supplied inner and outer pathwise
+-- recurrences.  It proves the implication under those hypotheses, not the
+-- recurrences for a concrete online-PSGD implementation.
+import PsgdProofs.StochasticOnlinePSGD
+
+-- Weight-decay (1-λη)^T linear contraction + star-convex variant.
+-- Under x_{k+1} = (1-λη)·x_k + η·g_k with bounded ‖g_k‖ ≤ M, gives
+-- ‖x_T‖ ≤ (1-λη)^T·‖x_0‖ + M/λ via tracking_basin_tight_bound.
+import PsgdProofs.WeightDecayContraction
+
+-- Robbins-Monro harmonic schedule verification: α_k = c/(k+1) gives
+-- ∑ α² < ∞, ∑ α = ∞ — canonical R-M conditions for PSGD convergence.
+import PsgdProofs.RobbinsMonroSchedule
+
+-- Honest PSGD descent lemma derived from the iterate (not assumed as
+-- drift hypothesis). The result is in the P-weighted gradient norm
+-- g^⊤ P g, with an explicit λ_min(P) ≥ μ > 0 hypothesis needed to
+-- lift to plain gradient convergence. This addresses the "drift is
+-- hypothesized, not derived" critique of previous files.
+import PsgdProofs.PSGDDescentLemma
+
+-- Formalizes WHY the PSGD descent lemma fails to give plain gradient
+-- convergence like FW / Muon / Scion: the update x_{k+1}-x_k solves a
+-- whitening subproblem (not an LMO), so substitution into the descent
+-- lemma yields a P-weighted quantity ⟨g, Pg⟩, not ‖g‖. Includes a
+-- concrete p ≡ 0 counterexample showing star-convexity does NOT
+-- rescue plain-gradient convergence.
+import PsgdProofs.PSGDEnergyGap
+
+-- Scalar QEQ contraction analysis in reduced coordinates
+-- s = Q√|g|. Linear rate |1-4α|, quadratic at α=1/4.
+import PsgdProofs.ScalarQEQConvergence
+
+-- Supporting algebra (algebraic lemmas the rules depend on, plus
+-- legacy aliases that re-export under original blog-referenced names)
+import PsgdProofs.GramInvariance
+import PsgdProofs.NewtonSchulz
+import PsgdProofs.Congruence
+import PsgdProofs.MatrixExp
+import PsgdProofs.Kronecker
+import PsgdProofs.MatrixSign
+import PsgdProofs.WhiteningCriterion
+import PsgdProofs.StochasticClaims
+import PsgdProofs.CoordinateChange
+import PsgdProofs.AROContainment
+import PsgdProofs.KroneckerSPD
+import PsgdProofs.PSGDUpdate
+import PsgdProofs.StreamingSVD
+
+-- Gauge equivariance of PSGD's criterion, the GL-vs-O dichotomy, LoRA
+-- factor-update equivariance, and closed-form constrained PSGD (OGD)
+-- ("LoRA-Muon is PSGD" post)
+import PsgdProofs.LoRAGaugePSGD
+
+-- Suffix whitening = whitening squared, the nested-truncation Riccati
+-- identity (probe covariance O²), the p=3 power-family witness, and the
+-- QᵀΣQ criterion decoupling (suffix-trek posts A and C)
+import PsgdProofs.SuffixWhitening
+
+-- Riccati-uniqueness reduction to the SPD-square-root statement and the
+-- per-index gauge-quarantine algebra used by the suffix-whitening posts.
+import PsgdProofs.RiccatiReduction
+
+-- Compositional Muon: a chart whitener K for C⁻¹HC⁻¹ yields the
+-- partner-targeted Riccati solution R = C⁻¹KC⁻¹, the PSGD action
+-- factorization ZR = (ZC⁻¹K)C⁻¹, a positive-definite sandwiched
+-- operator, and orthonormal chart columns.
+-- These are conditional finite-dimensional identities, not a rectangular
+-- polar-LMO or convergence theorem.
+import PsgdProofs.CompositionalMuon
+
+-- Row normalization = the diagonal one-sided corner of the whitening
+-- criterion: decoupling, coordinatewise AM-GM optimum a_i = √n/‖V_i‖,
+-- and the summed optimal value 2√n‖V‖₁,₂ (RMNP-is-PSGD post)
+import PsgdProofs.RowNorm
+
+-- Aurora's frozen exact-polar readout as a two-sided Kronecker PSGD action:
+-- vec(D A H) = (H ⊗ D) vec(A), with H ⊗ D positive definite when
+-- both factors are.  This does not formalize the rectangular polar oracle,
+-- leverage derivative, or either Aurora convergence claim.
+import PsgdProofs.Aurora
+
+-- Two criteria, one preconditioner: the scalar conflict geometry — the
+-- criterion gradients anti-align iff the preconditioner sits strictly
+-- between the two fixed points (reconciliation post, RC1)
+import PsgdProofs.ReconcileConflict
+
+-- Symmetry-compatible optimizers as a PSGD family choice (Lau & Su 2026):
+-- orthogonal invariance of the point-mass whitening criterion, transport of
+-- minimisers over a conjugation-invariant family (hence equivariance of the
+-- fitted update), the hybrid row/right-spectral composition as one
+-- Kronecker operator, and the permutation-vs-rotation boundary of the
+-- diagonal family.  No polar map, flow, or convergence claim is formalised.
+import PsgdProofs.SymmetryFamily
+-- Subspace-targeted PSGD (O. Pooladzandi, research note, 2026): the targeted
+-- criterion tr(P Σ) + tr(P⁻¹ A) reduces to plain whitening on the
+-- transformed covariance S Σ S when A = S S and P = S P̃ S; affinity in
+-- the target; the 2 × 2 post-projection counterexample (indefinite
+-- symmetric part) against the PSD sandwich.  No closed-form minimizer,
+-- hard limit, or online flow is formalised.
+import PsgdProofs.TargetedCriterion
+-- The KLT objective as whitening reweighted (Kronecker KLT-QUAD report,
+-- 2026; Pooladzandi–Li 2024 App. H.3): the amplification coefficient
+-- a(r) = (r² + 2r + 2 + 2/r + 1/r²)/8 satisfies a(r) − 1 =
+-- (r−1)²(r²+4r+1)/(8r²), hence a(r) ≥ 1 with equality iff r = 1, and
+-- a(r) = a(1/r).  The matrix identity E = A_Q(R) is checked numerically.
+import PsgdProofs.KltAmplification
+-- KL-Shampoo / inverse-root tracker audit (2026): the log-determinant of a
+-- Gram QᵀQ is twice that of |det Q| (the Gaussian-KL objective in Appendix
+-- H.3's KLT form), and the AIRM gradient of that objective is the whitening
+-- residual R = PCP − I (P ∇ P = RP + PR).  Coupled equations, QEQ/QUAD4P
+-- steps, and convergence are checked numerically, not formalised.
+import PsgdProofs.KLRootIdentities
+-- Orthogonal slowest descent (Su Jianlin, kexue.fm/archives/11917) as
+-- point-mass whitening: the per-step objective xᵀMx is Li's data term
+-- tr(M·xxᵀ); at the optimum the rotated preconditioner is a scalar on the
+-- gradient (the step is SGD); the 2×2 witness that Λ_T is not invariant
+-- under per-step rotation; the SVD-root sandwich (instantaneous Shampoo)
+-- is the polar factor.  No trace inequality, λmax, or bound is formalised.
+import PsgdProofs.SlowestDescent
+-- Echelon (T. Jain, Evolving Machines, 2026) as the one-sided LRA corner: the criterion's tail scalar is the
+-- rms (tail_scalar_optimum) and Echelon's peak divisor pays h(f - sqrt(k) tau)^2/tau (echelon_scalar_gap).
+import PsgdProofs.Echelon
+
+-- Audit 2026-12: general-matrix gap closures (see docs/lean-coverage-2026-12.md)
+import PsgdProofs.WhiteningGlobalMin
+import PsgdProofs.KLSoapMoments
+import PsgdProofs.ScalarCertificate
+import PsgdProofs.AuditScalars
+import PsgdProofs.DescentDirectionPSGD
+import PsgdProofs.SuffixWhiteningConverse
+import PsgdProofs.WhiteningGauge
+
+-- Audit 2026-12, second pass: the posts published since the first audit
+-- (looped-transformers, whitening-up-to-a-rotation, two-criteria, soap-qeq-comparison)
+import PsgdProofs.LoopedLagrange
+import PsgdProofs.GaugeCatalogue
+import PsgdProofs.ReconcileSurgery
+import PsgdProofs.CriterionGradient
+import PsgdProofs.SoapRectangular
+-- Audit 2026-12, second pass: first-audit "feasible next targets" and weaker-than-prose items
+import PsgdProofs.CompositionalRiccati
+import PsgdProofs.DiagonalKLT
+import PsgdProofs.StiefelPolarGaps
+import PsgdProofs.ExtraGaps

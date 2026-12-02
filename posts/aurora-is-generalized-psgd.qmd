@@ -1,0 +1,493 @@
+---
+title: "Aurora Is a Composed PSGD Program"
+author: "HessianFree"
+date: "2026-07-10"
+description: "Aurora combines a positive-diagonal equal-leverage fit with a point-mass polar corner. Its multiplier update is a descent step on Barthe's convex potential that, near balance, is a damped Jacobi (diagonal-Newton) step; the post separates that fit from the joint constrained linear oracle and maps its feasibility and approximation boundaries."
+categories: ["Muon"]
+image: "../assets/images/aurora_psgd.png"
+image-alt: "Aurora row-leverage residual and alignment trade-off across inner correction budgets"
+date-modified: "2026-11-28"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026aurora"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The verdict
+
+Tilde Research's [*Aurora: A Leverage-Aware Optimizer for Rectangular Matrices*](https://blog.tilderesearch.com/blog/aurora) identifies a real limitation of polarizing a tall matrix: the polar factor equalizes singular values but can preserve highly nonuniform row leverage. Aurora targets updates that are both column-orthogonal and row-balanced.
+
+Generalized PSGD describes the whole construction:
+
+> Aurora fits a positive diagonal state against an equal-leverage residual, applies that state to a named momentum signal, polarizes the result with a point-mass Li whitening corner, and repeats according to a finite schedule.
+
+With an exact full-rank polar factor, the frozen direction is a Kronecker preconditioner $H\otimes D$, $D$ diagonal, applied to the momentum. The release's multiplier update is a descent direction for Barthe's convex equal-leverage potential, and near balance at $\beta=1/2$ it is a Jacobi (diagonal-Newton) step on that potential scaled by $1-n/m$. Appendix F's ideal map composes the diagonal Li corner of RowNorm/RMNP with Muon's dense polar corner.
+
+The full recurrence is not Xi-Lin Li's Dynamic PSGD. The equal-leverage target, optimizer wiring, constrained alignment problem, and finite schedule are Aurora's; Barthe's objective predates Aurora; the Jacobi reading is mine.
+
+| claim | status |
+|---|---|
+| frozen exact-polar Aurora direction is a Kronecker $H\otimes D$ preconditioner applied to its named signal | **exact**, under full rank and positive diagonal scaling |
+| its diagonal update is a descent direction for Barthe's convex equal-leverage potential, and a damped Jacobi step near balance | **exact** descent direction and fixed points for the exact-leverage recurrence; Jacobi to first order |
+| row normalization and polar are Li-criterion corners | **exact component identities**, up to global scale |
+| finite Aurora exactly solves the joint constrained alignment problem | **not in general** |
+| Appendix F proves the released damped finite-precision recurrence globally converges | **no** |
+| source-reported 1.1B, neuron-death, efficiency, and Track 3 benchmark claims are reproduced here | **no** |
+
+For the second row, monotone decrease of the potential was observed at the default $\beta=1/2$ but not at $\beta=1$, and the released finite polar is an inexact oracle.
+
+## Why Muon can have nonuniform row energy
+
+Let $A\in\mathbb R^{m\times n}$ be tall, $m>n$, with full column rank and thin SVD
+
+$$
+A=U\Sigma V^\top.
+$$
+
+Muon's exact direction is
+
+$$
+\operatorname{polar}(A)=UV^\top.
+$$
+
+Its row-$i$ squared norm is
+
+$$
+\ell_i(A)=\lVert U_{i,:}\rVert_2^2,
+$$
+
+the row leverage score. Column orthogonality gives
+
+$$
+\sum_{i=1}^m\ell_i(A)
+=\operatorname{tr}(UU^\top)
+=\operatorname{tr}(U^\top U)
+=n,
+$$
+
+but it does not force the individual $\ell_i$ to equal $n/m$.
+
+The source's leverage-score bound is correct. Since
+
+$$
+U_{i,:}=A_{i,:}V\Sigma^{-1},
+$$
+
+we have
+
+$$
+\ell_i(A)
+\le
+\frac{\lVert A_{i,:}\rVert_2^2}{\sigma_{\min}(A)^2}.
+$$
+
+So a row small relative to $\sigma_{\min}(A)$ cannot acquire large leverage through exact polarization. The inequality does not show that a low gradient is a flat direction or that an optimizer killed a neuron (saturation, cancellation, scale, and proximity to stationarity are alternatives); the source's measurements are empirical evidence for its own setting.
+
+## The joint target
+
+Put
+
+$$
+r=\frac nm.
+$$
+
+Aurora considers the balanced Stiefel set
+
+$$
+\mathcal M
+=\left\{
+U\in\mathbb R^{m\times n}:
+U^\top U=I_n,
+\ \operatorname{diag}(UU^\top)=r\mathbf1
+\right\}.
+$$
+
+The common row norm is $\sqrt{n/m}$; $n/m$ is the common squared row norm.
+
+The constrained alignment problem, a linear minimization oracle (LMO) after reversing sign, is
+
+$$
+\max_{U\in\mathcal M}\ \langle A,U\rangle.
+$$
+
+The source's trace argument is sound. If $\lVert U\rVert_2\le1$ and every squared row norm is $n/m$, then
+
+$$
+\lVert U\rVert_F^2
+=m\frac nm=n.
+$$
+
+All $n$ singular values are at most one and their squares sum to $n$, so all must equal one: $U^\top U=I_n$. This establishes the target set, not that a finite alternating routine returns the global maximizer of the alignment objective.
+
+## What the released Aurora recurrence does
+
+The website pseudocode and the public implementation are not the same recurrence. This post analyzes [`aurora-release` commit `7303d8c`](https://github.com/tilde-research/aurora-release/tree/7303d8cb9999d735cb12c921f3651f04bf362524).
+
+Let $A_t$ be the source's momentum-adjusted matrix signal. For a tall matrix, the release initializes a positive diagonal multiplier by
+
+$$
+d_i^{(0)}=\frac1{\max\{\lVert(A_t)_{i,:}\rVert_2,\varepsilon\}},
+\qquad D_k=\operatorname{diag}(d^{(k)}),
+$$
+
+and repeats
+
+$$
+\widehat U_k=\widehat{\operatorname{polar}}_{12,\mathrm{bf16}}(D_kA_t),
+\qquad
+\widehat\ell_i^{(k)}=\lVert(\widehat U_k)_{i,:}\rVert_2^2,
+\qquad
+\bar\ell_i^{(k)}=\max\{\widehat\ell_i^{(k)},\varepsilon^2\},
+$$
+
+$$
+d_i^{(k+1)}
+=d_i^{(k)}
+\left(\frac r{\bar\ell_i^{(k)}}\right)^\beta,
+$$
+
+skipping the multiplier update after the final polar call. Wide matrices are transposed, square matrices go directly to Muon, and a positive aspect-ratio scale plus decoupled weight decay are applied afterward.
+
+The website's [iterative-approximation section](https://blog.tilderesearch.com/blog/aurora#an-iterative-approximation-aurora) displays a different, $X_k$-based damped alternation (its indexing is ambiguous at $k=0$), and the blog's Appendix F analyzes the ideal exact map
+
+$$
+X_{k+1}
+=\Pi_{\mathrm{St}}
+\big(\Pi_{\mathrm{row}}(X_k)\big),
+$$
+
+not the released finite-polar multiplier recurrence. For the identities below, $\widehat{\operatorname{polar}}$ is replaced by the exact polar map, so the released code is an inexact-oracle implementation of that idealized program.
+
+The two recurrences are still exactly related. Assume full column rank, positive row norms with the clamp inactive ($\ell_i\ge\varepsilon^2$), exact polar factors, $\beta=1/2$, and matching initialization. If $D_kA=U_kH_k$ is a right polar decomposition and $E_k$ is the row-normalization factor extracted from $U_k$, then
+
+$$
+\operatorname{col}(E_kD_kA)
+=\operatorname{col}(E_kU_kH_k)
+=\operatorname{col}(E_kU_k).
+$$
+
+Polar projectors depend only on column space, so the ideal $X_k$ alternation and the ideal accumulated-$D_k$ recurrence have the same projector $U_kU_k^\top$, and hence the same leverage vector, at every matched step. Their matrices can still differ by a right orthogonal factor, so alignment with $A$ and the returned orientation need not agree.
+
+## Exact PSGD form of the frozen direction
+
+Fix a positive diagonal $D$ and assume $DA$ has full column rank. Exact polarization gives
+
+$$
+U
+=\operatorname{polar}(DA)
+=DA(A^\top D^2A)^{-1/2}.
+$$
+
+Define
+
+$$
+H=(A^\top D^2A)^{-1/2}\succ0.
+$$
+
+Then $U=DAH$, so column-major vectorization yields
+
+$$
+\operatorname{vec}(U)
+=(H\otimes D)\operatorname{vec}(A).
+$$
+
+Both factors are SPD, hence
+
+$$
+P_{\rm Aurora}=H\otimes D\succ0.
+$$
+
+One factorization is
+
+$$
+Q_{\rm Aurora}=H^{1/2}\otimes D^{1/2},
+\qquad
+Q_{\rm Aurora}^\top Q_{\rm Aurora}=P_{\rm Aurora}.
+$$
+
+Thus idealized frozen Aurora is PSGD-form relative to the named signal $A$. That label alone is weak: any direction with positive inner product with $A$ is $PA$ for some SPD $P$ (see the [framework post's definition](generalized-psgd.qmd)). The informative part is the structure, a Kronecker product of a dense right factor and a diagonal left factor. The positive outer aspect-ratio scale preserves SPD, a wide matrix has the transposed analogue, and at rank deficiency the inverse square roots become pseudoinverse limits and the full-SPD claim must be weakened. This represents the current direction; it does not say Li's online fitting dynamics generated $D$.
+
+## The diagonal multiplier has an exact fitting objective
+
+Set
+
+$$
+q_i=\log d_i,
+\qquad
+D(q)=\operatorname{diag}(e^q),
+$$
+
+and define
+
+$$
+U(q)=\operatorname{polar}(D(q)A),
+\qquad
+\ell(q)=\operatorname{diag}(U(q)U(q)^\top).
+$$
+
+Consider the equal-leverage, or Barthe, objective
+
+$$
+\Phi_A(q)
+=\log\det\!\left(
+A^\top\operatorname{diag}(e^{2q})A
+\right)
+-2r\mathbf1^\top q.
+$$
+
+By Cauchy--Binet, its determinant is a positive weighted sum of exponentials of linear functions of $q$, so $\Phi_A$ is convex on the full-rank domain. This is Barthe's (1998) convex objective for radial-isotropic (Forster, 2002) scaling, specialized to a uniform target; Jambulapati, Li, and Tian provide a [modern treatment](https://arxiv.org/abs/2504.05687).
+
+Differentiation gives
+
+$$
+\nabla\Phi_A(q)
+=2\big(\ell(q)-r\mathbf1\big).
+$$
+
+If $P=UU^\top$, the Hessian is
+
+$$
+\nabla^2\Phi_A(q)
+=4\left(
+\operatorname{diag}(\ell)-P\circ P
+\right),
+$$
+
+where $\circ$ is the Hadamard product. At equal leverage this becomes $4(rI-P\circ P)$, the same graph-Laplacian operator that appears in Aurora's Riemannian tangent calculation.
+
+Now replace the release's finite polar oracle by exact leverage scores and retain its clamp,
+
+$$
+\bar\ell_i=\max\{\ell_i,\varepsilon^2\},
+\qquad \varepsilon^2<r.
+$$
+
+The idealized release update in log coordinates is
+
+$$
+q^+=q-\beta\log\frac{\bar\ell}r.
+$$
+
+Each coordinate of this step has the sign opposite to $\nabla_i\Phi_A=2(\ell_i-r)$, on the clamped branch too, since $\varepsilon^2<r$. So the update is a sign-consistent descent direction for $\Phi_A$ whose fixed points are exactly the balanced points $\ell=r\mathbf1$. On random matrices the full step at the release default $\beta=1/2$ never increased $\Phi_A$, from cold starts or from arbitrary starting $q$; at $\beta=1$ it sometimes did, so monotone decrease is not a property of the whole update family. Such a step can always be written as a gradient step in some diagonal metric, $g_{ii}=2(\ell_i-r)/\big(\beta\log(\bar\ell_i/r)\big)>0$ (limit $2r/\beta$ at $\ell_i=r$), but that metric is constructed to fit and says little by itself.
+
+The informative statement is about curvature. Since $(P\circ P)_{ii}=P_{ii}^2=\ell_i^2$, the Hessian diagonal is
+
+$$
+\big[\nabla^2\Phi_A(q)\big]_{ii}=4\ell_i(1-\ell_i)\;\approx\;4r(1-r)\quad\text{near balance},
+$$
+
+so a Jacobi (diagonal-Newton) step is $\Delta q_i=-2(\ell_i-r)/\big(4\ell_i(1-\ell_i)\big)\approx-(\ell_i-r)/\big(2r(1-r)\big)$. The release at $\beta=1/2$ takes $-\tfrac12\log(\ell_i/r)\approx-(\ell_i-r)/(2r)$, which is the Jacobi step scaled by $1-r$; for general $\beta$ the factor is $2\beta(1-r)$.
+
+On twenty seeded $64\times16$ matrices ($r=1/4$) perturbed by $10^{-2}$ around balance, the median ratio of the release step to the Jacobi step was 0.7501 and the median relative deviation from $(1-r)\times$Jacobi was $3.2\times10^{-3}$; across perturbations $10^{-3}$ to $10^{-1}$ the deviation falls with log-log slope 1.05, first order as the expansion predicts. The Hessian formula matches finite differences of the gradient to $2.9\times10^{-9}$. So near balance Aurora's multiplicative row update is a damped diagonal-Newton step on Barthe's potential.
+
+The convergence comparison on the same matrices, from the release's cold start $q_0=-\log\lVert X_{i,:}\rVert$, shows what the damping costs. After one row update (two polar calls, $K=2$, which is the release default) the median leverage coefficient of variation is 0.045 for the release step, 0.026 for the undamped Jacobi step and 0.0092 for full Newton; after twelve it is $6.4\times10^{-6}$, $3.4\times10^{-8}$ and $7.5\times10^{-16}$. All three contract linearly or faster on these well-conditioned instances; the release step is the slowest, and full Newton, which also uses the off-diagonal $P\circ P$ coupling, reaches machine precision.
+
+![The release step, the Jacobi (diagonal-Newton) step and full Newton on Barthe's potential, on the twenty seeded $64\times16$ suite matrices ($r=1/4$). Left: median row-leverage coefficient of variation by iteration from the release's cold start (band: 10th–90th percentile). Right: median relative deviation of the release step from $(1-r)\times$ the Jacobi step at perturbation size $\delta$ around balance, against a slope-1 reference.](../assets/images/aurora_psgd_jacobi.png){fig-alt="Leverage-balance convergence of release, Jacobi and Newton steps, and first-order agreement of the release step with the damped Jacobi step"}
+
+The bfloat16 polynomial produces $\widehat\ell$ rather than $\ell$ and is therefore an inexact oracle. A structurally zero row makes $\Phi_A$ unbounded below in that coordinate, so none of this is a convergence or fit-existence theorem.
+
+In the framework's terms, Barthe's potential is independently motivated and the Jacobi relation is the analytic obligation the [anti-vacuity rule](generalized-psgd.qmd#the-anti-vacuity-rule) asks for; the constructed metric alone would not meet it. The program is: fit $q$ against the potential (invariant under the scaling gauge $q\mapsto q+c\mathbf1$), form $D(q)$, apply it to the optimizer signal $A$, then polarize.
+
+## Aurora reuses two familiar Li corners
+
+The ideal row projection is
+
+$$
+\Pi_{\rm row}(X)
+=\sqrt r\,
+\operatorname{diag}\!\left(
+\frac1{\lVert X_{i,:}\rVert_2}
+\right)X.
+$$
+
+Up to its global factor, this is RowNorm. Restricted to a positive diagonal left family, it is the point-mass Li whitening corner derived in [*RMNP as the Diagonal Whitening Corner*](rmnp-is-psgd.qmd).
+
+The Stiefel projection
+
+$$
+\Pi_{\rm St}(Y)
+=Y(Y^\top Y)^{-1/2}
+$$
+
+is the exact polar factor, hence the dense point-mass Li whitening corner used by idealized Muon.
+
+For $\beta=1/2$ on the positive, unclamped branch, the release's multiplier correction is
+
+$$
+\left(\frac r{\ell_i}\right)^{1/2}
+=\frac{\sqrt r}{\lVert U_{i,:}\rVert_2},
+$$
+
+an exact row-normalization factor. Smaller $\beta$ takes a fractional relative step toward that diagonal corner; the clamp caps the factor for tiny rows.
+
+Appendix F applies that row projection to the current iterate and then polarizes it. The release instead accumulates the same factor into $D_k$ and reapplies $D_k$ to the original signal $A_t$. Its components are standard structured whitening corners; Aurora adds the state recurrence, residual target and budget schedule that combine them.
+
+Lau & Su's (2026) HybridPolarGradM, in its row-norm/right-spectral order, is exactly one sweep of the same alternation. On a frozen matrix whose diagonal orbit is feasible, Li's shipped `psgd.py` Kronecker whitening flow at its default structure dial converges to the accumulated-$D$ recurrence's limit $\operatorname{polar}(D_\infty A)$, to $6.9\times10^{-16}$, so the balanced Stiefel frame is also the fixed point of the shipped code in that setting (see [Symmetry-Compatible Optimizers Are a PSGD Family Choice](symmetry-compatible-is-psgd.qmd)).
+
+## The constrained LMO and the practical fit are different claims
+
+A feasible balanced $U$ is not automatically the maximizer of
+
+$$
+\max_{U\in\mathcal M}\langle A,U\rangle.
+$$
+
+The Riemannian reference solver attacks that alignment problem directly. At a feasible regular $U$, its tangent projection uses
+
+$$
+(rI-P\circ P)\lambda=b,
+\qquad P=UU^\top.
+$$
+
+The operator is always singular along $\mathbf1$ because $(rI-P\circ P)\mathbf1=0$, so an implementation must use a gauge condition or pseudoinverse; the resulting tangent vector is invariant to the scalar multiplier gauge.
+
+The [released Riemannian reference](https://github.com/tilde-research/aurora-release/blob/7303d8cb9999d735cb12c921f3651f04bf362524/src/riemannian_aurora.py) starts from $\operatorname{polar}(A)$ rather than a point in the joint manifold, regularizes its linear system, takes finitely many outer steps, and uses approximate retractions. It is a budgeted reference solver, not an exact implementation of the displayed manifold algorithm.
+
+So there are two designs:
+
+- **feasibility fit:** minimize $\Phi_A(q)$ in a positive-diagonal family, then polarize;
+- **joint alignment solve:** optimize the constrained LMO on $\mathcal M$ with a Riemannian method.
+
+They have different costs, guarantees, and possible optima.
+
+## Feasibility is not global for every signal
+
+The balanced Stiefel set $\mathcal M$ is globally nonempty. But Aurora searches the much smaller diagonal orbit
+
+$$
+\left\{
+\operatorname{polar}(DA):D\succ0\text{ diagonal}
+\right\}.
+$$
+
+Full column rank alone does not guarantee that this orbit intersects $\mathcal M$. Radial-isotropic scaling requires a basis-polytope/heavy-subspace condition; see Jambulapati, Li, and Tian's [feasibility treatment](https://arxiv.org/abs/2504.05687). Zero rows can never be revived by positive diagonal scaling, and nearly infeasible matrices can require an extremely ill-conditioned $D$.
+
+A $6\times2$ full-rank counterexample is
+
+$$
+A=
+\begin{bmatrix}
+1&0\\
+0&1\\
+0&1\\
+0&1\\
+0&1\\
+0&1
+\end{bmatrix}.
+$$
+
+Under every positive diagonal scaling, the first row keeps leverage one, so
+the uniform target is impossible. From the release's symmetric initialization
+on rows two through six, the iteration has the fixed leverage vector
+
+$$
+(1,0.2,0.2,0.2,0.2,0.2),
+$$
+
+whereas the target is $(1/3)\mathbf1$. The diagonal fit cannot succeed even though $A$ is full rank and other $6\times2$ balanced Stiefel frames exist.
+
+This also fixes the scope of Appendix F. Its theorem gives local linear convergence of exact undamped alternating projections, initialized sufficiently close to a regular intersection. It is not a global theorem for arbitrary momentum matrices, for the released damped multiplier recurrence, or for finite low-precision polar iterations.
+
+## Complete Generalized PSGD record
+
+| framework slot | Aurora instantiation |
+|---|---|
+| input $z_t$ | gradient plus ordered momentum/Nesterov state |
+| auxiliary state | $q=\log d$ in the positive diagonal group; optional Riemannian state $U$ |
+| target set | balanced Stiefel intersection $U^\top U=I$, $\operatorname{diag}(UU^\top)=r\mathbf1$ |
+| fitting criterion | $\Phi_A(q)$ for the released diagonal fit |
+| residual | $\ell(q)-r\mathbf1$, plus $U^\top U-I$ for the polar component |
+| geometry | log coordinates on the diagonal group (damped Jacobi near balance); Riemannian for the joint solver |
+| oracle | exact leverage/polar (ideal); clamped bfloat16 polynomial (release) |
+| proposal | $q^+=q-\beta\log(\bar\ell/r)$ |
+| correction/readout | $U=\operatorname{polar}(D(q)A)$ |
+| application | aspect-ratio scale, decoupled weight decay, parameter step |
+| schedule | transpose convention, momentum ordering, cold-started $D$, budget $K$, $\beta$, precision, safeguards |
+
+The polar readout is Muon's corner; the fitted diagonal state, target, and accumulated recurrence are Aurora's.
+
+## Local simulations
+
+On $64\times16$ seeded matrices with six log-units of row anisotropy, median leverage coefficient of variation fell from 1.33 under Muon to 0.144 after one correction ($K=1$), 0.0447 after two ($K=2$, the release default), and $1.35\times10^{-5}$ after twelve. Exact polarization kept the normalized Stiefel residual near $10^{-15}$. The heavy-subspace example stayed fixed at 0.8944 through every tested budget.
+
+The ideal $X_k$ alternation and the accumulated-$D_k$ recurrence agreed in projector to $3.3\times10^{-15}$ and in leverage vector to $2.2\times10^{-15}$, as the column-space argument predicts. Their matrix orientations still differed (median relative difference $9.5\times10^{-3}$ at twelve steps), so the figure uses a normalized gradient-alignment score rather than comparing the returned matrices.
+
+The alignment cost is concentrated in the first correction. Median normalized alignment with the signal is 1.000 for Muon, 0.663 after one correction and 0.662 after twelve (row-normalized Muon without re-polarization: 0.614). The next eleven corrections buy roughly four more orders of magnitude of uniformity at almost no further cost. Whether a one-third loss of alignment is worth equal leverage is the design question, and synthetic matrices cannot answer it.
+
+**On real momentum buffers.** The same measurements on the eight end-of-training momentum buffers of the char-level GPT in the [RMNP post](rmnp-is-psgd.qmd), with the same exact polar oracle and $\beta=1/2$ ([`exp_aurora_buffers.py`](../src/implementations/exp_aurora_buffers.py), [`aurora_buffers.json`](../assets/images/aurora_buffers.json)):
+
+| | Muon | $K=1$ | $K=2$ | $K=4$ | $K=12$ |
+|---|---|---|---|---|---|
+| leverage CV, median (range) over the 6 rectangular buffers | 0.34 (0.24–0.98) | 0.26 (0.19–0.35) | 0.099 (0.052–0.12) | 0.011 (0.004–0.028) | $9.5\times10^{-6}$ ($5.6\times10^{-7}$–$2.4\times10^{-4}$) |
+| $\operatorname{cond}(D_K)$, median (range) | | 9.6 (6.3–90) | 5.5 (3.5–81) | 4.8 (3.4–80) | 4.9 (3.4–79) |
+| alignment loss $1-\langle V,U_K\rangle/\lVert V\rVert_\star$, median (range) | 0 | 0.034 (0.033–0.24) | 0.023 (0.014–0.23) | 0.023 (0.011–0.23) | 0.023 (0.011–0.22) |
+
+Every rectangular buffer has a feasible diagonal orbit: Newton on Barthe's potential reaches a maximum leverage residual below $10^{-10}$ in five or six iterations, with balancing log-scale spreads of 1.2–4.4. The two square projections reduce to Muon exactly. The alignment cost is much smaller than on the synthetic suite for five of the six buffers, about 2–5% rather than a third, because their row leverage under Muon is already fairly even (CV 0.24–0.38). The exception is the first layer's qkv buffer, whose Muon leverage CV is 0.98; there the first correction costs 25% of the alignment and the balancing diagonal has condition number about 80. As on the synthetic matrices, almost all of the alignment cost is paid by $K=2$.
+
+On a 134M-parameter language model trained with Muon (Protocol note), all 84 end-of-training momentum buffers agree with this picture. The 48 square attention buffers reduce to Muon, and all 36 rectangular MLP buffers have a feasible diagonal orbit. Muon's leverage CV is 0.19 (0.16–0.42), and the median alignment loss is 0.019 after one correction and 0.0095 (at most 0.046) after twelve, with median leverage CV $6\times10^{-6}$ (at most $4\times10^{-4}$). Two corrections already take the leverage CV to 0.056 (0.025–0.11) at alignment loss 0.012, and four to 0.0085 at 0.0096; the balancing diagonal's median condition number is 17 after one correction and 12 after twelve. The most uneven buffers are layer 0's MLP projections (Muon CV 0.40–0.42), where one correction costs 5–6% of the alignment.
+
+The midpoint snapshot (step 1000) gives the same picture: Muon's CV 0.22 (0.19–0.45), alignment loss 0.019 after one correction and 0.013 after twelve, and every rectangular buffer feasible, with Newton reaching a leverage residual below $10^{-10}$ in four to six iterations. No buffer there is as uneven as the small model's first-layer qkv, so the 25% case does not recur; this is one run and one seed (`tpu_bench/aurora_tpu_buffers.py`, [`tpu_aurora_buffers.json`](../assets/images/tpu_aurora_buffers.json)).
+
+![Aurora reduces row-leverage variation on feasible random matrices while a full-rank heavy-subspace counterexample remains stuck. The first correction costs about a third of the gradient alignment; further corrections improve uniformity by orders of magnitude at almost no further alignment cost.](../assets/images/aurora_psgd.png){fig-alt="Aurora leverage-balance residual and alignment trade-off across exact inner correction budgets, including an infeasible diagonal-orbit counterexample"}
+
+These are local geometry tests. They do not reproduce neuron death, language-model loss, downstream evaluation, wall-clock overhead, or data efficiency.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Deterministic suite.** The Aurora half of [`verify_compositional_aurora_psgd.py`](../src/implementations/verify_compositional_aurora_psgd.py) passes 562/562 checks with exact SVD polar factors, plus a test of the release's clamp. It covers the leverage bound, Stiefel feasibility and row uniformity, the Barthe gradient and Hessian, the clamp-aware metric, the frozen Kronecker actions, projector equality of the two recurrences, square Aurora as Muon, residual reduction, the Jacobi comparison (data in `aurora_psgd_jacobi.csv`), and the heavy-subspace counterexample.
+
+**Jacobi comparison.** Each of the twenty $64\times16$ matrices is driven to balance by Newton's method and perturbed in $q$; deviations are gauge-fixed by removing the mean of $q$.
+
+**Small-model buffers.** Two layers; attention qkv $384\times128$, projection $128\times128$, MLP $512\times128$ and $128\times512$, the wide ones transposed to Aurora's tall orientation.
+
+**134M model.** 12 layers, width 768, trained with Muon for 2000 steps on FineWeb-Edu; buffers taken at the end of training and at the midpoint.
+:::
+
+### Formal scope
+
+[`Aurora.lean`](../lean-proofs/PsgdProofs/Aurora.lean) machine-checks the frozen identity $\operatorname{vec}(DAH)=(H\otimes D)\operatorname{vec}(A)$ and positivity of $H\otimes D$ when both factors are positive definite. Existing RowNorm and square-polar files cover the reused component algebra. Lean does not certify the rectangular polar oracle, Barthe derivatives, projector-equivalence argument, released finite recurrence, or either convergence claim.
+
+## Scope of the source's claims
+
+### Exactness and mechanism
+
+- “The final iterate is always Stiefel” is exact only for a full-rank exact polar oracle; the release uses a finite 12-step bfloat16 simple-quintic polynomial. “Alternating projection converges” is local (Appendix F, above), and the website's damped loop and the released recurrence are distinct algorithms.
+- Appendix G's stated sufficient mechanism $\phi'(0)\approx0$ applies to $\mathrm{ReLU}^2$, but not to GELU or SiLU: both derivatives equal $1/2$ at zero. Their observed SwiGLU behavior may still follow from the coupled gate/value dynamics, but that needs a fuller argument.
+
+### Empirical scope
+
+The modded-NanoGPT Track 3 benchmark minimizes steps with unlimited wall-clock budget. The merged [Aurora PR #284](https://github.com/KellerJordan/modded-nanogpt/pull/284) supports the 3175-step result with $n=20$ as an accepted historical entry, not an isolated causal study. At the time of writing the record is [PR #328](https://github.com/KellerJordan/modded-nanogpt/pull/328) at 2690 steps with $n=8$ and a Tail-EMA evaluation readout, and the [pinned benchmark ledger](https://github.com/KellerJordan/modded-nanogpt/blob/edf47a05a12062d661c4cfd4eef848c5ab5bed32/records/track_3_optimization/README.md#active-techniques-in-current-record) says that stack uses neither Aurora nor Circuit-Muon (the PR #321 base removed both as neutral). That shows stack dependence; it does not refute Aurora.
+
+The 1.1B loss, downstream scores, leverage histories, neuron-death diagnosis, and spectra remain source-reported. Tilde publishes configurations and a 1.1B checkpoint, but not the training code, raw logs, and reproduction package needed to replicate them.
+
+“100x data efficiency” compares Aurora with separately trained models that differ in architecture, tokenizer, data, and recipe. The supported statement is that Aurora-1.1B obtains comparable reported scores on selected evaluations with roughly two orders of magnitude fewer pretraining tokens than those models, which is not an optimizer causal estimate. “6% overhead” needs a timing table over hardware, matrix shape, kernel, communication overlap, $K$, and baseline before it generalizes; the source notes that raw polar work is roughly $K$ times Muon's.
+
+## What Generalized PSGD suggests next
+
+Treating the diagonal balance as a fitted state rather than a fixed recipe suggests a few designs:
+
+- carry $q_t$ across optimizer steps when the leverage target drifts slowly, instead of cold-starting every time;
+- use an adaptive inner budget: stop when $\lVert\ell-r\mathbf1\rVert$ crosses a declared tolerance, and restart when drift or conditioning invalidates the carried state;
+- replace the damped Jacobi step by full Newton or conjugate-gradient balance steps with $4(\operatorname{diag}\ell-P\circ P)$ as the curvature oracle;
+- add box or ridge regularization on $q$ to prevent multiplier blow-up near an infeasible diagonal orbit.
+
+## References
+
+- Alec Dewulf, Dhruv Pai, Li Yang, Ashley Zhang, and Ben Keigwin. [*Aurora: A Leverage-Aware Optimizer for Rectangular Matrices*](https://blog.tilderesearch.com/blog/aurora). 2026. Paper version: [*Aurora: A Leverage-Aware Spectral Optimizer*](https://arxiv.org/abs/2606.27715), arXiv:2606.27715, 2026.
+- Tilde Research. [*Aurora release*, commit 7303d8c](https://github.com/tilde-research/aurora-release/tree/7303d8cb9999d735cb12c921f3651f04bf362524). 2026.
+- Franck Barthe. On a reverse form of the Brascamp–Lieb inequality. *Inventiones Mathematicae* 134 (1998), 335–361.
+- Jürgen Forster. A linear lower bound on the unbounded error probabilistic communication complexity. *Journal of Computer and System Sciences* 65(4) (2002), 612–625.
+- Tim Tsz-Kit Lau and Weijie Su. [*Symmetry-Compatible Principle for Optimizer Design: Embeddings, LM Heads, SwiGLU MLPs, and MoE Routers*](https://arxiv.org/abs/2605.18106). arXiv:2605.18106, 2026.
+- Arun Jambulapati, Jonathan Li, and Kevin Tian. [*Radial Isotropic Position via an Implicit Newton's Method*](https://arxiv.org/abs/2504.05687). 2025.
+- Xi-Lin Li. [*Preconditioned Stochastic Gradient Descent*](https://arxiv.org/abs/1512.04202). 2015.
+- Xi-Lin Li. [*Preconditioner on Matrix Lie Group for SGD*](https://arxiv.org/abs/1809.10232). 2018.
+- Xi-Lin Li. [*Stochastic Hessian Fittings with Lie Groups*, v5](https://arxiv.org/abs/2402.11858v5). 2024.

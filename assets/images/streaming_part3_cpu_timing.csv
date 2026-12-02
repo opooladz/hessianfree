@@ -1,0 +1,5 @@
+method,label,n,m,dtype,blocks,steps_per_block,median_ms_per_step,q25_ms_per_step,q75_ms_per_step,timing_scope,numpy_version,platform
+part1_qr,Part 1 QR,384,48,float64,21,50,0.46776915999999996,0.35907084,0.56244666,"NumPy CPU, interleaved randomized method order, full update/output, diagnostics disabled",2.4.3,macOS-15.6.1-arm64-arm-64bit-Mach-O
+part2_original_scqr,Part 2 original SCQR,384,48,float64,21,50,0.57888584,0.48017834000000004,0.83303916,"NumPy CPU, interleaved randomized method order, full update/output, diagnostics disabled",2.4.3,macOS-15.6.1-arm64-arm-64bit-Mach-O
+part3_reordered_scqr,Part 3 reordered SCQR,384,48,float64,21,50,0.45596166,0.32043832,0.70980418,"NumPy CPU, interleaved randomized method order, full update/output, diagnostics disabled",2.4.3,macOS-15.6.1-arm64-arm-64bit-Mach-O
+ns5,Muon NS-5 (stateless),384,48,float64,21,50,0.48279915999999995,0.35928165999999995,0.639695,"NumPy CPU, interleaved randomized method order, full update/output, diagnostics disabled",2.4.3,macOS-15.6.1-arm64-arm-64bit-Mach-O

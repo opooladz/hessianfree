@@ -1,0 +1,82 @@
+---
+title: ""
+listing:
+  contents: posts
+  sort: "date desc"
+  type: default
+  max-items: 5
+  categories: true
+  sort-ui: false
+  filter-ui: false
+page-layout: full
+toc: false
+title-block-banner: false
+format:
+  html:
+    code-tools: false
+---
+
+::: {.hero}
+::: {.hero-inner}
+
+::: {.hero-text}
+# HessianFree
+Geometric optimization for deep learning: theory, manifolds, and falling loss curves.
+:::
+
+![HessianFree geometric optimization mark](assets/logo.svg){.hero-logo fig-alt="HessianFree geometric optimization mark"}
+
+:::
+:::
+
+## What this is
+
+PSGD fits a preconditioner to a stated criterion. These posts show which recent optimizers are special cases of that fit, and what each special case buys or costs. Li's published PSGD is the reference point; the [framework post](posts/generalized-psgd.qmd) defines the broader vocabulary, and proofs and experiments still decide which concrete design works best for a given problem and budget.
+
+## Start here
+
+Read in this order; each group builds on the one before. For just the bottom line, [**What to Run: A PSGD Recommendation**](posts/what-to-run.qmd) gives the configuration to use and the evidence behind it.
+
+**Foundations**
+
+1. [**From PSGD Whitening to Polar Directions**](posts/procrustes-preconditioning.qmd): how whitening a single gradient gives its polar factor.
+2. [**Muon as a Generalized PSGD Corner**](posts/muon-is-psgd.qmd): Muon's exact-polar update as a limiting case of PSGD whitening.
+3. [**Muon Steepest Descent, Formally: What Lean Actually Proves**](posts/muon-steepest-descent-formally.qmd): the exact scope of the Lean results for Muon.
+
+**The framework**
+
+4. [**Generalized PSGD: A Compositional Design Framework**](posts/generalized-psgd.qmd): the vocabulary the later posts use, and four claims it keeps separate.
+
+**Known optimizers as special cases**
+
+5. [**RMNP as the Diagonal Whitening Corner**](posts/rmnp-is-psgd.qmd): row normalization as one-sided diagonal whitening, and the price of the diagonal choice.
+6. [**LoRA-Muon Through PSGD Geometry**](posts/lora-muon-is-psgd.qmd): low-rank adapters, gauge symmetry, and constrained PSGD in closed form.
+7. [**Ideal Compositional Muon Legs Are Partner-Targeted PSGD**](posts/compositional-muon-is-psgd.qmd) and [**Aurora Is a Composed PSGD Program**](posts/aurora-is-generalized-psgd.qmd): two recent Muon variants as compositions of PSGD fits.
+8. [**Rotated Optimization as a Lie-Group Coordinate Transform**](posts/aro-is-psgd.qmd): Adaptively Rotated Optimization (ARO) as a coordinate change.
+9. [**Noise-Aware Preconditioning: PRISM and PSGD's Noisy-Secant Criterion**](posts/prism-is-psgd.qmd): the algebra PRISM shares with PSGD, and where they differ.
+10. [**Streaming SVD After Parts 3–5: Efficiency, Gauge, and Constraint Tracking**](posts/streaming-svd-vs-psgd.qmd): Su Jianlin's streaming-SVD series (Parts 3–5) read against PSGD.
+11. [**Symmetry-Compatible Optimizers Are a PSGD Family Choice**](posts/symmetry-compatible-is-psgd.qmd): Lau and Su's updates for embeddings, heads, and routers as choices of preconditioner family.
+12. [**What Idealized KL-Shampoo Converges To: PSGD's Kronecker Mode Whitening**](posts/kl-shampoo-is-psgd-mode-whitening.qmd): KL-Shampoo's target is the fixed point of PSGD's Kronecker whitening.
+13. [**Why Log-Det? The Divergence Behind KL-Shampoo and PSGD**](posts/why-log-det.qmd): which divergences give a fittable, scale-invariant preconditioner criterion, and why log-det is the one KL-Shampoo and PSGD share.
+14. [**SOAP, KL-SOAP and PSGD: One Target, Three Estimators**](posts/soap-qeq-comparison.qmd): Khona et al.'s KL-SOAP on the same benchmark, what its changes buy, an initialization fix, and a tie with PSGD.
+15. [**Orthogonal Slowest Descent Is Point-Mass Whitening**](posts/slowest-descent-is-point-mass-whitening.qmd): a reply to Su Jianlin's "Shampoo's limit is Muon?".
+16. [**Echelon Is PSGD's Low-Rank Preconditioner, One-Sided**](posts/echelon-is-psgd.qmd): Echelon's rank-anchored update as an element of Li's low-rank-approximation group, with the matched-Muon benchmark the other posts compare against.
+
+**Changing the criterion**
+
+17. [**Suffix Whitening is Whitening Squared**](posts/suffix-whitening-is-whitening-squared.qmd), [**Integrating Out the Probe: Rao–Blackwellized PSGD**](posts/integrating-out-the-probe.qmd), [**A Diagonal Between Kronecker Factors: P = QᵀΣQ**](posts/diagonal-between-the-triangles.qmd), and [**Where Do the Pairs Come From? Finite Differences, Trajectory Secants, and the Noise Budget**](posts/where-do-the-pairs-come-from.qmd): four posts on probe distributions and Hessian-vector pairs.
+18. [**Subspace-Targeted PSGD Is Whitening With a Second Slot**](posts/subspace-targeted-psgd.qmd): a target covariance in the criterion, used to protect old knowledge.
+19. [**Two Criteria, One Preconditioner: Gradient Surgery on the Lie Algebra**](posts/two-criteria-one-preconditioner.qmd): @varunneal's reconciliation of the whitening and secant criteria, and a preregistered rerun: the criteria conflict far above a matched null, yet reconciling them ties plain whitening.
+20. [**The KLT Objective Is Whitening Reweighted**](posts/klt-objective-is-whitening-reweighted.qmd): a KL-type objective as Li's residual with a reweighting factor.
+21. [**Whitening Up to a Rotation**](posts/whitening-up-to-a-rotation.qmd): PSGD's whitening fixes the preconditioner and leaves one rotation free; ZCA, PCA, Cholesky, ICA, Hadamard, BOFT and Monarch are all choices of it, and the choice only matters when an elementwise rule follows.
+22. [**Extending psgd.py: One-Sided Factors, Target Slots, Quotients, and a KLT Correction**](posts/psgd-with-the-series-dials.qmd): several of the above as options in Li's code.
+
+**Architectures**
+
+23. [**Looped Transformers: PSGD Extrapolates Past the Trained Depth**](posts/looped-transformers-psgd.qmd): fitting PSGD on a recurrent-depth model's shared weights, and what happens when the loop runs longer than it was trained for.
+
+Proof and experiment links resolve to the exact local artifacts used to build this site. The [validation ledger](validation.qmd) records the build commands, check counts, assumptions, and known boundaries, and separates machine-checked algebra, numerical evidence, and open hypotheses.
+
+## Recent Posts
+
+The five newest are below; [**see all posts →**](posts.qmd)

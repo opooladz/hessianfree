@@ -1,0 +1,134 @@
+{
+ "setup": "60M decoder, 5k steps, PSGD-EQ dense + Nesterov 0.95, lr 4e-3 unless tag says; per-mode rotation (--dv_ica_mode), coordinate clip at tau x running RMS (--dv_ica_clip), on the final update (--dv_ica_stream update, tag _upd) or the gradient stream (no _upd)",
+ "baseline_seeds": {
+  "xlnA_d512_li_g_p0.3_nu0.95_lr0.004_s0": 2.9299,
+  "s1": 2.9349,
+  "s2": 2.9351
+ },
+ "kurtosis_whitened_excess": {
+  "plain": 0.19,
+  "ica": 0.35
+ },
+ "runs_final_loss_and_s_per_step": {
+  "icaA_hadamard_sign_upd_lr0.004_s0": [
+   2.9409,
+   0.634
+  ],
+  "icaA_hadamard_t2_upd_lr0.004_s0": [
+   2.9286,
+   0.634
+  ],
+  "icaA_ica_block_t2_upd_lr0.004_s0": [
+   2.9287,
+   0.866
+  ],
+  "icaA_ica_sign_upd_lr0.004_s0": [
+   2.9422,
+   0.897
+  ],
+  "icaA_ica_t1.5_upd_lr0.004_s0": [
+   2.9274,
+   0.894
+  ],
+  "icaA_ica_t1_lr0.004_s0": [
+   2.948,
+   0.887
+  ],
+  "icaA_ica_t2_lr0.004_s0": [
+   2.9379,
+   0.886
+  ],
+  "icaA_ica_t2_upd_lr0.002_s0": [
+   2.9387,
+   0.893
+  ],
+  "icaA_ica_t2_upd_lr0.004_s0": [
+   2.9278,
+   0.894
+  ],
+  "icaA_ica_t2_upd_lr0.004_s1": [
+   2.9336,
+   0.899
+  ],
+  "icaA_ica_t2_upd_lr0.004_s2": [
+   2.9331,
+   0.896
+  ],
+  "icaA_ica_t2_upd_lr0.008_s0": [
+   2.9355,
+   0.896
+  ],
+  "icaA_ica_t3_lr0.004_s0": [
+   2.9409,
+   0.891
+  ],
+  "icaA_ica_t3_upd_lr0.004_s0": [
+   2.9298,
+   0.897
+  ],
+  "icaA_none_sign_upd_lr0.004_s0": [
+   2.9359,
+   0.634
+  ],
+  "icaA_none_t1.5_upd_lr0.004_s0": [
+   2.9275,
+   0.631
+  ],
+  "icaA_none_t1_lr0.004_s0": [
+   2.9464,
+   0.631
+  ],
+  "icaA_none_t2_lr0.004_s0": [
+   2.9385,
+   0.63
+  ],
+  "icaA_none_t2_upd_lr0.002_s0": [
+   2.9365,
+   0.633
+  ],
+  "icaA_none_t2_upd_lr0.004_s0": [
+   2.9284,
+   0.631
+  ],
+  "icaA_none_t2_upd_lr0.004_s1": [
+   2.9324,
+   0.63
+  ],
+  "icaA_none_t2_upd_lr0.004_s2": [
+   2.9317,
+   0.631
+  ],
+  "icaA_none_t2_upd_lr0.008_s0": [
+   2.9366,
+   0.63
+  ],
+  "icaA_none_t3_upd_lr0.004_s0": [
+   2.9293,
+   0.631
+  ],
+  "icaA_none_tinf_lr0.004_s0": [
+   2.9443,
+   0.631
+  ],
+  "icaA_pca_sign_upd_lr0.004_s0": [
+   2.9365,
+   0.829
+  ],
+  "icaA_pca_t2_upd_lr0.004_s0": [
+   2.9252,
+   0.833
+  ],
+  "icaA_pca_t2_upd_lr0.004_s1": [
+   2.9261,
+   0.832
+  ],
+  "icaA_pca_t2_upd_lr0.004_s2": [
+   2.9277,
+   0.835
+  ],
+  "icaA_random_t2_upd_lr0.004_s0": [
+   2.9281,
+   0.637
+  ]
+ }
+}

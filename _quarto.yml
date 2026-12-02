@@ -1,0 +1,72 @@
+project:
+  type: website
+  render:
+    - "*.qmd"
+    - "posts/*.qmd"
+  resources:
+    - "lean-proofs/**"
+    - "src/**"
+    - "assets/**"
+    - "requirements.txt"
+
+website:
+  site-url: "https://opooladz.github.io/hessianfree/"
+  title: "HessianFree"
+  description: "Geometric optimization for deep learning"
+  search: true
+  navbar:
+    logo: assets/logo.svg
+    left:
+      - href: index.qmd
+        text: home
+      - href: posts.qmd
+        text: posts
+      - href: about.qmd
+        text: about
+      - href: validation.qmd
+        text: validation
+  favicon: assets/favicon.svg
+  page-footer:
+    center: "© 2025–2026 HessianFree"
+
+format:
+  html:
+    theme: [cosmo, custom.scss]
+    css: styles.css
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    code-tools: false
+    mathjax: true
+    include-after-body:
+      - text: |
+          <script>
+          // Right-align table columns whose body cells are mostly numeric (values, spreads, percentages).
+          document.addEventListener("DOMContentLoaded", () => {
+            const numeric = /^[\s\d.,±−+\-–—%×()\/~≈<>:;eE*\[\]]+$/;
+            document.querySelectorAll("main table").forEach((table) => {
+              const rows = [...table.querySelectorAll("tbody tr")];
+              if (!rows.length) return;
+              const ncol = Math.max(...rows.map((r) => r.cells.length));
+              for (let c = 1; c < ncol; c++) {
+                const cells = rows.map((r) => r.cells[c]).filter((td) => td && td.textContent.trim() !== "" && td.textContent.trim() !== "—");
+                if (!cells.length) continue;
+                const hits = cells.filter((td) => numeric.test(td.textContent.trim())).length;
+                if (hits / cells.length >= 0.75) {
+                  cells.forEach((td) => td.classList.add("num"));
+                  rows.forEach((r) => r.cells[c] && r.cells[c].classList.add("num"));
+                  const th = table.querySelector(`thead tr th:nth-child(${c + 1})`);
+                  if (th) th.classList.add("num");
+                }
+              }
+            });
+          });
+          </script>
+    include-in-header:
+      - text: |
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300;1,400;1,500&family=Rethink+Sans:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet">
+
+execute:
+  freeze: auto

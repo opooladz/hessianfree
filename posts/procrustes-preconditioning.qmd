@@ -1,0 +1,575 @@
+---
+title: "From PSGD Whitening to Polar Directions"
+author: "HessianFree"
+date: "2025-09-17"
+date-modified: "2026-11-28"
+description: "A derivation of Li's balanced preconditioner criterion, its point-mass polar corner, the online fitting dynamics, and the rank, cost, and numerical assumptions that separate them."
+categories: ["Muon", "Implementation"]
+image: "../assets/images/procrustes.png"
+image-alt: "Lie-group preconditioning diagram with a matrix factor Q mapping gradient samples to transformed directions"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+    mermaid:
+      theme: neutral
+citation:
+  id: "pooladzandi2025procrustes"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## Abstract
+
+Xi-Lin Li's PSGD work turns preconditioner selection into a fitting problem.
+For a positive-definite matrix $P$, the balanced criterion
+
+$$
+\mathbb E\!\left[h^\top Ph+v^\top P^{-1}v\right]
+$$
+
+penalizes both excessive amplification by $P$ and excessive amplification by
+$P^{-1}$.  With an isotropic probe $v$ and covariance
+$\Sigma=\mathbb E[hh^\top]\succ0$, its unique SPD optimum is
+$P^*=\Sigma^{-1/2}$.  Replacing the distribution by one full-rank matrix
+sample and imposing a one-sided Kronecker structure makes the applied
+optimum a scaled polar factor.
+
+That is the bridge to Muon and orthogonal Procrustes.  It has three
+boundaries:
+
+1. a population whitener is not a per-sample polar map;
+2. rank-deficient unregularized problems have no SPD minimizer;
+3. an online PSGD update tracks a streaming criterion; it does not solve a new
+   exact polar decomposition at every step.
+
+## 1. What preconditioning means
+
+For $\min_\theta f(\theta)$, a preconditioned step is
+
+$$
+\theta^+=\theta-\eta P g,
+\qquad g=\nabla f(\theta).
+$$
+
+If $P\succ0$, then $-Pg$ is a descent direction whenever $g\ne0$, because
+$g^\top Pg>0$.  Preconditioning changes the geometry and relative scaling of
+directions; it does not automatically improve every objective or every noisy
+trajectory.
+
+Several nearby ideas should not be conflated:
+
+| Method | Matrix applied to the gradient | Important qualification |
+|---|---|---|
+| Newton | $H^{-1}$ | Requires a useful invertible Hessian, usually with safeguards in nonconvex problems. |
+| Natural gradient | $F^{-1}$ | Uses the inverse Fisher metric, not a single inverse-square-root application. |
+| Quasi-Newton | inverse approximation $B_k^{-1}$ | The secant equations are $B_ks_k=y_k$ or $H_ky_k=s_k$ for an inverse approximation $H_k$. |
+| AdaGrad-style diagonal methods | diagonal inverse square root of accumulated second moments | A structured adaptive scaling, not generally the full Fisher inverse. |
+| PSGD fitting | a learned $P$, often $P=Q^\top Q$ | The criterion, group restriction, update chart, probes, and damping specify the algorithm. |
+
+### Why stochastic curvature is delicate
+
+For a noisy gradient $\hat g=g+\varepsilon$,
+
+$$
+H^{-1}\hat g=H^{-1}g+H^{-1}\varepsilon.
+$$
+
+Small eigenvalues of $H$ can strongly amplify noise, though damping, trust
+regions, batch size, noise alignment, and the objective all matter.  PSGD
+estimates a structured preconditioner through an explicit stochastic criterion
+instead of assuming that a raw inverse Hessian is appropriate.
+
+## 2. Li's balanced criterion
+
+Let $h,v\in\mathbb R^d$ be random vectors and $P\in\mathbb S_{++}^d$.
+Consider
+
+$$
+C(P)=\mathbb E[h^\top Ph+v^\top P^{-1}v].
+$$
+
+Writing
+
+$$
+A=\mathbb E[hh^\top],
+\qquad B=\mathbb E[vv^\top],
+$$
+
+gives
+
+$$
+C(P)=\operatorname{tr}(PA)+\operatorname{tr}(P^{-1}B).
+$$
+
+For a symmetric perturbation $\Delta$,
+
+$$
+DC(P)[\Delta]
+=\operatorname{tr}\!\left[\Delta
+  \left(A-P^{-1}BP^{-1}\right)\right].
+$$
+
+Thus a stationary SPD point satisfies the Riccati equation
+
+$$
+PAP=B.
+$$
+
+When $B=I$ and $A\succ0$, the unique SPD solution is
+
+$$
+P^*=A^{-1/2}.
+$$
+
+The linear term is coercive when $A\succ0$, and
+$P\mapsto\operatorname{tr}(P^{-1})$ is strictly convex on the SPD cone, so
+this stationary point is the unique global minimizer.
+
+The two terms balance scale, but they do not impose a universal bound on
+the condition number.  In fact
+
+$$
+\kappa(P^*)=\sqrt{\kappa(A)}.
+$$
+
+If $A$ is poorly conditioned, so is the optimum.  Damping changes the target
+to, for example, $(A+\lambda I)^{-1/2}$, and that is what sets a floor on the
+smallest eigenvalue.
+
+## 3. From Hessian probes to gradient whitening
+
+In Newton-type fitting, one may use Hessian-vector products $h=Hv$ with an
+isotropic probe.  For symmetric deterministic $H$,
+
+$$
+\mathbb E[hh^\top]=H\mathbb E[vv^\top]H^\top=H^2,
+$$
+
+so the optimum is $(H^2)^{-1/2}=|H|^{-1}$ when invertible.  This is not
+literally $H^{-1}$ if $H$ is indefinite; the SPD criterion cannot encode the
+signs of negative curvature.
+
+A gradient-whitening variant instead sets $h=g$ and targets
+
+$$
+\Sigma=\mathbb E[gg^\top],
+\qquad
+P^*=\Sigma^{-1/2}.
+$$
+
+Then
+
+$$
+P^*\Sigma P^*=I.
+$$
+
+This is whitening of the second moment, which equals covariance whitening
+only when the mean is zero or removed.  It is also not the natural-gradient
+step $F^{-1}g$: one inverse square root is not the full inverse metric.
+
+The second moment mixes signal and noise, so the target whitens both.
+
+## 4. The point-mass matrix corner
+
+Let $X\in\mathbb R^{m\times n}$ with $m\le n$.  Vectorize $X$ and restrict the
+preconditioner to $I_n\otimes P$, where $P\in\mathbb S_{++}^m$.  The
+point-mass criterion is
+
+$$
+c_X(P)=\operatorname{tr}(PXX^\top)+n\operatorname{tr}(P^{-1}).
+$$
+
+If $X$ has full row rank, $XX^\top\succ0$ and
+
+$$
+P_X^*=\sqrt n\,(XX^\top)^{-1/2}.
+$$
+
+For a thin SVD $X=U\Sigma V^\top$,
+
+$$
+P_X^*X
+=\sqrt n\,(XX^\top)^{-1/2}X
+=\sqrt n\,UV^\top.
+$$
+
+Thus the applied point-mass optimum is a scaled rectangular polar factor.
+Optimizer writing often calls $UV^\top$ the matrix sign, although "matrix
+sign" has a different classical definition for general square matrices.
+
+### The rank-deficient case
+
+If $XX^\top$ is singular, the unregularized SPD criterion has no minimizer.
+Along a null direction, the data term is zero while the inverse-trace term can
+be made arbitrarily small by sending the corresponding eigenvalue of $P$ to
+infinity.
+
+The partial polar factor still has a clean range-restricted expression,
+
+$$
+\bigl((XX^\top)^+\bigr)^{1/2}X=U_rV_r^\top,
+$$
+
+and is the limit of
+$(XX^\top+\varepsilon I)^{-1/2}X$ as $\varepsilon\downarrow0$: a regularized
+range limit, not an SPD minimizer of the original criterion.
+
+### Population and point mass are different maps
+
+For a stream $X_t$, dynamic whitening targets
+
+$$
+P_{\mathrm{pop}}=\sqrt n\,
+  \bigl(\mathbb E[X_tX_t^\top]\bigr)^{-1/2}.
+$$
+
+In general,
+
+$$
+P_{\mathrm{pop}}X_t
+\ne
+\sqrt n\,(X_tX_t^\top)^{-1/2}X_t.
+$$
+
+The expectation cannot be moved through the nonlinear inverse square root,
+which is why "PSGD tracks the same matrix sign as Muon" is too strong.  They
+agree in a point-mass fixed-point corner, not sample by sample on a generic
+stream.
+
+## 5. Where orthogonal Procrustes enters
+
+For full-rank $X=U\Sigma V^\top$, the polar factor $UV^\top$ solves both
+
+$$
+\min_{RR^\top=I_m}\lVert X-R\rVert_F
+$$
+
+(for the full-row-rank orientation used here) and
+
+$$
+\max_{\lVert R\rVert_{\mathrm{op}}\le1}
+\langle R,X\rangle_F.
+$$
+
+So the whitening criterion and orthogonal Procrustes meet after applying the
+point-mass optimum to the sample.  The balanced SPD objective is not itself
+the classical orthogonal Procrustes objective.
+
+For singular rectangular $X$, the partial polar factor remains an LMO
+solution, but uniqueness depends on the precise feasible set and null-space
+completion.
+
+## 6. Online fitting is not a restarted decomposition {#online-fitting}
+
+Li parameterizes $P$ over structured matrix Lie groups, commonly through
+$P=Q^\top Q$, and updates $Q$ from stochastic samples.  State is carried from
+one training step to the next.  That is the "online" part.
+
+One inverse-free residual rule, which I call QEQ after the factor-update
+option of that name in Li's PSGD code (the side the residual multiplies on
+differs; see below), has the form
+
+$$
+Q^+=Q-\alpha(YY^\top-cI)Q,
+\qquad
+Y=PG,
+\qquad P=Q^\top Q.
+$$
+
+This is the residual multiplied on the left, as in the step inside Li's
+`Q0p5EQ1p5` option before its Procrustes correction.  Li's `QEQ` option
+applies the same residual on the right, $Q^+=Q-\alpha Q(YY^\top-cI)$, which
+gives $P^+=(I-\alpha R)P(I-\alpha R)$ with $R=YY^\top-cI$ instead of
+$P^+=Q^\top(I-\alpha R)^2Q$.  The two are different trajectories with the same
+fixed points.
+
+If $Q$ is invertible and $\alpha\ne0$, a fixed point of either rule requires
+$YY^\top=cI$.  That characterizes the fixed point; it does not prove
+convergence, stability under stochastic sampling, or equivalence to every
+relative-gradient chart in Li's papers.
+
+For a single vector sample in dimension greater than one, $YY^\top$ is rank
+one and cannot equal $cI$.  The goal is achieved in expectation or across the stream,
+not at every instantaneous update.
+
+### The real cost of the update
+
+With $Y=PG$, the displayed dense code pattern
+
+```python
+E = Y @ Y.T
+Q = Q - alpha * ((E - c * I) @ Q)
+```
+
+performs a dense matrix product and costs $\Theta(d^3)$ when $YY^\top,Q$ are
+$d\times d$.  If $Y\in\mathbb R^{d\times r}$ has small rank, associativity
+avoids materializing $YY^\top$:
+
+```python
+# (Y @ Y.T) @ Q, evaluated as a rank-r action
+residual_times_Q = Y @ (Y.T @ Q) - c * Q
+Q = Q - alpha * residual_times_Q
+```
+
+This costs $\Theta(rd^2)$, plus the cost of applying $P=Q^\top Q$ to the
+sample: quadratic only when $r$ is small, cubic again for a dense sample with
+$r\asymp d$.  Diagonal, triangular, Kronecker, sparse, and low-rank groups have
+different costs and memory use, so a complexity claim must name the structure.
+"No inverse" and "$O(d^2)$" are separate statements.
+
+## 7. Gauge freedom
+
+The factorization $P=Q^\top Q$ is invariant under left orthogonal
+multiplication:
+
+$$
+(\Omega Q)^\top(\Omega Q)=Q^\top Q
+\qquad\text{when }\Omega^\top\Omega=I.
+$$
+
+This gauge freedom has two consequences:
+
+1. an exact orthogonal gauge correction can change symmetry or triangular
+   structure without changing $P$;
+2. it cannot decrease $\lVert Q^\top Q-I\rVert_F$, because that quantity is
+   exactly invariant.
+
+So a line search for an orthogonal correction must monitor a real gauge
+objective such as $\lVert Q-Q^\top\rVert_F$, not the invariant Gram error.  A
+truncated exponential is not exactly orthogonal, so it also changes $P$, and
+that Gram error must be counted.
+
+The Cayley transform of a skew matrix is exactly orthogonal when the solve is
+well defined, but a dense solve is $\Theta(d^3)$ and an arbitrary Cayley step
+does not automatically decrease the asymmetry objective.  A descent statement
+needs a chosen generator and a line-search or local proof.
+
+A congruence update $Q^+=AQA^\top$ preserves positive definiteness when
+$Q\succ0$ and $A$ is invertible, which does not imply that the step descends
+the balanced criterion.
+
+## 8. The Newton--Schulz connection
+
+Li 2024 (appendix, eqs. 35--38) derives a Newton step for the deterministic
+direct-$P$ criterion with symmetric $H$ and the probe integrated out, assuming
+$P$ commutes with its increment.  Eq. 38 is
+
+$$
+P^+=\frac32P-\frac12PH^2P^2,
+$$
+
+which Li notes is essentially the inverse-square-root Newton--Schulz
+iteration; his Proposition 2 proves quadratic convergence when $P_0$ commutes
+with $H$ and $0<\lambda(HP_0)<(\sqrt{17}-1)/2$.  Embedding that step in the
+relative-gradient family
+
+$$
+P^+=P-\alpha(PH^2P-I)P
+$$
+
+recovers it at $\alpha=1/2$; the $\alpha$-family is my framing, not Li's.  This
+is a deterministic direct-$P$ derivation, not an identity for all stochastic
+$Q$ charts.
+
+Classical polar Newton--Schulz instead iterates
+
+$$
+X^+=\frac32X-\frac12XX^\top X
+$$
+
+after spectral normalization.  Practical Muon commonly uses five steps of a
+tuned quintic with different coefficients, which approximates the polar factor
+and equals neither it nor the classical cubic recurrence (§10 measures the
+gap).
+
+## 9. What Lean verifies
+
+The Lean project checks the algebraic steps:
+
+- [`SPDSquareRoot.lean`](../lean-proofs/PsgdProofs/SPDSquareRoot.lean)
+  proves existence and uniqueness of the SPD square root.
+- [`WhiteningFramework.lean`](../lean-proofs/PsgdProofs/WhiteningFramework.lean)
+  proves the Riccati/inverse-square-root equivalence and that a symmetric
+  inverse square root of the Gram matrix orthogonalizes;
+  [`WhiteningCriterion.lean`](../lean-proofs/PsgdProofs/WhiteningCriterion.lean)
+  covers the scalar case.
+- [`QEQRule.lean`](../lean-proofs/PsgdProofs/QEQRule.lean)
+  proves the algebraic fixed-point characterization of the residual update.
+- [`NSRule.lean`](../lean-proofs/PsgdProofs/NSRule.lean)
+  proves the direct-update half-step identity (Li's eq. 38).
+- [`GaugeCorrection.lean`](../lean-proofs/PsgdProofs/GaugeCorrection.lean)
+  proves exact Gram invariance under an orthogonal left factor.
+
+They do not prove that the streaming rule converges for a neural-network
+gradient process, that the cheap polynomial gauge step is descent, or that
+population whitening equals per-sample Muon. To reproduce, from `lean-proofs/`:
+
+```bash
+lake build
+python ../src/implementations/validate_publication.py --lean-only
+```
+
+A successful build checks the theorem statements as written, with their
+hypotheses.
+
+## 10. Three measurements
+
+The boundaries above suggest three tests.
+
+**Population whitening against the per-sample polar factor in training.** On
+the [RMNP post](rmnp-is-psgd.qmd)'s character-level GPT, trained with Muon at
+batch sizes 8, 32 and 128 (setup in the Protocol note), I formed
+$P_{\mathrm{pop}}=(S_\beta)^{-1/2}$ for each matrix from a bias-corrected EMA
+$S_\beta$ of $G G^\top$ over the previous steps, so $G_t$ is not in its own
+estimate, and recorded $\cos(P_{\mathrm{pop}}G_t,\operatorname{polar}(G_t))$ in
+the Frobenius inner product, which is blind to the $\sqrt n$ gauge. Averaged
+over layers and steps 200 to 2500 (mean $\pm$ sample standard deviation over
+three seeds):
+
+| batch | $G_t$ itself | $\beta=0.9$ | $\beta=0.99$ | $\beta=0.999$ |
+|---|---|---|---|---|
+| 8 | 0.614 ± 0.010 | 0.717 ± 0.009 | 0.720 ± 0.008 | 0.703 ± 0.008 |
+| 32 | 0.645 ± 0.007 | 0.759 ± 0.007 | 0.759 ± 0.007 | 0.740 ± 0.006 |
+| 128 | 0.645 ± 0.006 | 0.769 ± 0.005 | 0.768 ± 0.005 | 0.745 ± 0.005 |
+
+The population whitener points about $40^\circ$ to $45^\circ$ away from the
+sample's polar factor: closer than the raw gradient ($50^\circ$ to
+$52^\circ$), but nowhere near the same map. Individual layers range from
+0.53 to 0.91. The gap narrows with batch size, but only slightly: from
+0.72 to 0.77 over a $16\times$ change in batch, most of it between 8 and
+32. The longest EMA horizon is the farthest from the polar factor. Including $G_t$ in
+its own estimate raises the cosine (to 0.78 to 0.82 at $\beta=0.9$), which
+is the point-mass leaking in. Script:
+[`exp_procrustes_pop_vs_polar.py`](../src/implementations/exp_procrustes_pop_vs_polar.py);
+data: [`procrustes_pop_vs_polar.json`](../assets/images/procrustes_pop_vs_polar.json).
+
+Two things could keep the population whitener away from the polar factor:
+the gradient's statistics drifting along the trajectory (the EMA lags), or
+minibatch noise at fixed weights, which is the population-versus-point-mass
+distinction itself. A control separates them. Every 50 steps of the same
+runs (steps 200 to 2500, three seeds), I drew 16 extra independent
+minibatches at the current weights, without touching the training stream. A population whitener built from those
+16 Grams at the current weights, so with no drift at all, gives
+0.716 ± 0.008, 0.761 ± 0.007 and 0.778 ± 0.005 at batches 8, 32
+and 128, the same as the EMA whitener at $\beta=0.99$ in the same runs
+(0.718, 0.758, 0.766). Drift is not the cause.
+
+Noise is large at every
+batch: two independent minibatch gradients at the same weights have cosine
+0.08, 0.14 and 0.24, and their polar factors only 0.017, 0.035 and
+0.068. Each step's point mass is mostly noise even at batch 128, which is
+why the population whitener stays far from it and why $16\times$ more data per
+step changes the picture so little. Script:
+[`exp_procrustes_noise_control.py`](../src/implementations/exp_procrustes_noise_control.py);
+data: [`procrustes_noise_control.json`](../assets/images/procrustes_noise_control.json).
+
+![Left: cosine between the population-whitened gradient and the gradient's polar factor, mean over layers, against batch size, for three EMA horizons, with the unpreconditioned gradient for reference. Right: the same along one run.](../assets/images/procrustes_pop_vs_polar.png){fig-alt="Cosine between population-whitened gradient and polar factor versus batch size and versus training step"}
+
+The same measurement at 134M parameters (Qwen3-style decoder trained with Muon
+on FineWeb-Edu; setup in the Protocol note), mean over the 84 matrices, three
+seeds:
+
+| batch ($\times1024$ tokens) | $G_t$ itself | $\beta=0.9$ | $\beta=0.99$ | $\beta=0.999$ |
+|---|---|---|---|---|
+| 64 | 0.566 ± 0.003 | 0.756 ± 0.002 | 0.764 ± 0.002 | 0.713 ± 0.002 |
+| 256 | 0.570 ± 0.000 | 0.781 ± 0.001 | 0.788 ± 0.001 | 0.739 ± 0.001 |
+| 1024 | 0.542 ± 0.002 | 0.787 ± 0.001 | 0.794 ± 0.001 | 0.736 ± 0.002 |
+
+Everything carries over: the population whitener sits $37^\circ$ to $41^\circ$
+from the polar factor, the batch effect is small and mostly between the two
+smaller batches, and the longest horizon is the farthest. By kind, attention
+queries and keys are lowest (0.65 to 0.70 across batches) and the MLP gate
+and up projections highest (0.88 to 0.93). Two variants move the cosine up without changing
+the picture. Whitening Muon's momentum buffer instead of $G_t$ gives 0.801 ± 0.001,
+0.817 ± 0.001 and 0.824 ± 0.001 ($\beta=0.99$). Including $G_t$ in its own EMA, which the
+definition above excludes, gives 0.814, 0.834 and 0.844 at $\beta=0.9$. Script:
+`tpu_bench/lm.py` (`--ppop`) and
+`analyze_ppop.py`; data:
+[`tpu_ppop.json`](../assets/images/tpu_ppop.json).
+
+![The 134M-parameter measurement. Left: cosine between the population-whitened gradient and the gradient's polar factor against batch size (mean over the 84 matrices and the second half of training, three seeds), for three EMA horizons, with the unpreconditioned gradient. Right: the same along one run at batch 256, seed 1.](../assets/images/tpu_ppop.png){fig-alt="Cosine near 0.76 to 0.79 for the population whitener and 0.54 to 0.57 for the raw gradient across batch sizes, and rising cosines along one training run"}
+
+
+**The tuned quintic's polar error.** Five steps of Muon's quintic
+$(3.4445,-4.7750,2.0315)$ map normalized singular values in $[0.01,1]$ to
+$[0.682,1.134]$ and those in $[10^{-3},1]$ to $[0.471,1.202]$, so the
+worst-case spectral distance to the polar factor is 0.32 on the first
+interval and 0.53 on the second. Run as matrix products on a
+$512\times1024$ matrix with prescribed singular values, float64 reproduces the
+scalar map to $10^{-14}$. In bfloat16 the singular values move by up to
+0.029 from the scalar map, and the output also leaves the input's singular
+bases: 5.5% of its Frobenius mass is off the diagonal of $U^\top YV$,
+raising the spectral distance to the polar factor from 0.53 to 0.63.
+Script: [`exp_procrustes_ns_timing.py`](../src/implementations/exp_procrustes_ns_timing.py);
+data: [`procrustes_ns_timing.json`](../assets/images/procrustes_ns_timing.json).
+
+![The five-step tuned quintic as a map on normalized singular values, scalar float64 against matrix products in float64 and bfloat16.](../assets/images/procrustes_ns_map.png){fig-alt="Output singular value after five quintic Newton-Schulz steps versus input singular value"}
+
+**When the associative update wins.** Timing $(YY^\top)Q$ against
+$Y(Y^\top Q)$ (same script; hardware in the Protocol note): for rank $r\le128$ the
+associative form is faster everywhere I measured once $d\ge4096$, by 16 to
+$52\times$ on CPU in float32, 12 to $30\times$ in float64 and 7 to $117\times$
+on the GPU (MPS, float32). At $d=1024$ it is 3 to $16\times$ faster on CPU, but
+on the GPU only 2 to $3\times$ at $r\le16$ and slower ($0.4\times$) at
+$r=128$, where launch overhead dominates. At $r=d$ there is no gain: 0.5 to
+$1.7\times$, with the materialized form ahead in five of the eight cases
+measured. Low rank buys the quadratic cost; a dense sample does not.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Character-level GPT.** tiny-shakespeare, $d=128$, two layers, block 128,
+eight matrix parameters. Muon (five-step quintic on an EMA momentum,
+$\beta=0.95$, rate 0.02) on the matrices, AdamW on the rest, warm-up and
+cosine, 2500 steps, three seeds per batch size,
+on CPU. The cosine is logged every ten steps with each raw minibatch gradient
+$G_t$ oriented short side first.
+
+**134M model.** Qwen3-style decoder, $d=768$, 12 layers, 32k vocabulary,
+FineWeb-Edu, 2000 steps, batches of 64, 256 and 1024 sequences of 1024
+tokens, seeds 1–3; AdamW at $3\times10^{-3}$ on the vocabulary and vectors. Body on
+Muon at rate 0.04, chosen at batch 256 on seed 0 from $\{0.02,0.04,0.08\}$
+(held-out loss 2.9702, 2.9674, 2.9734) and used at every batch. Final held-out
+losses 3.246 ± 0.002, 2.968 ± 0.001 and 2.792 ± 0.002 at the three batches.
+$P_{\mathrm{pop}}$ is the EMA of $XX^\top$ over the steps before $t$, raised to $-1/2$ on the
+shorter side with eigenvalues floored at $10^{-7}\lambda_{\max}$. Logged every 50 steps
+over steps 1050 to 2000, one TPU v5p chip per run.
+
+**Timing.** Median of repeated runs on an Apple M4 Pro shared with other jobs,
+so absolute times are indicative; CPU in float32 and float64, GPU via MPS in
+float32.
+:::
+
+## Conclusion
+
+The balanced PSGD criterion has a clean inverse-square-root optimum.  In a
+full-rank, one-sided, point-mass matrix corner, applying that optimum produces a
+scaled polar factor, which connects PSGD whitening to Procrustes and idealized
+Muon.
+
+"Online PSGD computes Muon's matrix sign" overstates the link.  A better
+summary:
+
+> Per-sample polar orthogonalization is a fixed-point action of a restricted
+> whitening criterion; dynamic PSGD learns a carried state for a streaming
+> criterion.
+
+The design choices this exposes are population versus per-sample targets,
+exact versus approximate polar maps, damping and rank, structured cost, and
+fixed-point identity versus convergence theorem.  The [Generalized
+PSGD](generalized-psgd.qmd) post makes them explicit slots.
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+- Xi-Lin Li. [*Preconditioned Stochastic Gradient Descent*](https://arxiv.org/abs/1512.04202). 2015.
+- Xi-Lin Li. [*Preconditioner on Matrix Lie Group for SGD*](https://arxiv.org/abs/1809.10232). 2018.
+- Xi-Lin Li. [*Stochastic Hessian Fittings with Lie Groups*](https://arxiv.org/abs/2402.11858v5). 2024.
+- Nicholas J. Higham. *Functions of Matrices: Theory and Computation*. SIAM, 2008.
+- Keller Jordan et al. [*Muon: An optimizer for hidden layers in neural networks*](https://kellerjordan.github.io/posts/muon/). 2024.

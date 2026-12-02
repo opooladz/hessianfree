@@ -1,0 +1,687 @@
+/* ============================================
+   Custom design for PSGD Blog
+   ============================================ */
+
+/* --- Base --- */
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.01em;
+}
+
+/* Ensure content doesn't get squished */
+#quarto-content {
+  padding: 0 2rem;
+}
+
+/* Widen the body column for article pages */
+.column-body {
+  max-width: 950px !important;
+}
+
+/* Full-width pages get more room */
+.page-layout-full .column-page-left {
+  max-width: 1200px !important;
+}
+
+/* --- Typography --- */
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: "Rethink Sans", sans-serif;
+  color: #12151a;
+  letter-spacing: -0.02em;
+}
+
+h1 { font-weight: 800; font-size: 2.2rem; margin-top: 2.5rem; }
+h2 { font-weight: 700; font-size: 1.55rem; margin-top: 2.8rem; margin-bottom: 0.8rem; padding-bottom: 0.4rem; border-bottom: 1px solid #d4cfc9; }
+h3 { font-weight: 600; font-size: 1.25rem; margin-top: 2rem; }
+h4 { font-weight: 600; font-size: 1.1rem; margin-top: 1.5rem; }
+
+p {
+  margin-bottom: 1.2em;
+  color: #262c35;
+}
+
+strong {
+  font-weight: 700;
+  color: #12151a;
+}
+
+blockquote {
+  border-left: 3px solid #12151a;
+  background: rgba(18, 21, 26, 0.03);
+  padding: 1rem 1.5rem;
+  margin: 1.5rem 0;
+  border-radius: 0 4px 4px 0;
+}
+
+blockquote p {
+  color: #4c5159;
+}
+
+/* --- Navbar --- */
+
+.navbar {
+  background-color: #e8e4df !important;
+  border-bottom: 1px solid #d4cfc9;
+  padding: 0.5rem 0;
+  min-height: 64px;
+  font-family: "DM Mono", monospace;
+  font-size: 0.85rem;
+}
+
+.navbar-brand, .navbar-title {
+  font-family: "Rethink Sans", sans-serif !important;
+  font-weight: 700 !important;
+  font-size: 1.05rem !important;
+  color: #12151a !important;
+  letter-spacing: -0.02em;
+}
+
+.navbar-brand {
+  display: flex !important;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+/* Navbar logo */
+.navbar-brand img, .navbar-logo {
+  height: 48px !important;
+  width: 48px !important;
+  border-radius: 0;
+}
+
+.navbar .nav-link {
+  color: #4c5159 !important;
+  font-weight: 400;
+  padding: 0.4rem 0.8rem !important;
+  transition: color 0.15s;
+  text-transform: lowercase;
+}
+
+.navbar .nav-link:hover,
+.navbar .nav-link.active {
+  color: #12151a !important;
+}
+
+/* --- Hero (home page) — text left, logo right --- */
+
+.hero {
+  background-color: #12151a;
+  padding: 4rem 3rem;
+  margin: -1rem -3rem 2.5rem -3rem;
+}
+
+.hero-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 1000px;
+  margin: 0 auto;
+  gap: 3rem;
+}
+
+.hero-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.hero-text h1 {
+  font-family: "Rethink Sans", sans-serif;
+  font-weight: 800;
+  font-size: 2.8rem;
+  color: #e8e4df;
+  letter-spacing: -0.03em;
+  margin: 0 0 0.8rem 0;
+  border-bottom: none;
+  line-height: 1.1;
+}
+
+.hero-text p {
+  font-family: "DM Mono", monospace;
+  font-size: 0.9rem;
+  color: #e8e4df;
+  opacity: 0.45;
+  margin: 0;
+  max-width: 420px;
+  line-height: 1.6;
+}
+
+.hero-logo {
+  width: 248px;
+  height: 248px;
+  flex-shrink: 0;
+  filter: invert(1) brightness(0.96) drop-shadow(0 14px 28px rgba(0, 0, 0, 0.18));
+  opacity: 0.94;
+}
+
+@media (max-width: 768px) {
+  .hero { padding: 2.5rem 1.5rem; }
+  .hero-inner {
+    flex-direction: column;
+    text-align: center;
+  }
+  .hero-text h1 { font-size: 2rem; }
+  .hero-logo { width: 184px; height: 184px; }
+}
+
+/* --- Dark Title Banner --- */
+
+.quarto-title-banner {
+  background-color: #12151a !important;
+  padding: 2.2rem 0 1.8rem !important;
+  margin-bottom: 0 !important;
+}
+
+/* Title: bright cream, full weight */
+.quarto-title-banner .title {
+  color: #e8e4df !important;
+  font-family: "Rethink Sans", sans-serif !important;
+  font-weight: 800 !important;
+  font-size: 1.8rem !important;
+  letter-spacing: -0.025em !important;
+  line-height: 1.25 !important;
+  margin-bottom: 0.6rem !important;
+}
+
+/* Subtitle */
+.quarto-title-banner .subtitle,
+.quarto-title-banner .lead {
+  font-family: "DM Mono", monospace !important;
+  font-size: 0.88rem !important;
+  color: #cebebe !important;
+  opacity: 0.7;
+}
+
+/* Description — the blog post summary line */
+.quarto-title-banner .description {
+  font-family: "Rethink Sans", sans-serif !important;
+  font-size: 1rem !important;
+  color: #e8e4df !important;
+  opacity: 0.6;
+  line-height: 1.55 !important;
+  margin-top: 0.5rem !important;
+  max-width: 700px;
+}
+
+/* Meta labels (Author, Date) */
+.quarto-title-banner .quarto-title-meta-heading {
+  color: #e8e4df !important;
+  opacity: 0.35;
+  font-family: "DM Mono", monospace !important;
+  font-size: 0.7rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Meta values (the actual author name, date) */
+.quarto-title-banner .quarto-title-meta-contents,
+.quarto-title-banner .quarto-title-meta-contents p,
+.quarto-title-banner .quarto-title-meta-contents a {
+  color: #e8e4df !important;
+  opacity: 0.55;
+  font-family: "DM Mono", monospace !important;
+  font-size: 0.82rem !important;
+  text-decoration: none !important;
+}
+
+/* Category tags on the banner */
+.quarto-title-banner .quarto-category {
+  border-color: rgba(232, 228, 223, 0.2) !important;
+  color: #e8e4df !important;
+  opacity: 0.5;
+  background: transparent !important;
+  font-size: 0.72rem !important;
+}
+
+.quarto-title-banner .quarto-category:hover {
+  border-color: rgba(232, 228, 223, 0.5) !important;
+  opacity: 0.8;
+}
+
+/* --- Title Block (non-banner pages) --- */
+
+.quarto-title-block {
+  margin-bottom: 2rem;
+  padding-bottom: 1.2rem;
+  border-bottom: 1px solid #d4cfc9;
+}
+
+.quarto-title .title {
+  font-family: "Rethink Sans", sans-serif;
+  font-weight: 800;
+  font-size: 2rem;
+  color: #12151a;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.quarto-title .subtitle {
+  font-family: "DM Mono", monospace;
+  font-size: 0.9rem;
+  color: #4c5159;
+}
+
+.quarto-title-meta {
+  font-family: "DM Mono", monospace;
+  font-size: 0.82rem;
+  color: #4c5159;
+}
+
+.quarto-title-meta-heading {
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  color: #4c5159;
+}
+
+/* --- Code Blocks --- */
+/* Light dusty rose — sits gently on the cream page */
+
+pre {
+  background-color: #ddd5d0 !important;
+  color: #3a2020;
+  border: 1px solid #cebebe;
+  border-radius: 6px;
+  padding: 1.25rem 1.5rem;
+  margin: 1.5rem 0;
+  font-family: "DM Mono", monospace;
+  font-size: 0.85rem;
+  line-height: 1.65;
+  overflow-x: auto;
+}
+
+pre code {
+  background: none !important;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
+
+code {
+  font-family: "DM Mono", monospace;
+  font-size: 0.88em;
+  background-color: #ddd5d0;
+  padding: 0.15em 0.4em;
+  border-radius: 3px;
+  color: #3a2020;
+}
+
+.code-fold-btn,
+details summary {
+  font-family: "DM Mono", monospace;
+  font-size: 0.78rem;
+  color: #4c5159;
+  border: 1px solid #d4cfc9;
+  background: transparent;
+  padding: 0.25rem 0.75rem;
+  border-radius: 3px;
+  transition: all 0.15s;
+  cursor: pointer;
+}
+
+.code-fold-btn:hover,
+details summary:hover {
+  color: #12151a;
+  border-color: #12151a;
+}
+
+/* Dusty rose syntax highlighting on light background */
+pre .co { color: #8b6a6a; }  /* comments */
+pre .kw { color: #7a3535; }  /* keywords */
+pre .fu { color: #5c3535; }  /* functions */
+pre .st { color: #6e4242; }  /* strings */
+pre .dv { color: #8b5a5a; }  /* numbers */
+pre .op { color: #4a2828; }  /* operators */
+pre .cf { color: #7a3535; }  /* control flow */
+pre .dt { color: #5c3535; }  /* data types */
+pre .at { color: #6e4242; }  /* attributes */
+pre .bn { color: #8b5a5a; }  /* base-n numbers */
+pre .fl { color: #8b5a5a; }  /* floats */
+pre .ch { color: #6e4242; }  /* chars */
+pre .sc { color: #6e4242; }  /* special chars */
+pre .im { color: #7a3535; }  /* imports */
+pre .va { color: #3a2020; }  /* variables */
+pre .bu { color: #5c3535; }  /* builtins */
+pre .an { color: #8b6a6a; }  /* annotation */
+pre .in { color: #8b6a6a; }  /* information */
+pre .al { color: #7a3535; }  /* alert */
+
+/* --- Math --- */
+
+.math {
+  font-size: 1.05em;
+  line-height: 1.6;
+}
+
+.math.display {
+  overflow-x: auto;
+  padding: 1.2rem 0;
+  margin: 0.5rem 0;
+}
+
+mjx-container[jax="CHTML"][display="true"] {
+  margin: 1.2rem 0 !important;
+  display: block !important;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.2rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* --- Tables (booktabs style) --- */
+
+table {
+  width: auto;
+  max-width: 100%;
+  margin: 1.6rem 0;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums lining-nums;
+  border-top: 1.5px solid #12151a;
+  border-bottom: 1.5px solid #12151a;
+}
+
+thead {
+  border-bottom: 1px solid #12151a;
+}
+
+th {
+  font-family: "Rethink Sans", sans-serif;
+  font-weight: 600;
+  font-size: 0.84rem;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #12151a;
+  padding: 0.5rem 0.75rem 0.4rem;
+  background: transparent;
+  text-align: left;
+  vertical-align: bottom;
+  line-height: 1.3;
+  border: none;
+}
+
+td {
+  padding: 0.32rem 0.75rem;
+  border: none;
+  color: #262c35;
+  vertical-align: top;
+}
+
+tbody tr:first-child td { padding-top: 0.55rem; }
+tbody tr:last-child td { padding-bottom: 0.55rem; }
+
+th.num, td.num { text-align: right; white-space: nowrap; }
+
+main table.table, main table { width: auto; max-width: 100%; }
+/* wide tables scroll inside the text column instead of running into the margin/TOC */
+main table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+main table th { white-space: normal; }
+main table colgroup col { width: auto !important; }
+main table { table-layout: auto; }
+main table td:first-child { min-width: 9rem; }
+main table td:first-child:not(.num) { max-width: 22rem; }
+
+tbody tr:hover {
+  background-color: rgba(18, 21, 26, 0.035);
+}
+
+/* --- Blog Post Listings --- */
+
+.quarto-post {
+  margin-bottom: 2rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid #d4cfc9;
+}
+
+.quarto-post .listing-title,
+.quarto-post h3 a {
+  font-family: "Rethink Sans", sans-serif;
+  font-weight: 700;
+  color: #12151a;
+  text-decoration: none;
+  letter-spacing: -0.01em;
+  font-size: 1.2rem;
+}
+
+.quarto-post .listing-title:hover,
+.quarto-post h3 a:hover {
+  color: #4c5159;
+}
+
+.quarto-post .listing-date,
+.quarto-post .listing-author {
+  font-family: "DM Mono", monospace;
+  font-size: 0.8rem;
+  color: #4c5159;
+}
+
+.quarto-post .listing-description {
+  color: #4c5159;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+/* Post thumbnail images in listings */
+.quarto-post .thumbnail {
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+/* No image border in listing */
+.quarto-post .post-image,
+.quarto-post .listing-item-img-placeholder {
+  border-radius: 4px;
+  background-color: rgba(18, 21, 26, 0.04);
+}
+
+/* Listing grid spacing */
+#listing-listing {
+  margin-top: 1.5rem;
+}
+
+/* Push categories sidebar to the right */
+.quarto-listing-category {
+  padding-left: 5rem;
+  margin-left: auto;
+  min-width: 200px;
+  white-space: nowrap;
+}
+
+.quarto-listing-category-title {
+  font-family: "DM Mono", monospace;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #4c5159;
+  margin-bottom: 0.6rem;
+  padding-left: 5rem;
+}
+
+.quarto-listing-category .category {
+  font-family: "DM Mono", monospace;
+  font-size: 0.8rem;
+  color: #4c5159;
+  padding: 0.25rem 0;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.quarto-listing-category .category:hover {
+  color: #12151a;
+}
+
+/* --- Categories --- */
+
+.quarto-category {
+  display: inline-block;
+  font-family: "DM Mono", monospace;
+  font-size: 0.72rem;
+  font-weight: 400;
+  padding: 0.2em 0.65em;
+  margin-right: 0.4em;
+  background-color: transparent;
+  border: 1px solid #d4cfc9;
+  border-radius: 3px;
+  color: #4c5159;
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+  transition: all 0.15s;
+}
+
+.quarto-category:hover {
+  border-color: #12151a;
+  color: #12151a;
+}
+
+/* --- TOC --- */
+
+#TOC, .sidebar nav {
+  font-family: "DM Mono", monospace;
+  font-size: 0.78rem;
+}
+
+#TOC a, .sidebar nav a {
+  color: #4c5159;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+#TOC a:hover, .sidebar nav a:hover,
+#TOC a.active, .sidebar nav a.active {
+  color: #12151a;
+}
+
+.sidebar nav[role="doc-toc"] ul > li > a.active {
+  border-left-color: #12151a;
+}
+
+/* --- Images --- */
+
+figure, .quarto-figure {
+  margin: 2rem 0;
+}
+
+img {
+  border-radius: 4px;
+  max-width: 100%;
+}
+
+figcaption, .figure-caption {
+  font-family: "DM Mono", monospace;
+  font-size: 0.8rem;
+  color: #4c5159;
+  margin-top: 0.6rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.hero figcaption,
+.hero .figure-caption {
+  display: none;
+}
+
+/* --- Links --- */
+
+a {
+  color: #12151a;
+  text-decoration: underline;
+  text-decoration-color: #cebebe;
+  text-underline-offset: 0.15em;
+  transition: text-decoration-color 0.15s;
+}
+
+a:hover {
+  text-decoration-color: #12151a;
+}
+
+/* --- Mermaid --- */
+
+.mermaid {
+  background: transparent !important;
+  margin: 1.5rem 0;
+}
+
+/* --- Footer --- */
+
+.nav-footer {
+  font-family: "DM Mono", monospace;
+  font-size: 0.78rem;
+  color: #4c5159;
+  border-top: 1px solid #d4cfc9;
+  background-color: #e8e4df;
+}
+
+/* --- Scrollbar --- */
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #cebebe; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #4c5159; }
+
+::selection {
+  background-color: rgba(18, 21, 26, 0.15);
+  color: #12151a;
+}
+
+/* --- Responsive --- */
+
+@media (min-width: 992px) {
+  .quarto-listing-category {
+    padding-left: 2.5rem !important;
+  }
+
+  .quarto-listing-category .category {
+    width: 100% !important;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 768px) {
+  html, body { max-width: 100%; overflow-x: clip; }
+  #quarto-content { padding: 0; min-width: 0; }
+  main.content, .column-body, main section { min-width: 0; max-width: 100%; }
+  main p:has(> .math.display) {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  main .math.display {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+  }
+  main mjx-container[display="true"] {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    box-sizing: border-box;
+    -webkit-overflow-scrolling: touch;
+  }
+  mjx-container { font-size: 95% !important; }
+  h1 { font-size: 1.7rem; }
+  h2 { font-size: 1.35rem; }
+  .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  main table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table { font-size: 0.82rem; }
+  th, td { padding: 0.3rem 0.5rem; }
+}
+
+@media print {
+  body { background: white; }
+  pre { background-color: #f5f5f5 !important; color: #333 !important; }
+}

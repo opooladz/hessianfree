@@ -1,0 +1,220 @@
+{
+ "protocol": "Benchmark of psgd_plus's `klt = (gamma, rank)` option on an abruptly rotated stream, for\n\"PSGD With the Series' Dials\" (\u00a76).  psgd_plus.py is called, not modified.\n\nStream (the KLT post's stochastic setting): rank-one gradients G = u v^T with u ~ N(0, Sa),\nv ~ N(0, Sb), 8 x 8, factor condition numbers 100 (kappa(C) = 1e4 for C = Sb (x) Sa), random\neigenbases; at step T_SHIFT both factor covariances are replaced by random orthogonal\nconjugates.  Fitter: psgd_plus.update_quad_plus (Li's QUAD chart, both factors dense,\nbetaL 0.9, damping 1e-9) with klt = (gamma, 8) for gamma in {0, 0.5, 1} (gamma = 0 is Li's\nQUAD update), from the identity.\n\nMetric: the population LogDet divergence D(PCP, I) = tr(PCP) - log det(PCP) - N (the KLT\nobjective's excess).  Each gamma's constant preconditioner rate is selected from LR_GRID on\nseeds 100-102 by the mean divergence over the post-shift window; reported on seeds 0-4:\npre-shift floor (mean over steps 1500-2000), post-shift mean, and the lag until the\ndivergence is back below twice the pre-shift floor.  Mean \u00b1 sample sd over seeds, and paired\ndifferences against gamma = 0.\n\nThe vocabulary-benchmark half of the TODO (a data-distribution switch in the LM benchmark)\nwas not run: it needs the 1500-step LM harness at roughly ten minutes per run on the shared\nmachine.\n\nWrites assets/images/psgd_plus_klt_option.json.\nRun:  python src/implementations/exp_psgd_plus_klt_option.py",
+ "lr_grid": [
+  0.01,
+  0.02,
+  0.05,
+  0.1,
+  0.2,
+  0.5
+ ],
+ "gammas": [
+  0.0,
+  0.5,
+  1.0
+ ],
+ "tune_seeds": [
+  100,
+  101,
+  102
+ ],
+ "eval_seeds": [
+  0,
+  1,
+  2,
+  3,
+  4
+ ],
+ "tune": {
+  "0.0": {
+   "lr": 0.1,
+   "scores": {
+    "0.01": 211.8098081649068,
+    "0.02": 120.66303963320031,
+    "0.05": 57.99452254055557,
+    "0.1": 41.82846957850944,
+    "0.2": 42.35593698164785,
+    "0.5": 69.7054053248943
+   },
+   "interior": true
+  },
+  "0.5": {
+   "lr": 0.1,
+   "scores": {
+    "0.01": 210.95660819428056,
+    "0.02": 121.20681766498946,
+    "0.05": 58.46056197939737,
+    "0.1": 42.48707948170475,
+    "0.2": 44.0041091086548,
+    "0.5": 77.1034528337632
+   },
+   "interior": true
+  },
+  "1.0": {
+   "lr": 0.1,
+   "scores": {
+    "0.01": 210.47171425010188,
+    "0.02": 122.89507091716,
+    "0.05": 59.43556999351096,
+    "0.1": 43.36432686046222,
+    "0.2": 45.82925229130695,
+    "0.5": 84.29089111289014
+   },
+   "interior": true
+  }
+ },
+ "eval": {
+  "0.0": [
+   {
+    "floor": 10.438663843158851,
+    "post_mean": 34.30133167226808,
+    "lag": 150.0,
+    "peak": 1609.7640893520252
+   },
+   {
+    "floor": 11.161023405416364,
+    "post_mean": 20.696915957619428,
+    "lag": 110.0,
+    "peak": 731.6425865749292
+   },
+   {
+    "floor": 10.849794236135967,
+    "post_mean": 33.24587128759623,
+    "lag": 120.0,
+    "peak": 2011.712746840983
+   },
+   {
+    "floor": 11.41894397606658,
+    "post_mean": 23.840272290063197,
+    "lag": 110.0,
+    "peak": 1044.151869224431
+   },
+   {
+    "floor": 9.55992970260285,
+    "post_mean": 31.391726788269185,
+    "lag": 160.0,
+    "peak": 1861.157257458411
+   }
+  ],
+  "0.5": [
+   {
+    "floor": 11.587823161916992,
+    "post_mean": 35.213744704606555,
+    "lag": 140.0,
+    "peak": 1595.7882170620685
+   },
+   {
+    "floor": 12.20599670662604,
+    "post_mean": 21.759889705439704,
+    "lag": 110.0,
+    "peak": 748.0594706512447
+   },
+   {
+    "floor": 12.019843521447518,
+    "post_mean": 34.327137935069985,
+    "lag": 110.0,
+    "peak": 2035.295579789779
+   },
+   {
+    "floor": 12.510512882748225,
+    "post_mean": 24.788136223629476,
+    "lag": 100.0,
+    "peak": 1038.7944223137772
+   },
+   {
+    "floor": 10.709378361075315,
+    "post_mean": 32.10101564914826,
+    "lag": 140.0,
+    "peak": 1814.1875446524552
+   }
+  ],
+  "1.0": [
+   {
+    "floor": 12.032319610106367,
+    "post_mean": 36.30155305685339,
+    "lag": 140.0,
+    "peak": 1627.8835686461239
+   },
+   {
+    "floor": 12.663130532449166,
+    "post_mean": 22.33614160977439,
+    "lag": 110.0,
+    "peak": 758.4406914253203
+   },
+   {
+    "floor": 12.62375008220846,
+    "post_mean": 35.537852936879446,
+    "lag": 110.0,
+    "peak": 2097.2518550303807
+   },
+   {
+    "floor": 12.94988841129221,
+    "post_mean": 25.630098167847347,
+    "lag": 110.0,
+    "peak": 1054.5997321673156
+   },
+   {
+    "floor": 11.37714393026902,
+    "post_mean": 32.65517283643489,
+    "lag": 140.0,
+    "peak": 1794.427752835409
+   }
+  ]
+ },
+ "summary": {
+  "0.0": {
+   "floor": {
+    "mean": 10.685671032676122,
+    "sd": 0.7278206522902064
+   },
+   "post_mean": {
+    "mean": 28.69522359916322,
+    "sd": 6.061176637067687
+   },
+   "lag": {
+    "mean": 130.0,
+    "sd": 23.45207879911715
+   },
+   "paired_post_mean_minus_gamma0": {
+    "mean": 0.0,
+    "sd": 0.0
+   }
+  },
+  "0.5": {
+   "floor": {
+    "mean": 11.806710926762818,
+    "sd": 0.6986133486207552
+   },
+   "post_mean": {
+    "mean": 29.637984843578796,
+    "sd": 6.0151722779665455
+   },
+   "lag": {
+    "mean": 120.0,
+    "sd": 18.708286933869708
+   },
+   "paired_post_mean_minus_gamma0": {
+    "mean": 0.942761244415572,
+    "sd": 0.14924074337977739
+   }
+  },
+  "1.0": {
+   "floor": {
+    "mean": 12.329246513265044,
+    "sd": 0.6281067127369403
+   },
+   "post_mean": {
+    "mean": 30.492163721557894,
+    "sd": 6.205783002050957
+   },
+   "lag": {
+    "mean": 122.0,
+    "sd": 16.431676725154983
+   },
+   "paired_post_mean_minus_gamma0": {
+    "mean": 1.7969401223946704,
+    "sd": 0.38598244090202855
+   }
+  }
+ }
+}

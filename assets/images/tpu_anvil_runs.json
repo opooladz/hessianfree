@@ -1,0 +1,424 @@
+{
+ "protocol": {
+  "model": "Qwen3-style decoder d512 L8 FF1536, untied 32k vocab, T=1024, 60M params; FineWeb-Edu sample-10BT; 262,144 tokens/step",
+  "harness": "src/implementations/tpu_bench/lm.py (ANVIL II port tpu_bench/janvil.py); vocab matrices AdamW 0.02, vectors AdamW 3e-3; only body matrices vary",
+  "recipe": "'recipe' = --body_cwd 3.6e-3 --body_shape_mult 1 (ANVIL's cautious decoupled decay and per-matrix shape multiplier, transplanted)",
+  "metric": "final held-out loss on 512 sequences of an untrained shard",
+  "muon_arm": "body_arm muon = Newton-Schulz-5 on an EMA momentum (beta 0.95), NO Nesterov; ANVIL II uses Nesterov twin-rail momentum",
+  "provenance": "Per-run JSONs live on the TPU VM (the run directory, tags anvA/B/D/E/H/R/S2/T/Q). This file transcribes the final values from the campaign notes cited per entry; it was not regenerated from the run files."
+ },
+ "5k": {
+  "anvil": {
+   "lr": 0.04,
+   "seeds": {
+    "0": 2.9062,
+    "1": 2.9054,
+    "2": 2.9087
+   },
+   "source": "docs/anvil-diagnosis.md L71",
+   "mean": 2.906766666666667,
+   "sd": 0.0017214335111566494,
+   "n": 3
+  },
+  "anvil_wd0": {
+   "lr": 0.04,
+   "seeds": {
+    "0": 2.9453
+   },
+   "source": "docs/tpu-campaign-state.md L836; docs/anvil-writeup-plan.md L35",
+   "mean": 2.9453,
+   "sd": null,
+   "n": 1,
+   "note": "ANVIL II with weight decay off"
+  },
+  "anvil_noeq": {
+   "lr": 0.04,
+   "seeds": {
+    "0": 2.9067
+   },
+   "source": "docs/tpu-campaign-state.md L832",
+   "mean": 2.9067,
+   "sd": null,
+   "n": 1,
+   "note": "ANVIL II without the lane equalizer"
+  },
+  "kron_recipe": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.9045,
+    "1": 2.9077,
+    "2": 2.9067
+   },
+   "source": "docs/anvil-diagnosis.md L72",
+   "mean": 2.9063,
+   "sd": 0.0016370705543744997,
+   "n": 3
+  },
+  "muon_recipe": {
+   "lr": 0.02,
+   "seeds": {
+    "0": 2.9084,
+    "1": 2.9098,
+    "2": 2.9131
+   },
+   "source": "docs/anvil-diagnosis.md L73",
+   "mean": 2.910433333333333,
+   "sd": 0.002413158373031813,
+   "n": 3,
+   "note": "EMA Muon, no Nesterov"
+  },
+  "kron_trlate": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.9024,
+    "1": 2.9056,
+    "2": 2.9041
+   },
+   "source": "docs/anvil-diagnosis.md L74",
+   "mean": 2.9040333333333335,
+   "sd": 0.0016010413278030892,
+   "n": 3,
+   "note": "Kron + recipe, ANVIL twin-rail momentum from 43%"
+  },
+  "kron_trlate_lr1e-3": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.9023
+   },
+   "source": "docs/anvil-diagnosis.md L75",
+   "mean": 2.9023,
+   "sd": null,
+   "n": 1
+  },
+  "kron_tr": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.906
+   },
+   "source": "docs/anvil-diagnosis.md L76",
+   "mean": 2.906,
+   "sd": null,
+   "n": 1
+  },
+  "sadema_b0.98_a10_late": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.9028
+   },
+   "mean": 2.9044,
+   "sd": 0.0016,
+   "n": 3,
+   "source": "docs/tpu-campaign-state.md L1049 (s0), L1051 (3-seed mean/sd)",
+   "note": "per-seed s1/s2 values not transcribed in the notes"
+  },
+  "sadema_b0.99_a20_late": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.9032
+   },
+   "source": "docs/tpu-campaign-state.md L1049",
+   "mean": 2.9032,
+   "sd": null,
+   "n": 1
+  },
+  "sadema_b0.99_a50_late": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.9114
+   },
+   "source": "docs/tpu-campaign-state.md L1049",
+   "mean": 2.9114,
+   "sd": null,
+   "n": 1
+  },
+  "qhm_b0.98_nu0.7_late": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.909
+   },
+   "source": "docs/tpu-campaign-state.md L1049",
+   "mean": 2.909,
+   "sd": null,
+   "n": 1
+  },
+  "qhm_b0.98_nu0.5_late": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.9192
+   },
+   "source": "docs/tpu-campaign-state.md L1049",
+   "mean": 2.9192,
+   "sd": null,
+   "n": 1
+  },
+  "adema_matched_late": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.9016
+   },
+   "source": "docs/tpu-campaign-state.md L1049",
+   "mean": 2.9016,
+   "sd": null,
+   "n": 1
+  },
+  "adema_defaults": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 3.4078
+   },
+   "source": "docs/tpu-campaign-state.md L1049",
+   "mean": 3.4078,
+   "sd": null,
+   "n": 1,
+   "note": "beta3 0.9999, alpha 8, Pagliardini warm-ups, from step 0"
+  }
+ },
+ "20k": {
+  "anvil": {
+   "lr": 0.04,
+   "seeds": {
+    "0": 2.7826,
+    "1": 2.7814,
+    "2": 2.7837
+   },
+   "source": "docs/anvil-diagnosis.md L37",
+   "mean": 2.782566666666667,
+   "sd": 0.001150362261782476,
+   "n": 3
+  },
+  "kron_recipe": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.7864,
+    "1": 2.7896,
+    "2": 2.7889
+   },
+   "source": "docs/anvil-diagnosis.md L38",
+   "mean": 2.7883,
+   "sd": 0.0016822603841260982,
+   "n": 3
+  },
+  "muon_recipe": {
+   "lr": 0.02,
+   "seeds": {
+    "0": 2.7892
+   },
+   "source": "docs/anvil-diagnosis.md L39",
+   "mean": 2.7892,
+   "sd": null,
+   "n": 1,
+   "note": "EMA Muon, no Nesterov"
+  },
+  "kron_eq": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.7886
+   },
+   "source": "docs/anvil-diagnosis.md L40",
+   "mean": 2.7886,
+   "sd": null,
+   "n": 1
+  },
+  "kron_recipe_lrp0.1": {
+   "lr": 0.0005,
+   "seeds": {
+    "0": 2.7888
+   },
+   "source": "docs/anvil-diagnosis.md L41",
+   "mean": 2.7888,
+   "sd": null,
+   "n": 1
+  },
+  "kron_blate0.98": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.7858
+   },
+   "source": "docs/anvil-diagnosis.md L42",
+   "mean": 2.7858,
+   "sd": null,
+   "n": 1
+  },
+  "kron_tr": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.7828,
+    "1": 2.7825,
+    "2": 2.792
+   },
+   "source": "docs/anvil-diagnosis.md L43",
+   "mean": 2.7857666666666665,
+   "sd": 0.0054003086331553055,
+   "n": 3,
+   "note": "s2 early loss spike"
+  },
+  "kron_tr_lr2e-3": {
+   "lr": 0.002,
+   "seeds": {
+    "0": 2.7864
+   },
+   "source": "docs/anvil-diagnosis.md L44",
+   "mean": 2.7864,
+   "sd": null,
+   "n": 1
+  },
+  "kron_tr_lr7e-4": {
+   "lr": 0.0007,
+   "seeds": {
+    "2": 2.7879
+   },
+   "source": "docs/anvil-diagnosis.md L45",
+   "mean": 2.7879,
+   "sd": null,
+   "n": 1
+  },
+  "kron_tr_lrp_anneal": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.7833
+   },
+   "source": "docs/anvil-diagnosis.md L46",
+   "mean": 2.7833,
+   "sd": null,
+   "n": 1
+  },
+  "kron_trlate": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.7831,
+    "1": 2.7864,
+    "2": 2.7845
+   },
+   "source": "docs/anvil-diagnosis.md L47",
+   "mean": 2.784666666666667,
+   "sd": 0.0016563010998405796,
+   "n": 3
+  },
+  "sadema_b0.98_a10_late": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.7829,
+    "1": 2.786,
+    "2": 2.7846
+   },
+   "source": "docs/tpu-campaign-state.md L1051",
+   "mean": 2.7845,
+   "sd": 0.0015524174696259457,
+   "n": 3
+  },
+  "sadema_b0.99_a20_late": {
+   "lr": 0.001,
+   "seeds": {
+    "0": 2.781
+   },
+   "mean": 2.7831,
+   "sd": 0.002,
+   "n": 3,
+   "source": "docs/tpu-campaign-state.md L1051 (s0); 3-seed summary as reported in rmnp-is-psgd.qmd since commit 18dac46",
+   "note": "s1/s2 per-seed values are on the VM only; not transcribed in the notes"
+  }
+ },
+ "paired_20k": {
+  "kron_trlate-anvil": {
+   "seeds": [
+    "0",
+    "1",
+    "2"
+   ],
+   "diffs": [
+    0.000500000000000167,
+    0.004999999999999893,
+    0.0007999999999999119
+   ],
+   "mean": 0.0020999999999999908,
+   "sd": 0.002515949125081733,
+   "n": 3
+  },
+  "kron_trlate-kron_recipe": {
+   "seeds": [
+    "0",
+    "1",
+    "2"
+   ],
+   "diffs": [
+    -0.0032999999999998586,
+    -0.0032000000000000917,
+    -0.0043999999999999595
+   ],
+   "mean": -0.003633333333333303,
+   "sd": 0.0006658328118479216,
+   "n": 3
+  },
+  "sadema_b0.98_a10-kron_trlate": {
+   "seeds": [
+    "0",
+    "1",
+    "2"
+   ],
+   "diffs": [
+    -0.00019999999999997797,
+    -0.00039999999999995595,
+    0.00010000000000021103
+   ],
+   "mean": -0.0001666666666665743,
+   "sd": 0.0002516611478424483,
+   "n": 3
+  },
+  "sadema_b0.98_a10-anvil": {
+   "seeds": [
+    "0",
+    "1",
+    "2"
+   ],
+   "diffs": [
+    0.000300000000000189,
+    0.0045999999999999375,
+    0.0009000000000001229
+   ],
+   "mean": 0.0019333333333334164,
+   "sd": 0.002328805129961013,
+   "n": 3
+  }
+ },
+ "matched_5k_no_decay": {
+  "note": "Nesterov momentum and ANVIL II's per-matrix multiplier (--body_shape_mult 1) on both arms; no weight decay; from output/echelon_tpu_runs/",
+  "muon_nesterov_sm1_lr0.02": {
+   "seeds": {
+    "0": 2.940604954957962,
+    "1": 2.94313046336174,
+    "2": 2.944239169359207
+   },
+   "mean": 2.9426581958929696,
+   "sd": 0.0018625670457995366,
+   "n": 3,
+   "files": "echA_d512_ech_muon_sm1_lr0.02_s{0,1,2}.json",
+   "grid_seed0": {
+    "0.01": 2.94604030251503,
+    "0.02": 2.940604954957962,
+    "0.04": 2.9485476911067963
+   }
+  },
+  "kron_nesterov_sm1_lr7e-4": {
+   "seeds": {
+    "0": 2.941013276576996,
+    "1": 2.9443105161190033,
+    "2": 2.9439366161823273
+   },
+   "mean": 2.943086802959442,
+   "sd": 0.0018054318139124445,
+   "n": 3,
+   "files": "echA_d512_kron_nest_sm1_lr0.0007_s{0,1,2}.json",
+   "flags": "--body_arm kron --body_shape_mult 1 --bk_mom qhm --bk_mom_beta 0.95 --bk_mom_nu 0.95"
+  },
+  "paired_kron_minus_muon": {
+   "mean": 0.0004286070664723714,
+   "sd": 0.0007415111014154782,
+   "n": 3,
+   "diffs": [
+    0.0004083216190338135,
+    0.0011800527572631836,
+    -0.0003025531768798828
+   ]
+  }
+ }
+}

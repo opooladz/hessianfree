@@ -1,0 +1,287 @@
+---
+title: "Muon Steepest Descent, Formally: What Lean Actually Proves"
+author: "HessianFree"
+date: "2026-06-18"
+date-modified: "2026-11-28"
+description: "A theorem-by-theorem account of the Muon LMO, deterministic rates, Newton--Schulz recurrences, and the assumptions still separating those results from practical stochastic training."
+categories: ["Muon", "Theory"]
+image: "../assets/images/procrustes.png"
+image-alt: "Lie-group preconditioning diagram with a matrix factor Q mapping gradient samples to transformed directions"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show Lean code"
+  pdf:
+    geometry: margin=0.78in
+    colorlinks: true
+citation:
+  id: "pooladzandi2026muonsteepest"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## Summary
+
+The Lean project proves the following exact-matrix result:
+
+> For a finite square real **invertible** gradient matrix, its polar factor
+> attains the linear minimization oracle over the operator-norm unit ball.
+> Under an explicitly assumed operator-norm smoothness model, exact-polar
+> steepest descent satisfies the standard one-step descent inequality and a
+> telescoped $O(T^{-1/2})$ stationarity bound.
+
+Neither statement is new mathematics.  The first is the classical duality
+$\langle X,G\rangle\le\lVert G\rVert_*$ for $\lVert X\rVert_{\mathrm{op}}\le1$,
+and the rate is the standard one for steepest descent under a non-Euclidean
+norm (see Bernstein and Newhouse 2024; Cesista 2025).  The contribution here is
+mechanization: the statements type-check in Lean 4 with every assumption
+explicit.
+
+The project also proves quadratic error bounds for an explicitly defined
+Newton--Schulz error recurrence.  It does not prove an end-to-end theorem for
+practical Muon training: rectangular or singular gradients, the finite tuned
+quintic, bfloat16, minibatch conditional expectations, and neural-network
+objectives are all outside the formal statements.
+
+## 1. The operator-norm LMO
+
+For a matrix $G$, exact Muon uses its polar factor
+$U=\operatorname{polar}(G)$.  The relevant linear minimization problem is
+
+$$
+\max_{\lVert X\rVert_{\mathrm{op}}\le1}
+\langle X,G\rangle_F,
+\qquad
+\langle X,G\rangle_F=\operatorname{tr}(X^\top G).
+$$
+
+The dual norm of the operator norm is the nuclear norm, so on paper
+
+$$
+\langle X,G\rangle_F\le\lVert G\rVert_*,
+\qquad
+\langle U,G\rangle_F=\lVert G\rVert_*.
+$$
+
+[`GeneralMuonFW.lean`](../lean-proofs/PsgdProofs/GeneralMuonFW.lean)
+formalizes this without invoking a bundled SVD.  It defines
+$|G|=(G^\top G)^{1/2}$ through Mathlib's continuous functional calculus,
+uses the polar decomposition $G=U|G|$, reduces the inequality to a Hermitian
+one, and proves attainment at $U$.
+
+```{=latex}
+\begin{samepage}
+```
+
+The exact theorem assumes:
+
+- $G\in\mathbb R^{n\times n}$ for a finite index type;
+- $G$ is a unit in the matrix ring, hence invertible;
+- the direction is the exact `polarFactor G`;
+- feasibility is measured by Mathlib's $\ell_2$ operator norm.
+
+```{=latex}
+\end{samepage}
+```
+
+These are not cosmetic restrictions.  Practical layer gradients are often
+rectangular, and singular matrices have non-unique completions of the partial
+polar isometry.  Extending the theorem requires rank-aware or rectangular
+linear algebra, not just a wording change.
+
+### What the theorem says about the update
+
+The optimizer direction is $-U$, because the code states the oracle as a
+maximization and the parameter update descends.  Orthogonality gives
+$\lVert U\rVert_{\mathrm{op}}=1$ and
+$\lVert U\rVert_F=\sqrt n$.  The dimension factor is why operator-norm
+steepest descent is not the same as Frobenius-normalized gradient descent.
+
+## 2. From the oracle to a deterministic rate
+
+[`MuonRate.lean`](../lean-proofs/PsgdProofs/MuonRate.lean)
+introduces the following upper-model assumption at $W$:
+
+$$
+f(Y)\le f(W)+\langle G,Y-W\rangle_F
+       +\frac L2\lVert Y-W\rVert_{\mathrm{op}}^2
+\qquad\text{for every }Y.
+$$
+
+This is `IsLSmoothMuon`.  Lean does not derive it from differentiability of a
+specific $f$, nor does the definition itself prove that the supplied matrix
+$G$ is $\nabla f(W)$.  Those facts are obligations of an application.
+
+For the exact update $W^+=W-\eta U$, the LMO identity yields
+
+$$
+f(W^+)\le f(W)-\eta\lVert G\rVert_*+\frac L2\eta^2.
+$$
+
+Telescoping along a trajectory with invertible $G_k$, exact-polar updates, the
+upper model at every step, and a lower bound $f_*$ gives
+
+$$
+\min_{0\le k<T}\lVert G_k\rVert_*
+\le
+\frac{f(W_0)-f_*}{\eta T}+\frac{L\eta}{2}.
+$$
+
+Choosing $\eta$ on the order of $T^{-1/2}$ gives the familiar
+$O(T^{-1/2})$ bound.  The theorem returns the existence of an iterate with that
+bound; it does not say every iterate has small nuclear-norm gradient.
+
+The convex corollary additionally assumes a first-order convexity inequality
+and a uniform operator-norm radius $\lVert W_k-W_*\rVert_{\mathrm{op}}\le D$.
+Again, those assumptions are inputs, not consequences proved for a network.
+
+## 3. What is formalized about Newton--Schulz
+
+For the classical polar Newton--Schulz map, let
+$E=I-X^\top X$.  The algebraic error driver is
+
+$$
+E^+=\frac14E^2(3I+E).
+$$
+
+[`MatrixNSFrobenius.lean`](../lean-proofs/PsgdProofs/MatrixNSFrobenius.lean)
+proves
+
+$$
+\lVert E^+\rVert_F
+\le \frac14\lVert E\rVert_F^2(3+\lVert E\rVert_F),
+$$
+
+and hence, if $\lVert E\rVert_F\le1$,
+$\lVert E^+\rVert_F\le\lVert E\rVert_F^2$.  For the recursively defined
+error sequence this implies
+
+$$
+\lVert E_k\rVert_F\le\lVert E_0\rVert_F^{2^k}.
+$$
+
+This is an exact-arithmetic theorem about that recurrence.  For example,
+$\lVert E_0\rVert_F=\tfrac12$ gives $\lVert E_{10}\rVert_F\le2^{-1024}$ as a
+real-number bound; it says nothing about floating-point underflow, rounding
+error, or the accuracy of a bfloat16 kernel.
+
+The same file states a second recurrence, $E^+=\frac14E^2(E-3I)$, under
+QEQ names.  It is not an independent result: it is the Newton--Schulz cubic
+with $E\mapsto-E$, i.e. the same recurrence written with $E:=X^\top X-I$, and
+the same bound applies.
+
+It is also **not** the error recurrence of the
+whitening residual rule $Q^+=Q-\alpha(YY^\top-cI)Q$ with $Y=PG$, $P=Q^\top Q$
+(described in
+[From PSGD Whitening to Polar Directions](procrustes-preconditioning.qmd#online-fitting)).
+For commuting matrices that rule reduces to the scalar map
+$s^+=s\bigl(1-\alpha(s^4-1)\bigr)$, whose residual $e=s^4-1$ obeys
+$e^+=(1+e)(1-\alpha e)^4-1$: linear in $e$ unless $\alpha=\tfrac14$, and then
+$e^+=-\tfrac58e^2+O(e^3)$, never $\tfrac14e^2(e-3)$.  The cubic belongs to the
+rule with $Y=QG$, whose fixed point is $P=\Sigma^{-1}$ rather than the
+whitening target $\Sigma^{-1/2}$.
+[`ScalarQEQConvergence.lean`](../lean-proofs/PsgdProofs/ScalarQEQConvergence.lean)
+does treat the correct scalar map and proves the local double-exponential bound
+$|s_k-1|\le(5|s_0-1|)^{2^k}/5$ for $|s_0-1|\le\tfrac15$ at $\alpha=\tfrac14$; a matrix version is not mechanized.
+
+Finally, practical Muon normally uses five steps of a tuned quintic rather
+than the classical cubic map.  The recurrence above does not certify that
+implementation; in exact arithmetic the five tuned steps send normalized
+singular values in $[0.01,1]$ to roughly $[0.68,1.13]$, not to 1.
+
+## 4. What is not proved
+
+The repository also contains stochastic and multi-timescale lemmas
+([`RobbinsSiegmund.lean`](../lean-proofs/PsgdProofs/RobbinsSiegmund.lean),
+[`LinearSGDDrift.lean`](../lean-proofs/PsgdProofs/LinearSGDDrift.lean),
+[`PSGDVariants.lean`](../lean-proofs/PsgdProofs/PSGDVariants.lean),
+[`MatrixStochasticDrift.lean`](../lean-proofs/PsgdProofs/MatrixStochasticDrift.lean),
+[`TwoTimescale.lean`](../lean-proofs/PsgdProofs/TwoTimescale.lean),
+[`PSGDOuterConvergence.lean`](../lean-proofs/PsgdProofs/PSGDOuterConvergence.lean),
+[`NesterovResidual.lean`](../lean-proofs/PsgdProofs/NesterovResidual.lean)),
+and `MuonRate.lean` has a "stochastic" nuclear-norm rate that assumes a
+per-step descent inequality with a noise allowance $\eta\sigma$.
+All of them take a recurrence as a hypothesis and prove its consequences
+pathwise.  None of them proves stochastic convergence of Muon or PSGD.  In
+particular:
+
+- there is no conditional-expectation drift theorem (the "drift"
+  results assume an almost-surely nonpositive cross term rather than integrating
+  a zero-mean one);
+- the scalar noisy result for the cubic (EQ-type) map
+  $s^+=s-\tfrac12 s(s^2G-1)$ (step $\alpha=\tfrac12$), which for $\lvert s_k-1\rvert\le\tfrac14$ and $(G-1)^2\le\sigma^2$ bounds
+  $(s_{k+1}-1)^2\le\frac12(s_k-1)^2+\frac12s_k^6\sigma^2$, gives geometric
+  approach to a noise floor, not double-exponential convergence;
+- no file derives the inner tracking, outer contraction, momentum, or weight-decay
+  recurrences from the actual PSGD or Muon update.
+
+The momentum EMA and
+translation identities in
+[`GeneralizedPSGD.lean`](../lean-proofs/PsgdProofs/GeneralizedPSGD.lean) (see
+[Generalized PSGD](generalized-psgd.qmd)) are algebra only.
+
+## 5. Claim ledger
+
+| Result | Mechanized? | Essential scope |
+|---|---:|---|
+| Exact polar factor attains operator-norm LMO | Yes | Square real invertible matrix |
+| Exact-polar one-step descent | Yes | Supplied operator-norm upper model |
+| $O(T^{-1/2})$ minimum nuclear-gradient bound | Yes | Exact updates, invertible gradients, lower-bounded objective |
+| Convex bound | Yes | Plus supplied convexity and radius hypotheses |
+| Classical NS quadratic error recurrence | Yes | Exact arithmetic, Frobenius error ball |
+| Recursively defined NS double-exponential bound | Yes | One cubic recurrence in both sign conventions; not the QEQ whitening recurrence |
+| Scalar QEQ ($s^4$ reduction) double-exponential bound | Yes | Deterministic, scalar, $\alpha=1/4$ |
+| Practical five-step tuned quintic | No | Different polynomial and finite precision |
+| Rectangular/singular general Muon LMO | No | The general theorem uses `IsUnit` square matrices |
+| Genuine conditional-expectation SGD drift | No | Existing "conditional" result is pathwise |
+| Scalar noisy cubic (EQ-type) one-step bound | Yes | Uniform small-error and bounded-noise assumptions |
+| End-to-end noisy QEQ convergence theorem | Partial | Needs explicit recurrence composition/invariance |
+| Generic two-timescale recurrence consequences | Yes | Recurrence and drift supplied as hypotheses |
+| Recurrence derived from dynamic PSGD | No | Main model-specific gap |
+| Momentum EMA/translation identities | Yes | Algebra only |
+| Practical stochastic Muon + momentum + weight decay | No | No end-to-end theorem |
+
+## 6. Reproducing the status
+
+From `lean-proofs/`:
+
+```bash
+lake build
+
+# Strip nested Lean comments before counting declarations or proof
+# placeholders. This avoids counting prose inside block comments.
+python ../src/implementations/validate_publication.py --lean-only
+```
+
+A successful build means the stated theorems type-check.  It does not
+mean that informal prose is stronger than those statements, that every theorem
+is nonvacuous, or that assumptions have been discharged for an optimizer.
+
+## Next formal steps
+
+1. Prove the rectangular/singular operator-norm LMO with a rank-aware partial
+   polar factor.
+2. Derive the matrix QEQ residual recurrence (scalar reduction
+   $s(1-\alpha(s^4-1))$) from a carried $Q_k$ trajectory, including symmetry
+   and invariant-region hypotheses.
+3. Formalize a genuine conditional-expectation drift theorem for an adapted
+   stochastic process.
+4. Derive, rather than assume, the inner tracking recurrence for one concrete
+   dynamic PSGD rule.
+5. Analyze the actual tuned quintic on a stated singular-value interval and add
+   finite-precision error bounds separately.
+6. Instantiate the deterministic Muon rate for a concrete differentiable
+   matrix objective, proving the operator-norm smoothness model from ordinary
+   analytic assumptions.
+
+## References
+
+- Nicholas J. Higham. *Functions of Matrices: Theory and Computation*. SIAM, 2008.
+- Robbins and Siegmund. *A Convergence Theorem for Nonnegative Almost Supermartingales and Some Applications*. 1971.
+- Keller Jordan et al. [*Muon: An optimizer for hidden layers in neural networks*](https://kellerjordan.github.io/posts/muon/). 2024.
+- Bernstein and Newhouse. [*Old Optimizer, New Norm: An Anthology*](https://arxiv.org/abs/2409.20325). 2024.
+- Cesista. [*Convergence Bounds for Steepest Descent Under Arbitrary Norms*](https://leloykun.github.io/ponder/steepest-descent-convergence/). 2025.

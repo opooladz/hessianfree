@@ -1,0 +1,349 @@
+---
+title: "Echelon Is PSGD's Low-Rank Preconditioner, One-Sided"
+author: "HessianFree"
+date: "2026-11-16"
+date-modified: "2026-11-29"
+description: "Echelon's head–tail update is P X with P in Li's low-rank-approximation (LRA) group, applied on one side. Its head is the whitening criterion's exact minimizer; the only departure from PSGD's corner is the tail scalar, a worst-case 1.05·σmax in place of the criterion's rms. The gap has a closed form, and both scalars are trained against each other on CPU and at 60M parameters on TPU."
+categories: ["Muon", "Benchmarks"]
+image: "../assets/images/echelon_two_scalars.png"
+image-alt: "Output singular-value maps of Muon, Echelon and the whitening corner, and the criterion and score as functions of the tail divisor"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026echelon"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+**TL;DR.** Echelon is another PSGD method, not a new optimizer family. Its update is $O=\mathcal P X$ with $\mathcal P$ an element of Li's low-rank-approximation group $(I+UV^\top)\operatorname{diag}(d)$ (Li, 2022), scalar $d$, used as a one-sided Kronecker factor. Its head, $\operatorname{polar}(Q^\top X)$, is the exact minimizer of Li's whitening criterion over that family. The only departure is the tail scalar: Echelon divides the tail by a worst-case $1.05\,\hat\sigma_{\max}$, where the criterion divides by its rms. The experiments check that PSGD's LRA preconditioner, which predates Echelon by four years, matches it in training, as the identity says it should. It does. On a CPU character model (seeds 1–5, 1,000 steps), re-solving PSGD's LRA factor at the criterion's minimizer every step beats Echelon on 5 of 5 seeds by 0.020 nats, and swapping the criterion's scalar into Echelon, at no extra cost, beats it by 0.018. On a 60M-parameter model on TPU (seeds 0–2, 5k steps), the same PSGD arm beats Echelon on 3 of 3 seeds by 0.013 and trails Muon on Echelon's recipe by 0.003 (Section 7.2). At Echelon's own cost, Li's LRA factor with its frame tracked by one subspace-iteration step and the rest solved in closed form beats Echelon on 3 of 3 seeds by 0.011, with or without Li's online fit on top. Li's stochastic online fit alone is too slow to track the frame at this scale. PSGD's two-sided Kronecker whitener `KronWhiten` ties Muon once both have the same momentum and per-matrix learning-rate multipliers and are tuned (2.9431 ± 0.0018 against 2.9427 ± 0.0019, paired +0.0004 ± 0.0007).
+
+## 1. The claim
+
+Echelon ([Tushar Jain, Evolving Machines, 16 November 2026](https://evolvingmachines.ai/blog/echelon); [technical report](https://evolvingmachines.ai/echelon/technical-report.pdf); [Lean proofs](https://github.com/evolving-machines-lab/echelon-lean)) is a cheaper Muon. Orient the momentum of a hidden matrix as $X\in\mathbb R^{s\times l}$ with the short side first, $s\le l$. Echelon keeps an orthonormal frame $Q\in\mathbb R^{s\times r}$ from step to step and computes, per step (their Algorithm 1),
+
+$$
+Q \leftarrow \operatorname{orth}(XX^\top Q),\qquad
+H = Q^\top X,\qquad
+P = \operatorname{NS5}(H),\qquad
+T = X - QH,\qquad
+O = QP + \frac{T}{\tau},
+$$
+
+with $\tau = 1.05\times$ a two-step power-iteration estimate of $\lVert T\rVert_2$. The frame refresh is two Cholesky-QR half-steps, $V=\operatorname{CholQR2}(X^\top Q)$ then $Q=\operatorname{CholQR2}(XV)$, each with a $10^{-6}$ mean-diagonal shift. $T$ is never formed. The momentum is Nesterov at $\mu=0.95$, the step is scaled by $\sqrt{\max(1,\text{rows}/\text{cols})}$, and the learning rate is Muon's 0.02. With an exact frame and an exact $\tau$, $O$ is the spectral clip $\sum_i \min(1,\sigma_i/\sigma_{r+1})\,u_iv_i^\top$. At $r=s$ it is Muon; at $r=0$ it is $X/\lVert X\rVert_2$. The cost is $\mathcal O(slr)$ against Newton–Schulz's $\mathcal O(s^2l)$. At 1.3B parameters it ties Muon (validation loss 4.3751 ± 0.0115 against 4.3757 ± 0.0109, three seeds) with a 2.5× faster optimizer step. At GPT-2-small width it keeps 87% of Muon's gain over AdamW.
+
+The PSGD reading fits in three statements. First, Echelon's update is $O=\mathcal P X$ for the low-rank-plus-scalar ("spiked") left preconditioner
+
+$$
+\boxed{\;\mathcal P \;=\; Q\,(HH^\top)^{-1/2}\,Q^\top \;+\; \tau^{-1}\,(I-QQ^\top),\;}
+$$
+
+which is an element of Li's LRA group with a scalar $d$, used as the left factor of a one-sided Kronecker preconditioner. Second, at any fixed frame, Li's whitening criterion over that family is minimized by Echelon's head exactly and by the tail divisor $\tau_{\mathrm{psgd}}=\lVert T\rVert_F/\sqrt{s-r}$, the rms of the tail's singular values, where Echelon divides by the largest one. Third, the cost of Echelon's choice inside the criterion has the closed form $h(f-\sqrt{s-r}\,\tau)^2/\tau$, with $h=\lVert H\rVert_\star$ and $f=\lVert T\rVert_F$. On live momentum buffers that choice accounts for 35–55% of Echelon's criterion price relative to Muon (Section 6), and in training the criterion's scalar is the better one on every seed of the small benchmark (Section 7).
+
+| Echelon box | PSGD box | where |
+|---|---|---|
+| head–tail output $O=QP+T/\tau$ | one-sided preconditioner $\mathcal P X$, $\mathcal P$ spiked (rank $r$ plus scalar) | Section 2, check E1 |
+| $\mathcal P$ | an element of Li's LRA group $Q_{\text{Li}}=(I+UV^\top)\operatorname{diag}(d)$, $d$ scalar; `psgd.py`'s `precond_grad_lra` reproduces $O$ | Section 5, check E7 |
+| head $P=\operatorname{polar}(QᵀX)$ | the criterion's head minimizer $A^\star=\sqrt l\,(HH^\top)^{-1/2}$: Muon on the subspace | Section 3, check E3 |
+| tail $T/\lVert T\rVert_2$ | the criterion's tail minimizer is $T/\operatorname{rms}(T)$; $\lVert T\rVert_2$ is the score-optimal (LMO-chart) divisor | Section 4, checks E4–E5, Lean |
+| frame refresh $Q\leftarrow\operatorname{orth}(XX^\top Q)$ | a rank-$r$ block power step, the truncated version of the [streamed-SVD tracker](streaming-svd-vs-psgd.qmd); PSGD fits the same group element by its criterion gradient instead | Section 5, checks E8, E10 |
+| head only (their worst ablation), Dion's output | the boundary $\tau\to\infty$ of the family, where $\operatorname{tr}(\mathcal P^{-1})=\infty$ | Section 5 |
+| "spectral flatness tracks training loss" (their Section 7) | the criterion's scalar gives every rank exactly Muon's update energy, $\lVert O\rVert_F^2=s$ | Section 4, check E6 |
+
+Echelon relates itself to Muon, Dion and spectral-clipping methods. The connection to Li's whitening criterion (2015) and his LRA preconditioner (2022, in `psgd_torch`) below is mine. It is a statement about the mathematical family. The engineering that makes Echelon fast (Section 8) is Echelon's own.
+
+## 2. Echelon is a one-sided preconditioner
+
+Let $Q^\top Q=I_r$, $H=Q^\top X$ of full row rank, and $T=(I-QQ^\top)X$. The exact polar factor of the head is $P=(HH^\top)^{-1/2}H$, so
+
+$$
+QP = Q(HH^\top)^{-1/2}Q^\top X,
+\qquad
+\frac{T}{\tau}=\tau^{-1}(I-QQ^\top)X,
+\qquad
+O = QP+\frac{T}{\tau} = \mathcal P X .
+$$
+
+$\mathcal P\succ0$ whenever $HH^\top\succ0$ and $\tau>0$, and $\mathcal P^{-1}=Q(HH^\top)^{1/2}Q^\top+\tau(I-QQ^\top)$. This holds for any orthonormal frame, stale or not, and any $\tau>0$ (check E1, $9.6\times10^{-16}$). With column-major vectorization, $\operatorname{vec}(O)=(I_l\otimes\mathcal P)\operatorname{vec}(X)$: a one-sided Kronecker preconditioner with a trivial right factor, the same slot Muon's $(XX^\top)^{-1/2}$ occupies.
+
+The practical head $P=\operatorname{NS5}(H)$ applies an odd polynomial to the singular values of $H$, so it replaces $(HH^\top)^{-1/2}$ by $U_H\operatorname{diag}(p(\sigma_j)/\sigma_j)U_H^\top$, still positive on Newton–Schulz's band. Practical Echelon stays in the same family; its head is off the optimum by the same band that practical Muon is.
+
+That $O$ can be written as $\mathcal PX$ for some SPD $\mathcal P$ says little on its own, since any direction with positive inner product with $X$ has that form. The content is the family: $\mathcal P$ is the identity's multiple off a rank-$r$ subspace and arbitrary on it, and the next two sections show that Li's criterion over that family reproduces Echelon's head and disagrees with its tail.
+
+## 3. The whitening criterion over the spiked family
+
+In the one-sample, gradient-whitening form used throughout this blog (see the [RMNP post](rmnp-is-psgd.qmd), §2), the criterion for a one-sided left factor is
+
+$$
+c(\mathcal P) = \operatorname{tr}(\mathcal P\,XX^\top) + l\,\operatorname{tr}(\mathcal P^{-1}).
+$$
+
+Over all SPD $\mathcal P$ it is minimized by $\mathcal P^\star=\sqrt l\,(XX^\top)^{-1/2}$, with step $\sqrt l\operatorname{msign}(X)$ and value $2\sqrt l\,\lVert X\rVert_\star$: Muon. Restrict it to the spiked family at a fixed frame,
+
+$$
+\mathcal P = QAQ^\top + c\,(I-QQ^\top),\qquad A\succ0\in\mathbb R^{r\times r},\; c>0 .
+$$
+
+Because $Q^\top T=0$, $\operatorname{tr}(\mathcal PXX^\top)=\operatorname{tr}(A\,HH^\top)+c\lVert T\rVert_F^2$ and $\operatorname{tr}(\mathcal P^{-1})=\operatorname{tr}(A^{-1})+(s-r)/c$. The criterion splits into a head problem and a tail problem:
+
+$$
+c(A,c) = \underbrace{\operatorname{tr}(A\,HH^\top)+l\operatorname{tr}(A^{-1})}_{\text{head: Muon on the }r\text{-dim subspace}}
+\;+\;
+\underbrace{c\,\lVert T\rVert_F^2+\frac{l\,(s-r)}{c}}_{\text{tail: one scalar}} .
+$$
+
+Both have closed-form minimizers:
+
+$$
+A^\star=\sqrt l\,(HH^\top)^{-1/2},
+\qquad
+c^\star=\frac{\sqrt{l\,(s-r)}}{\lVert T\rVert_F},
+\qquad
+\mathcal P^\star X=\sqrt l\Big(Q\operatorname{polar}(H)+\frac{T}{\tau_{\mathrm{psgd}}}\Big),
+\quad
+\tau_{\mathrm{psgd}}=\frac{\lVert T\rVert_F}{\sqrt{s-r}} .
+$$
+
+The $\sqrt l$ is the usual learning-rate gauge. The head is Echelon's head. The tail divisor is the root mean square of the tail's singular values over its $s-r$ directions, counting zeros. A BFGS minimization over $(A,c)$ on a stale frame recovers the closed-form value to $3\times10^{-14}$ and $c^\star$ to six digits (check E3). The tail problem is one-dimensional AM–GM, and the Lean statement is `tail_scalar_optimum`.
+
+The criterion also prices the family. The minimum is $2\sqrt l\,(\lVert H\rVert_\star+\sqrt{s-r}\,\lVert T\rVert_F)$. Since $\lVert X\rVert_\star\le\lVert H\rVert_\star+\lVert T\rVert_\star\le\lVert H\rVert_\star+\sqrt{s-r}\,\lVert T\rVert_F$,
+
+$$
+\boxed{\;c^\star_{\text{spiked}}-c^\star_{\text{Muon}}
+=2\sqrt l\,\big(\lVert H\rVert_\star+\sqrt{s-r}\,\lVert T\rVert_F-\lVert X\rVert_\star\big)\;\ge\;0,\;}
+$$
+
+and for the exact top-$r$ frame the first inequality is an equality, leaving $2\sqrt l\,(\sqrt{s-r}\,\lVert T\rVert_F-\lVert T\rVert_\star)$: the tail's departure from flatness, measured as $\ell_2$ against $\ell_1$ over its singular values. It vanishes exactly when the tail spectrum is flat, i.e. when the momentum is $r$ spikes on a flat bulk. This is the RMNP price's shape again ([RMNP post](rmnp-is-psgd.qmd), §4, $2\sqrt n(\lVert V\rVert_{1,2}-\lVert V\rVert_\star)$), with "rows" replaced by "tail directions". On a spiked spectrum the rms and the largest tail singular value coincide, so it is also the case where Echelon's and the criterion's tail agree.
+
+The frame's job in this reading is to make the tail flat, not to capture the top of the spectrum. On a decaying spectrum the two coincide. In general they need not: among SVD-aligned frames the criterion prefers to put the *outliers* at both ends into the head (for $\sigma=(10,9,0.1)$ and $r=1$, heading the 0.1 direction beats heading the 10). On the 134M-parameter buffers of Section 6 the top-$r$ frame is the criterion's best aligned frame in 1175 of 1176 (matrix, rank, step) cases. On the small model's buffers at $r\ge s/4$ the best aligned frame sometimes swaps one to a few of the smallest directions into the head, which lowers the price by at most 0.15 points. Echelon's choice of the top of the spectrum is, in practice, the criterion's choice.
+
+## 4. Two scalars, two charts
+
+The learning rate absorbs a global scale, so compare Echelon's choice with the criterion's at the best global scale for each: $\min_\alpha c(\alpha\mathcal P)=2\sqrt{\operatorname{tr}(\mathcal PXX^\top)\cdot l\operatorname{tr}(\mathcal P^{-1})}$. Write $h=\lVert H\rVert_\star$, $f=\lVert T\rVert_F$, $k=s-r$. With Echelon's head and tail divisor $\tau$,
+
+$$
+\operatorname{tr}(\mathcal PXX^\top)=h+\frac{f^2}{\tau}=\langle X,O\rangle,
+\qquad
+\operatorname{tr}(\mathcal P^{-1})=h+k\tau .
+$$
+
+The first factor is exactly the alignment Echelon's report tracks (its equation 6 is the inexact-head lower bound of this identity). The criterion multiplies it by the total inverse gain $\operatorname{tr}(\mathcal P^{-1})$; Echelon's score $\kappa=\langle X,O\rangle/(\lVert X\rVert_\star\lVert O\rVert_2)$ divides it by the largest output gain instead. Each normalizer picks its own scalar.
+
+**The criterion picks the rms.** Expanding,
+
+$$
+\Big(h+\frac{f^2}{\tau}\Big)\big(h+k\tau\big)-\big(h+\sqrt k\,f\big)^2=\frac{h\,\big(f-\sqrt k\,\tau\big)^2}{\tau}\;\ge\;0,
+$$
+
+so the scale-optimized criterion is minimized at $\tau=f/\sqrt k$ and nowhere else when $h>0$ (Lean `echelon_scalar_gap`, `echelon_scalar_price_nonneg`; check E4 finds the argmin at $1.004\times$ the rms on a 400-point grid).
+
+**The score picks the maximum.** With an exact frame, $\lVert O\rVert_2=\max(1,\sigma_{r+1}/\tau)$, so $\kappa\propto (h\tau+f^2)/\sigma_{r+1}$ for $\tau\le\sigma_{r+1}$ (increasing) and $\propto h+f^2/\tau$ for $\tau\ge\sigma_{r+1}$ (decreasing). The maximum is at $\tau=\sigma_{r+1}=\lVert T\rVert_2$, Echelon's choice (check E5).
+
+So Echelon is the spiked family with the head at the whitening optimum and the tail at the LMO optimum. The two scalars differ by the ratio $\rho=\lVert T\rVert_2/\operatorname{rms}(T)\ge1$, the peak-to-rms ratio of the tail. The consequences for the update, with an exact polar head:
+
+| | Echelon's scalar $\tau=\lVert T\rVert_2$ | criterion's scalar $\tau=\operatorname{rms}(T)$ |
+|---|---|---|
+| $\lVert O\rVert_F^2$ | $r+(s-r)/\rho^2$ | $s$, exactly msign's, at every rank and frame (E6) |
+| $\lVert O\rVert_2$, exact frame | 1 | $\rho$ |
+| $\lVert O\rVert_2$, stale frame | $\le\sqrt2$ (their Theorem 3) | not bounded by $\sqrt2$ (2.0 in E9) |
+| stable rank $\lVert O\rVert_F^2/\lVert O\rVert_2^2$ | $r+(s-r)/\rho^2$ | $s/\rho^2$ |
+| cost of the scalar | two power iterations | $\lVert X\rVert_F^2-\lVert H\rVert_F^2$, one pass |
+
+Two things follow. First, the $\sqrt2$ stability bound under a stale frame is a property of the LMO chart. The criterion's scalar gives it up and bounds the Frobenius norm instead. Second, the two charts disagree about what "flat" means. Echelon's Section 7 finds that the update's stable rank tracks training loss. By stable rank, Echelon's scalar is the flatter of the two. By energy per direction, the criterion's scalar is: it gives the tail exactly the average energy msign gives it. On the CPU benchmark of Section 7 the results favour energy per direction: the lower-stable-rank, unit-rms tail trains better on every seed.
+
+At $r=0$ both scalars give the same direction, $X$ normalized, and at $r=s$ both give msign; the disagreement is confined to $0<r<s$, which is where Echelon is used.
+
+## 5. The family in Li's code, the frame, and Dion
+
+**The group.** Li's LRA preconditioner is $P=Q_{\text{Li}}^\top Q_{\text{Li}}$ with $Q_{\text{Li}}=(I+UV^\top)\operatorname{diag}(d)$. Rotate the frame into the eigenbasis of the head factor, $A=R\operatorname{diag}(a)R^\top$, $Q_A=QR$, and set
+
+$$
+d=\tau^{-1/2}\mathbf 1,\qquad
+U=Q_A\operatorname{diag}\big(\sqrt{a_j\tau}-1\big),\qquad
+V=Q_A .
+$$
+
+Then $Q_{\text{Li}}^\top Q_{\text{Li}}=\tau^{-1}\big(I+Q_A\operatorname{diag}(a_j\tau-1)Q_A^\top\big)=\mathcal P$ (check E7, $3.8\times10^{-16}$), and `psgd.py`'s own `precond_grad_lra` applied to $X$ returns Echelon's $O$ ($5.0\times10^{-16}$). Echelon is the scalar-$d$ member of the LRA group, used as the left factor of a one-sided Kronecker preconditioner $I_l\otimes\mathcal P$. That composition is not a `psgd.py` dial: `psgd.py` applies the LRA group to the whole flattened parameter vector, and its Kronecker factors are dense or diagonal. Li's fitting law does carry over. Feeding the momentum's $l$ columns as samples to `update_precond_lra` (with the $d$-gradient summed over columns, the only change) fits the one-sided criterion over rank-$r$-plus-*diagonal* factors, a superset of Echelon's family. On a frozen $24\times40$ matrix at $r=6$ it reaches 0.987 of the spiked family's top-$r$ optimum and is within 0.4% of Muon's value (check E10). The vector $d$ whitens part of the tail that a scalar cannot.
+
+**The frame.** Echelon's refresh is one step of block power iteration on $XX^\top$, split into two orthonormalized half-steps because one-shot Cholesky-QR of $XX^\top Q$ squares the condition number twice (their Section 8). The span equals $\operatorname{orth}(XX^\top Q)$ up to the $10^{-6}$ shift (check E8). It is the rank-$r$ truncation of the warm-started full-frame tracker in the [streamed-SVD post](streaming-svd-vs-psgd.qmd), and the same shifted CholeskyQR2 appears there. PSGD fits the same group element differently: by a multiplicative Lie-group step on the criterion, which moves the frame and the scalar together and never needs an orthonormal basis. Section 7 runs both.
+
+**Dion.** Echelon's report notes that warm-started subspace tracking is also the core of Dion (Ahn et al., 2025). Dion outputs the head only (column-normalized rather than polar) and keeps the tail in the momentum buffer as error feedback. In the spiked family, head-only is the boundary $c\to0$, where $\operatorname{tr}(\mathcal P^{-1})=\infty$: the whitening criterion assigns it an infinite price. Echelon's report finds head-only well behind full Echelon on its character model (1.788 against 1.629 at rank 16, where AdamW also reaches 1.629), and Dion at rank 16 at 1.715. Error feedback is a translation-state device, not a preconditioner, and the criterion has nothing to say about it.
+
+## 6. Prices on live momentum buffers
+
+All prices are scale-optimized criterion values for the short-side one-sided family, as a percentage above Muon's value $2\sqrt l\,\lVert X\rVert_\star$ (the family's $r=s$ limit), averaged over matrices. "Criterion scalar" is the spiked family at the exact top-$r$ frame with $\tau=\operatorname{rms}(T)$; "Echelon's scalar" is the same frame and head with $\tau=\lVert T\rVert_2$ (an exact $\sigma_{r+1}$, the clip Echelon's estimator aims at). The scale-free $r=0$ corner, normalized SGD, sits at 75–86%.
+
+| Buffers | Rank $r$ | Criterion scalar | Echelon's scalar | Share from the scalar | Tail peak/rms $\rho$ |
+|---|---:|---:|---:|---:|---:|
+| 134M decoder | 32 | 22.7% | 35.7% | 35% | 3.02 |
+| | **64**^a^ | 16.0% (7–28) | 27.6% (10–51) | 41% | 2.57 |
+| | 128 | 9.5% | 18.2% | 47% | 2.20 |
+| char-GPT | 16 | 16.1% | 29.8% | 46% | 2.63 |
+| | **32**^b^ | 6.7% | 14.9% | 54% | 2.29 |
+| char-GPT, Echelon's live frame | 32 | 7.9% | 18.5% | — | 2.55 |
+
+The 134M decoder buffers are Muon's at step 2000 on TPU (84 matrices, width 768); the char-GPT buffers are Muon's at step 1000 on CPU (8 matrices, width 128). The last row uses Echelon's own run and its live, one-step-stale frame. "Share from the scalar" is the part of Echelon's excess price over Muon that comes from its tail scalar. Bold ranks are the ones used in practice: ^a^ Echelon's rule, width/16 with a minimum of 64; ^b^ the benchmark's rank, $s/4$.
+
+Three readings. First, Echelon's tail scalar roughly doubles the price of its family at the ranks it is used at: of its excess over Muon, 35–55% comes from dividing by the peak instead of the rms, and the share grows with $r$. Second, the tail is far from flat: its largest singular value is 2.2–3 times its rms, so the $\sqrt2$-safe divisor shrinks the typical tail direction by that factor relative to the criterion. Third, the stale frame costs little: Echelon's live frame, refreshed by one power step per training step, has mean squared cosine 0.94 with the top-32 subspace and, on that run's own buffers, raises the criterion-scalar price from 7.3% at the exact top-32 frame to 7.9%. Scripts: [`exp_echelon.py`](../src/implementations/exp_echelon.py) `prices` ([`echelon_prices.json`](../assets/images/echelon_prices.json)) and `tpu_bench/echelon_price_bufs.py` on the [RMNP post](rmnp-is-psgd.qmd)'s 134M Muon buffers ([`tpu_echelon_prices_d768.json`](../assets/images/tpu_echelon_prices_d768.json)).
+
+![Criterion price over Muon against the frame rank, for Echelon's scalar (slate) and the criterion's scalar (rose) at the same exact top-$r$ frame and head. Dotted: the earlier snapshot. Stars: Echelon's live frame at $r=32$. Left two panels: the CPU character model; right: the 134M decoder's Muon buffers.](../assets/images/echelon_prices.png){fig-alt="Criterion price against rank for Echelon's tail scalar and the criterion's rms scalar on three buffer sets"}
+
+![Left: output singular values on one live buffer for Muon's NS5, Echelon's exact clip and the whitening corner at $r=32$. The criterion keeps the tail's shape like Echelon but gives it unit rms, so its top tail directions exceed one. Right: on the same buffer, the whitening criterion (rose) is minimized at the rms divisor and Echelon's score $\kappa$ (slate) is maximized at $\lVert T\rVert_2$.](../assets/images/echelon_two_scalars.png){fig-alt="Singular value maps of three updates and the two objectives as a function of the tail divisor"}
+
+## 7. Training benchmarks
+
+### 7.1 A character model on CPU
+
+The harness is the [RMNP post](rmnp-is-psgd.qmd)'s char-GPT (2 layers, width 128, 4 heads, block 128, tiny-shakespeare, batch 32), trained for 1,000 steps (the length of Echelon's own character-model ablations) with 100 warm-up steps and cosine decay. Embeddings, head and norms use AdamW at $3\times10^{-3}$; only the eight body matrices change. Muon and both Echelon arms use Echelon's recipe: Nesterov momentum at 0.95 and the step scale $\sqrt{\max(1,\text{rows}/\text{cols})}$. The rank is $r=32$, a quarter of the short side, the ratio of Echelon's own character model. Learning rates were swept at seed 0 on $\times\sqrt2$ grids until interior (Muon 0.042 of $\{0.015,\dots,0.06\}$; Echelon 0.042 of $\{0.015, 0.03, 0.042, 0.06, 0.12\}$; criterion scalar 0.03 of $\{0.015,\dots,0.06\}$) and reported on fresh seeds 1–5, with init and data order paired across arms.
+
+| body optimizer | lr | held-out loss, seeds 1–5 | paired minus Echelon [95% CI] | paired minus Muon [95% CI] |
+|---|---|---|---|---|
+| Muon (NS5) | 0.042 | 1.6697 ± 0.0072 | −0.0224 [−0.039, −0.005] | |
+| Echelon as published, $r=32$ | 0.042 | 1.6922 ± 0.0143 | | +0.0224 [+0.005, +0.039] |
+| **Echelon + criterion scalar**, $r=32$ | 0.03 | **1.6746 ± 0.0161** | **−0.0175** [−0.024, −0.011], 5/5 | +0.0049 [−0.014, +0.024] |
+| Echelon as published, $r=16$ | 0.042 | 1.7188 ± 0.0178 | | +0.0491 |
+| Echelon + criterion scalar, $r=16$ | 0.03 | 1.7027 ± 0.0110 | −0.0161 [−0.031, −0.001] (a), 5/5 | +0.0329 |
+| PSGD `KronWhiten`, Nesterov stream | $2\times10^{-3}$ (b) | 1.6641 ± 0.0182 | −0.0281 [−0.040, −0.017] | −0.0056 [−0.028, +0.017] |
+| PSGD LRA, re-solved every step | $2\times10^{-3}$ | 1.6721 ± 0.0213 | −0.0201 [−0.031, −0.009], 5/5 | +0.0024 [−0.023, +0.028] |
+| PSGD LRA, online fit, 4 steps | $2\times10^{-3}$ (c) | 1.6941 ± 0.0136 | +0.0019 [−0.032, +0.036] | +0.0244 [+0.005, +0.044] |
+| PSGD LRA, shared frame per weight kind | $2\times10^{-3}$ | 1.6825 ± 0.0135 | −0.0097 [−0.018, −0.002], 5/5 | +0.0128 [−0.004, +0.030] |
+| PSGD LRA, online fit, 1 step, both factors | $2\times10^{-3}$ (d) | 1.7125 ± 0.0113 | +0.0203 [−0.004, +0.045] | +0.0428 [+0.023, +0.063] |
+| Li's `LRAWhiten`, whole body | $4\times10^{-3}$ (e) | 1.7137 ± 0.0105 | +0.0216 [−0.001, +0.044] | +0.0440 [+0.024, +0.064] |
+
+Mean $\pm$ sample standard deviation; brackets are 95% t-intervals of the paired difference; "5/5" counts seeds on which the row beats Echelon. (a) Against $r=16$ Echelon. (b) Preconditioner lr 0.25. (c) `lra1`, Li's fitting law on a rank-32-plus-diagonal factor, preconditioner lr 1. (d) Preconditioner lr 1.5. (e) Rank 10 plus diagonal over all hidden matrices flattened into one vector, preconditioner lr 0.7. "Re-solved every step" sets the factor to the criterion's minimizer at the exact top-$r$ frame with the rms scalar; "shared frame per weight kind" does the same with one frame for all layers' matrices of a kind. Replacing Echelon's tail divisor by the criterion's, and changing nothing else, lowers the loss on every seed at both ranks, by 0.016–0.018 nats. At $r=32$ it removes about 80% of Echelon's gap to Muon; the remaining +0.005 is inside the seed noise. The fitted Kronecker whitener ties Muon. On a two-sided Kronecker family, `KronWhiten`'s default fitter (`dQ="Q0.5EQ1.5"`) has mode whitening, the forward-KL (KL-Shampoo) Kronecker point, as its fixed point, while `dQ="EQ"` minimises Li's criterion over the family; the two coincide for dense or one-sided families such as the spiked family of Sections 2–5, and for Kronecker $C$. The PSGD LRA rows come from the tracking and structure sweeps described below; their settings were selected at seed 0 like the rest. The $r=16$ rows are rerun at the $r=32$ learning rates.
+
+![Body optimizers on the char-GPT, seeds 1–5. Left: mean held-out loss. Right: final loss per seed; bars are means.](../assets/images/echelon_lm_benchmark.png){fig-alt="Validation curves and per-seed final losses for Muon, Echelon, Echelon with the criterion scalar, and KronWhiten"}
+
+Two diagnoses, per the rule that a PSGD arm the theory covers is not reported as losing before it has been tuned.
+
+- **KronWhiten.** Fed `psgd.py`'s own EMA momentum at its earlier settings (preconditioner lr 1, the RMNP post's 2,500-step choice), it trailed Muon by about 0.04 at seed 0 (1.678 against 1.638). Two changes closed it: feeding it the same Nesterov stream as Muon ($1.678\to1.659$ at seed 0) and lowering the preconditioner lr for the shorter run (interior at 0.25 of $\{0.125,0.25,0.5,1,2\}$; 1.635 at seed 0). Echelon's shape factor did not help it (1.686).
+- **The online LRA fit** (`lra1`, Li's own fitting law on the rank-32-plus-diagonal factor, a superset of Echelon's family). With one fitting step per update it trailed Echelon by about 0.03 at seed 0 (best 1.7019, lr $2\times10^{-3}$, preconditioner lr 1.5, from lr $\{5\times10^{-4},\dots,4\times10^{-3}\}$ × preconditioner lr $\{0.1,\dots,4\}$; Echelon 1.6750). The cause is fitting speed: on frozen $128\times384$ matrices, Li's law at preconditioner lr 1 needs 630–730 steps to first reach $1.02\times$ Muon's criterion value (three seeds; [`exp_echelon_fitspeed.py`](../src/implementations/exp_echelon_fitspeed.py), [`echelon_fitspeed.json`](../assets/images/echelon_fitspeed.json)), while Echelon re-solves its family in closed form at every step. Three ways of tracking faster, all at seed 0, 1,000 steps:
+  - *More fitting steps per update.* Four steps at preconditioner lr 1 give 1.6740 at seed 0, interior in lr ($1\times10^{-3}$: 1.7564; $3\times10^{-3}$: 1.7193), preconditioner lr (0.5: 1.6847; 2: 1.7059) and step count (two: 1.6922; eight: 1.6832). On seeds 1–5 it ties Echelon (row above), at about four times Echelon's preconditioner cost.
+  - *Re-solving the family in closed form.* Setting the factor to the criterion's minimizer over the scalar-$d$ family at the exact top-$r$ frame, every step, is the PSGD arm the identity covers. It beats Echelon on all five seeds by 0.020 and ties both Muon and the criterion-scalar Echelon row (paired −0.0026 [−0.010, +0.005] against it). It differs from that row only in using the exact frame instead of Echelon's one-step-stale one. Re-solving only every 10 steps, with Li's online fit in between (preconditioner lr 0.7 decayed to 0.01), gives 1.6708 at seed 0; every 100 steps 1.6887; only at step 0, 1.6961.
+  - *Re-solve plus a fitting step.* One fitting step after each re-solve, which lets the diagonal vary per direction, looked best at seed 0 (1.6553 and 1.6565 at preconditioner lr 0.03 and 0.1) but did not replicate: at 0.1 on seeds 1–5 it is 0.013 [−0.005, +0.030] worse than the plain re-solve, losing on 4 of 5 seeds. I read the seed-0 result as selection noise.
+
+  Lowering the rank does not help the online fit (preconditioner lr 2: rank 4 1.7317, 8 1.7381, 10 1.7275, 16 1.7212, against 1.7149 at rank 32), nor does decaying the preconditioner lr linearly from 0.7 to 0.01 over the last 30% of training (1.7283 against 1.7282 at a constant 0.7).
+
+  Boosting the preconditioner lr does not substitute for extra fitting steps. `psgd.py`'s law updates either $U$ or $V$ at random each step, so one variant updates both. At seed 0 the one-step fit improves from 1.7346 (preconditioner lr 1) to 1.7019 (lr 1.5) and 1.6949 (both factors, lr 1.5), and lr 3 with both factors diverges (1.8665). On seeds 1–5 the gain does not hold: 1.7125, still 0.018 behind four fitting steps. Two steps updating both factors (1.7069) do no better. The fit is limited by step size, not noise: each column-summed fit already averages over the matrix's $l$ probe columns, and Li's step is normalized by a Lipschitz estimate, so one step much past lr 1 overshoots where several small steps follow the curve.
+
+- **Coarser structure.** Two coarser PSGD LRA preconditioners, 1,000 steps, settings chosen at seed 0:
+  - *Whole body, one LRA.* Li's `LRAWhiten` as published, rank 10 plus diagonal over all hidden matrices flattened into one vector. Best 1.7055 at seed 0 (lr $4\times10^{-3}$ from $\{1,\dots,16\}\times10^{-3}$, preconditioner lr 0.7 from $\{0.1, 0.7, 0.7\to0.01\}$; the decay gives 1.7054); 1.7137 on seeds 1–5, behind Echelon. With rank 10 over 0.4M coordinates the diagonal does nearly all the work, and the within-matrix whitening the one-sided factor provides is lost.
+  - *One frame shared across layers.* A single one-sided LRA on the residual-stream side, fitted on the columns of every matrix of a weight kind (`role`: one frame per kind) or of every reader and every writer of the residual stream (`side`). Re-solved in closed form, sharing by kind at rank 32 gives 1.6652 at seed 0 and 1.6825 on seeds 1–5: it beats Echelon on 5 of 5 seeds but trails the per-layer re-solve by 0.010 [−0.002, +0.023]. With the online fit sharing hurts: four steps give 1.6997 (kind) and 1.6915 (side) against 1.6740 per layer. Rank 10 is worse than rank 32 in every shared setting. This model has two layers, so a shared frame pools only two matrices; the 60M runs (eight layers) are the real test.
+
+The point of these runs is parity: PSGD's LRA family, solved for the criterion's minimizer, does what Echelon does, and slightly better. The one-step online fit's gap to Echelon is a limitation of that cheaper solver, not of the family; with four steps, or with the closed-form solve, the PSGD arm ties or beats Echelon.
+
+Every run is in [`echelon_lm_runs.json`](../assets/images/echelon_lm_runs.json), summaries in [`echelon_lm_summary.json`](../assets/images/echelon_lm_summary.json); script [`exp_echelon.py`](../src/implementations/exp_echelon.py) (CPU, float32, two threads per run).
+
+### 7.2 60M parameters on TPU
+
+The same arms are ported to the 60M-parameter benchmark of the [RMNP post](rmnp-is-psgd.qmd) (§6.1: Qwen3-style decoder, width 512, 8 layers, FineWeb-Edu, 262k tokens per step, body-only protocol, embedding and head AdamW at 0.02, vectors AdamW at $3\times10^{-3}$, held-out loss on 512 sequences of a shard never trained on), at Echelon's rank rule $r=\max(64,\,512/16)=64$. Muon with Echelon's recipe, Echelon, Echelon with the criterion scalar and the online LRA fit run as `lm.py --body_arm ech_muon | echelon | echelon_rms | lra1` (`tpu_bench/jechelon.py`). The JAX arms match the torch arms of `exp_echelon.py` to a relative error of at most $2.4\times10^{-6}$ over 40 steps on tall, wide and square matrices (`test_parity_echelon.py`). The frame, Gram and power-iteration products run at full fp32 precision. All four arms take 0.62 s per step on one v5p chip, the same as Muon. The references, Muon at 0.04 (2.9571 ± 0.0019) and `KronWhiten` at $2\times10^{-3}$ (2.9496 ± 0.0013), are the RMNP post's 5k-step runs on the same protocol and seeds. Every run of this section is in `output/echelon_tpu_runs/`, and every number below, including the paired differences, is in [`echelon_tpu_summary.json`](../output/echelon_tpu_summary.json) (built by [`make_echelon_tpu_summary.py`](../output/make_echelon_tpu_summary.py)).
+
+Learning rates are swept on seed 0; seeds 0–2 are run at the best rate of the leading arms (three-seed means in the "best" column, and for the four leading Echelon-family arms below the table). Final held-out loss after 5k steps (lr for the spectral arms; lr in units of $10^{-3}$ for the PSGD arms):
+
+| arm | lr: loss | best |
+|---|---|---|
+| Muon, Echelon's recipe (`ech_muon`) | $.005$: 2.9751; $.01$: 2.9503; $.02$: 2.9463; $.04$: 2.9478; $.08$: 2.9586 | 2.9463 |
+| **`KronWhiten`**, EMA (a) | 0.25: 2.9615; 0.5: 2.9524; 1: 2.9512; 2: 2.9484; 4: 2.9588; 8: 2.9740 | 2.9496 ± 0.0013 (3 seeds) |
+| same, ANVIL II multiplier (b) | 0.25: 2.9498; 0.5: 2.9427; 1: 2.9479; 2: 2.9580 | 2.9447 ± 0.0018 (3 seeds) |
+| **`KronWhiten`, dense $\otimes$ dense**, EMA | 0.25: 2.9659; 0.5: 2.9531; 1: 2.9547; 2: 2.9497; 4: 2.9521; 8: 2.9539 | 2.9497 |
+| same, ANVIL II multiplier | 0.5: 2.9486; 0.7: 2.9429; 1: 2.9456; 2: 2.9518 | 2.9435 ± 0.0007 (3 seeds) |
+| Muon, Nesterov, ANVIL II multiplier (c) | $.01$: 2.9460; $.02$: 2.9406; $.04$: 2.9485 | 2.9427 ± 0.0019 (3 seeds) |
+| Echelon | $.005$: 3.0132; $.01$: 2.9738; $.02$: 2.9620; $.04$: 2.9697; $.08$: 2.9850 | 2.9620 |
+| Echelon, criterion's rms tail | $.005$: 2.9707; $.01$: 2.9531; $.02$: 2.9553; $.04$: 2.9636; $.08$: 2.9719 | 2.9531 |
+| **PSGD LRA, re-solved every step** (per layer) | 0.25: 2.9573; 0.5: 2.9494; 1: 2.9559; 2: 2.9602; 4: 2.9712 | 2.9494 |
+| **PSGD LRA, tracked frame** (d) | 0.25: 2.9574; 0.5: 2.9532; 1: 2.9570 | 2.9534 ± 0.0009 (3 seeds) |
+| same + Li's online fit (precond. lr 0.1) | 0.5: 2.9526; 1: 2.9553 | 2.9530 ± 0.0014 (3 seeds) |
+| re-solved every $K$ steps, frozen between ($K$ = 10 / 50) | 0.5: 2.9838 / 3.0156; 1: 2.9974 / — | 2.9838 |
+| same, online fit between (precond. lr 0.1; $K$ = 50 / 200) | 0.5: 2.9989 / 3.0342; 1: 3.0381 / — | 2.9989 |
+| same, head and tail refitted every step ($K$ = 10 / 50 / 200) | 0.25: 2.9880 / — / —; 0.5: 2.9843 / 3.0239 / 3.0820; 1: 3.0025 / — / 3.2688 | 2.9843 |
+| closed form at step 0 only, then online fit (momentum / gradient) | 0.5: 3.0599; 2: 3.0299 | 3.0299 |
+| one frame per weight kind, re-solved | 0.25: 2.9848; 0.5: 2.9802; 1: 2.9879; 2: 3.0172; 4: 3.0693 | 2.9802 |
+| online fit on the gradient, precond. lr 1 (e) | 1: 3.0086; 2: 2.9865; 4: 3.0619 | 2.9865 |
+| same at lr 2, harder fits (f) | 3.0325 / 3.1965 / 3.1228 / 3.2792 | — |
+| same, precond. lr 0.1 | 1: 3.0246; 2: 3.0259; 4: 3.1037 | 3.0246 |
+| online fit on the momentum, 1 step | 1: 3.0972; 2: 3.1452; 4: 3.2145; 8: 3.2640 | 3.0972 |
+| same, 4 steps | 2: 3.1341; 4: 3.1094; 8: 3.1465 | 3.1094 |
+| readers/writers frames, online, 4 steps | 1: 3.1689; 2: 3.1833; 4: 3.3829 | 3.1689 |
+| Li's `LRAWhiten`, whole body, rank 10 | 2: 3.4749; 4: 3.0546; 8: 3.3128 | 3.0546 |
+
+(a) Two-sided Kronecker whitening with the default dial: diagonal factor on the long side of the MLP blocks; the RMNP post's runs. (b) The per-matrix lr multiplier of Hyperstition's [ANVIL II](https://github.com/KellerJordan/modded-nanogpt/pull/360): attention 1, gate/up $\sqrt3$, down $2\sqrt3$. (c) `ech_muon` with ANVIL II's multiplier. Its matched `KronWhiten` (Nesterov, same multiplier) is in the second table below; the `KronWhiten` rows above it use EMA momentum. (d) Frame advanced by one subspace-iteration step per step, head and tail at the criterion's minimizer. (e) Li's `whiten_grad`: fit on the gradient, apply to the momentum. (f) Precond. lr 2 / 2 with both factors / 2 with betaL 0.5 / 1 with 4 fitting steps. All rows below the Echelon rows are PSGD LRA variants unless named.
+
+**The Echelon family.** Over seeds 0–2 at each arm's best lr: Muon on Echelon's recipe 2.9484 ± 0.0022, the per-layer PSGD LRA re-solve 2.9511 ± 0.0030, Echelon with the rms tail 2.9545 ± 0.0026, Echelon 2.9643 ± 0.0030. PSGD's LRA matches Echelon at this scale. Paired by seed, the re-solve beats Echelon by 0.0132 ± 0.0006 (3/3 seeds) and Echelon with the rms tail by 0.0034 ± 0.0004 (3/3), and trails Muon on Echelon's recipe by 0.0026 ± 0.0015 (0/3). Its lr optimum is interior ($2.5\times10^{-4}$ gives 2.9573). The rms tail beats Echelon by 0.010 (3/3), the CPU direction. Sharing one frame across the eight layers costs 0.03, so per-layer structure matters at this scale too. The re-solve costs 1.34 s per step against 0.62 s for the others in this implementation, from per-layer eigendecompositions.
+
+**Online fits and amortization.** Fitting on the gradient and applying the factor to the momentum is far ahead of fitting on the momentum (2.9865 against 3.0972), but still trails the re-solve by 0.037. Fitting the gradient harder hurts: preconditioner lr 2 gives 3.0325, updating both factors or shortening the Lipschitz memory on top of it makes it worse, and four fitting steps give 3.2792, so here the online fit is not limited by step size. Amortizing the re-solve costs more here than on CPU. Re-solving every 10 steps and freezing the factor in between gives 2.9838 at 0.69 s per step, behind Echelon, and Li's online fit between re-solves recovers only part of the gap at $K=50$. Refitting the head and tail every step at the frozen frame does not help (2.9843 at $K=10$, worse at $K=50$ and 200). What goes stale is the frame.
+
+**Tracking the frame.** Echelon refreshes its frame every step with one warm-started subspace-iteration step and solves the rest in closed form. With the criterion's tail scalar, that is the practical online PSGD LRA: a one-step-stale frame tracked at $\mathcal O(slr)$, and the criterion's minimizer over the scalar-$d$ family at that frame (Section 3). It is the rms-tail row: 2.9545 ± 0.0026 at 0.62 s per step, the cost of Echelon and Muon, beating Echelon on 3 of 3 seeds by 0.0098. Built directly in the PSGD code (`lm.py --body_arm lra1 --ech_track 1`: Li's LRA factor, its frame advanced by one subspace-iteration step, head and tail at the criterion's minimizer) it gives 2.9534 ± 0.0009 at 0.63 s per step. That beats Echelon on 3 of 3 seeds by 0.0109 ± 0.0022 and matches the rms-tail row (−0.0010 ± 0.0017). Adding Li's online fit on top gives 2.9530 ± 0.0014, beating Echelon by 0.0113 ± 0.0018 and the rms-tail row by 0.0014 ± 0.0013, both 3 of 3. The every-step re-solve is about 0.002 better than both tracked-frame versions (0.0034 better than the rms-tail row) at twice the cost. Li's stochastic fit alone, which tracks the frame by gradient steps on the criterion, is too slow to follow it at this scale.
+
+**The full Kronecker whitener, and a confound.** `KronWhiten` first appeared to beat Muon on Echelon's recipe by 0.005 (3 of 3 seeds). That comparison was not matched. The `KronWhiten` runs used ANVIL II's per-matrix learning-rate multiplier ($\sqrt{\text{long}/\text{short}}$ with a further $\times2$ on the down projection: attention 1, gate and up $\sqrt3\approx1.73$, down projection $2\sqrt3\approx3.46$ at this width) where Muon used Echelon's $\sqrt{\max(1,\text{rows}/\text{cols})}$ (down projection 1). They also used plain EMA momentum where Muon used Nesterov. Both matter, for both optimizers. Seed 0, 5k steps:
+
+| | Echelon's factor | ANVIL II's multiplier |
+|---|---|---|
+| Muon, Nesterov | 2.9463 | 2.9406 (3 seeds: 2.9427 ± 0.0019) |
+| `KronWhiten`, Nesterov | 2.9472 | 2.9410 (lr $7\times10^{-4}$; 3 seeds: 2.9431 ± 0.0018) |
+| `KronWhiten`, EMA | 2.9491 | 2.9427 |
+| Muon, EMA | 2.9513 | 2.9462 |
+| PSGD LRA, tracked frame | 2.9532 | 2.9499 |
+| Echelon | 2.9620 | 2.9572 |
+
+Under ANVIL II's multiplier the tracked-frame PSGD LRA was run on seeds 1 and 2 with Li's online fit at preconditioner lr 1 on top (2.9520 and 2.9505), a slightly different configuration from the seed-0 cell. On each of the three seeds it is 0.006–0.009 behind the matched Muon on the same seed. Single-seed gaps in this table below 0.002 are within the RMNP post's seed-to-seed spread on this protocol.
+
+The ordering inside the Echelon family does not depend on the multiplier: PSGD's LRA beats Echelon by 0.007–0.009 under both. Between Muon and `KronWhiten`, at matched settings and each at its own tuned learning rate, the two tie under ANVIL II's multiplier: over three seeds Muon gives 2.9427 ± 0.0019 and `KronWhiten` 2.9431 ± 0.0018, paired +0.0004 ± 0.0007 (Muon ahead on 2 of 3). Under Echelon's factor Muon is ahead by 0.001 at seed 0. `KronWhiten` there is flat between $5\times10^{-4}$ (2.9472) and $10^{-3}$ (2.9473; 2.9477 in a second run) and worse at higher rates ($2\times10^{-3}$: 2.9567; $4\times10^{-3}$: 2.9657), so a larger step does not recover the gap the multiplier closes.
+
+Dense $\otimes$ dense `KronWhiten` with Nesterov momentum and ANVIL II's multiplier also ties the matched Muon at lr $7\times10^{-4}$ (2.9433 ± 0.0021, three seeds). It diverged at lr $10^{-3}$ (3.216), and at $7\times10^{-4}$ with a slower preconditioner fit (3.455), where its EMA version did not; Nesterov's raw-gradient share reaches the whitening fit. Fitting on the EMA and stepping on the Nesterov stream removes the divergence (dense, lr $10^{-3}$: 2.9488) but costs more than it saves: 2.9473 ± 0.0027 for the diagonal arm over three seeds, against 2.9431 when the fit sees the stream it is applied to. The whitening fit is a statement about the vector the preconditioner multiplies, so fit on what you step on.
+
+So at this scale, on Echelon's recipe, PSGD's Kronecker whitener ties Muon once both get the same momentum and the same per-matrix learning rates. It does not beat it, and the earlier margin was the confound. (The [RMNP post](rmnp-is-psgd.qmd) §6.1 reports a dense-factor fit of Li's criterion ahead of this matched Muon at 5k steps, 2.9382, with the lead unresolved at 20k.)
+
+Logging the per-matrix update size shows why the multiplier is not a neutral convention. Muon's orthogonalized update has element RMS proportional to $1/\sqrt{\text{long side}}$, so without a multiplier it gives the 1536-wide down projection about $0.6\times$ the attention step. `KronWhiten`'s whitened update has roughly the same element RMS on every matrix whatever its shape, so the same factor moves it differently: under Echelon's factor its gate and up steps are $1.85\times$ attention, Muon's $1.0\times$. This model wants a larger down-projection step under both optimizers, and ANVIL II's multiplier gives it one. A shape factor is a learning-rate ratio between matrices. It has to be matched, or tuned per optimizer, before a comparison between preconditioners means anything.
+
+## 8. What Echelon adds
+
+**Echelon's.** The engineering is the main contribution and none of it is in Li's code: an $\mathcal O(slr)$ step for a Kronecker factor from the LRA group, batched across same-shaped matrices so that it beats Muon at GPT-2-small width, and a fused six-pass kernel at 20 bytes per element. The 1.3B tie with Muon at 2.5× less optimizer time, and the per-model timing study, are measurements I have not reproduced. The $\sqrt2$ bound under an arbitrary stale frame is a clean statement about the LMO chart, and the report is unusually candid that the training code violates its hypotheses in about 92% of updates. The threshold being set by the rank rather than a tuned constant is a real design point that the clip methods it cites (MuCon, Spectrally Targeted Muon) do not have. The flatness observation in their Section 7, that the score their rate theorem rewards does not track loss, is honest and correct, and the Lean development checks its one-step version.
+
+**Added here.** The identification of Echelon's update as a spiked one-sided preconditioner in Li's LRA group; the head–tail split of the whitening criterion over that family, with Echelon's head as the exact head minimizer and the rms as the tail minimizer; the closed-form gap $h(f-\sqrt k\,\tau)^2/\tau$ of Echelon's scalar and the score/criterion two-chart reading of the two scalars; the family price $2\sqrt l(\lVert H\rVert_\star+\sqrt k\lVert T\rVert_F-\lVert X\rVert_\star)$ and its flat-tail equality case; prices on live buffers; a small CPU benchmark in which the criterion's scalar, at no extra cost, beats Echelon's on every seed and closes about 80% of its gap to Muon; and a 60M-parameter TPU benchmark in which PSGD's LRA beats Echelon on every seed at Echelon's cost and the matched Kronecker whitener ties Muon.
+
+**What is open.** The training evidence is a 0.4M-parameter character model on CPU (5 seeds) and a 60M-parameter model on TPU (three seeds at the leading arms' best lr). Whether the rms scalar keeps its edge at the 1.3B scale where Echelon already ties Muon, and how it interacts with bf16 and the fused kernel, is untested. The criterion's scalar gives up the $\sqrt2$ bound, so a large-scale run would want either polishing or a clip on $\lVert O\rVert_2$. The online LRA fit (`lra1`) is the PSGD-native version of the whole construction, frame included. With one fitting step per update it loses to Echelon by about 0.02 on the CPU benchmark after tuning (seeds 1–5); with four it ties Echelon at about four times the preconditioner cost, and re-solving the family in closed form beats Echelon. At 60M the online fit alone trails by 0.02 or more, and only frame tracking closes the gap. A one-step online fit fast enough to match the closed form is open.
+
+## Verification
+
+| claim | check | value | artifact |
+|---|---|---|---|
+| Echelon's output $=\mathcal PX$, any orthonormal frame, any $\tau>0$ | E1 | $9.6\times10^{-16}$ | `exp_echelon.py verify` |
+| exact frame, $\tau=\sigma_{r+1}$: the spectral clip | E2 | $3.1\times10^{-15}$ | same |
+| spiked-family minimizer: closed form vs BFGS over $(A,c)$ (value, $c^\star$, $A^\star$) | E3 | $3\times10^{-14}$, 1.000, $6\times10^{-7}$ | same |
+| scale-optimized value of Echelon's scalar $=2\sqrt l\sqrt{(h+f^2/\tau)(h+k\tau)}$; argmin at the rms | E4 | $4\times10^{-16}$; $1.004\times$ rms (grid) | same; Lean `echelon_scalar_gap`, `echelon_scalar_price_nonneg` |
+| tail problem minimized at $c^\star=\sqrt{lk}/f$ | — | — | Lean `tail_scalar_optimum` ($l=1$ case) |
+| score $\kappa$ maximized at $\tau=\sigma_{r+1}$ (exact frame) | E5 | 1.000 | `exp_echelon.py verify` |
+| $\lVert O\rVert_F^2=s$ at the rms scalar | E6 | 1.000 | same |
+| $\mathcal P$ in Li's LRA group; `psgd.py` `precond_grad_lra` returns $O$ | E7 | $3.8\times10^{-16}$, $5.0\times10^{-16}$ | same |
+| two CholQR2 half-steps span $=\operatorname{orth}(XX^\top Q)$ (up to the $10^{-6}$ shift) | E8 | $1.0\times10^{-6}$ | same |
+| $\lVert O\rVert_2$ on a stale frame: 1.33 (Echelon), 2.00 (rms) | E9 | | same |
+| Li's LRA law (rank $r$ + diag) on a frozen matrix: $0.987\times$ the spiked optimum, $1.004\times$ Muon | E10 | | same (`echelon_verify.json`) |
+| JAX arms = torch arms (40 steps, tall/wide/square, lm.py glue) | K | ech_muon $2.0\times10^{-7}$, echelon $1.7\times10^{-7}$, echelon_rms $2.4\times10^{-6}$, lra1 $1.2\times10^{-7}$ | `tpu_bench/test_parity_echelon.py`, `parity_echelon.json` |
+| prices on live buffers | — | Section 6 | `exp_echelon.py prices`, `tpu_bench/echelon_price_bufs.py` |
+
+Lean: [`PsgdProofs/Echelon.lean`](../lean-proofs/PsgdProofs/Echelon.lean) (three scalar statements; the matrix-level split, the polar head and the price against Muon are numerical checks, not formalized). `lake build PsgdProofs.Echelon` succeeds with no `sorry`.
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Jain, T. (2026). Echelon. Evolving Machines blog post, 16 November 2026. [evolvingmachines.ai/blog/echelon](https://evolvingmachines.ai/blog/echelon).
+
+Jain, T. (2026). The Echelon Optimizer: a rank-$r$ spectral clip with a $\sqrt2$ stability bound, machine-checked convergence, and a fused GPU kernel. Technical report, version 2. [PDF](https://evolvingmachines.ai/echelon/technical-report.pdf); Lean sources [evolving-machines-lab/echelon-lean](https://github.com/evolving-machines-lab/echelon-lean).
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); IEEE TNNLS 29(5):1454–1466 (2018).
+
+Li, X. (2022). Black box Lie group preconditioners for SGD. [arXiv:2211.04422](https://arxiv.org/abs/2211.04422). Reference implementation, including the LRA preconditioner: [`psgd_torch`](https://github.com/lixilinx/psgd_torch).
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Ahn, K., Xu, B., Abreu, N., & Langford, J. (2025). Dion: Distributed Orthonormalized Updates. [arXiv:2504.05295](https://arxiv.org/abs/2504.05295).
+
+Jordan, K., et al. (2024). [Muon: An optimizer for hidden layers in neural networks](https://kellerjordan.github.io/posts/muon/).
+
+Related posts: [RMNP as the Diagonal Whitening Corner](rmnp-is-psgd.qmd) · [Muon as a Generalized PSGD Corner](muon-is-psgd.qmd) · [Streaming SVD vs PSGD](streaming-svd-vs-psgd.qmd) · [Generalized PSGD](generalized-psgd.qmd).

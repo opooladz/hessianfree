@@ -1,0 +1,169 @@
+---
+title: "What to Run: A PSGD Recommendation"
+author: "HessianFree"
+date: "2026-11-30"
+date-modified: "2026-11-30"
+description: "After 27 posts of identities, which PSGD should a practitioner actually use? Kronecker PSGD fitted to Li's own criterion (dQ = \"EQ\"), with the settings, the evidence against a properly tuned Muon at 60M parameters, what it costs per step, and where the evidence stops."
+categories: ["Benchmarks", "Implementation"]
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: false
+citation:
+  id: "pooladzandi2026whattorun"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+**TL;DR.** For the hidden matrices of a transformer, use Kronecker PSGD (`KronWhiten`) with dense factors, fitted to Li's own criterion (`dQ="EQ"`) on the raw gradient, stepping on Nesterov momentum, with decoupled weight decay 0.3. Set the preconditioner step to 0.3 and clip the update RMS.
+
+- With weight decay tuned for every optimizer, it is the best of the three strong methods at 20k steps on a 60M-parameter model, on every seed: 2.7921 ± 0.0015 against 2.7954 ± 0.0008 for KL-SOAP (Khona et al., with an initialization fix) and 2.8011 ± 0.0007 for a matched Muon. Paired by seed it is ahead by 0.0033 ± 0.0018 and 0.0090 ± 0.0021.
+- At 5k steps the same three tie (2.9089 to 2.9109). The difference appears with longer training.
+- KL-Shampoo with tuned decay is about 0.02 behind the other three at 5k (seed 0).
+- PSGD costs 2% more step time than Muon; KL-SOAP costs 13% more.
+- Nesterov momentum, dense factors and weight decay each matter, and all three are on by default in the recipe below.
+
+The rest of the series shows that many recent optimizers are PSGD with one design choice fixed: a family, a target, a fitter. This post goes the other way. It takes the evidence from those posts and asks which single configuration to run.
+
+## 1. The recommendation
+
+| Choice | Setting | Why |
+|---|---|---|
+| Family | Kronecker, dense on both sides (`preconditioner_max_skew=inf`) | the default puts a diagonal on the long (FFN) side and drops its correlations |
+| Target | `dQ="EQ"`: Li's criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$ over the Kronecker family | the other charts converge to Kronecker mode whitening, a different target unless $C$ is Kronecker ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd)) |
+| Fit stream | raw minibatch gradient (`whiten_grad=True`) | the criterion is defined on the gradient covariance; inside ANVIL's recipe the momentum fit was better (§2) |
+| Preconditioner step | `lr_preconditioner=0.3`, `betaL=0.9`, `damping=1e-9` | 0.1 is 0.005 worse at 5k and 0.004 worse at 20k; only these two rates were tried |
+| Update | precondition the Nesterov momentum $0.95\,m_t+0.05\,g_t$ (EMA β = 0.95, bias-corrected), then clip the joint update RMS over all hidden matrices to 1 | Nesterov is 0.005 better than the plain EMA at 5k and 0.003 at 20k, every seed; the clip acts as the trust region |
+| Learning rate | 4e-3 on the clipped update | interior at 5k (seed 0: 2e-3 and 8e-3 are 0.0045 and 0.009 worse); at 20k on seed 0, 2e-3 and 3e-3 give 2.8213 and 2.8172 against 2.8138, and on seed 1 8e-3 is 0.004 worse |
+| Weight decay | decoupled, $W\leftarrow W(1-\eta\lambda)$ with $\lambda=0.3$ on the hidden matrices | seed 0 at 5k: 0, 0.1, 0.3, 0.6, 1.0 give 2.9299, 2.9180, 2.9088, 2.9102, 2.9229; the learning rate stays interior with decay on (3e-3, 4e-3, 6e-3, 8e-3: 2.9127, 2.9088, 2.9088, 2.9123) |
+| Everything else | AdamW on embeddings, head, norms and biases | PSGD here preconditions only the hidden matrices |
+
+In Li's `psgd.py` the preconditioner part is one constructor call:
+
+```python
+import psgd
+opt = psgd.KronWhiten(hidden_matrices,
+                      preconditioner_max_skew=float("inf"),   # dense ⊗ dense
+                      dQ="EQ",                                # Li's criterion, triangular Q
+                      lr_preconditioner=0.3, betaL=0.9, damping=1e-9,
+                      whiten_grad=True, momentum=0.95,
+                      lr_params=4e-3)                         # tuned with the update-RMS clip below
+```
+
+Two parts of the recipe sit outside that call. Nesterov momentum steps on $0.95\,m_t+0.05\,g_t$ instead of $m_t$, with the preconditioner still fitted on the raw gradient, and decoupled weight decay multiplies each hidden matrix by $1-\eta\lambda$ after the step; `psgd.py`'s `KronWhiten` exposes neither, so both are a few lines around `opt.step()`.
+
+The benchmark harness (`src/implementations/tpu_bench/jdiv.py`, arm `div_li` with `--dv_nest_nu 0.95 --wd_body 0.3`) is a JAX port of the same update. The other difference from `psgd.py` is the joint update-RMS clip, $\eta_{\text{eff}}=\eta\min(1,\,1/\operatorname{RMS}(P m))$ over all hidden matrices together. `psgd.py` has no such clip; its closest option is `grad_clip_max_amp`, which clips the gradient amplitude and is off by default. Without the clip, 4e-3 is not a tuned value.
+
+## 2. The evidence
+
+The testbed is a 60M-parameter decoder (d512, 8 layers, FFN 1536, 32k vocabulary) on FineWeb-Edu, with 262k tokens per step, a 5% warmup and a cosine schedule, run on one TPU v5p chip. All runs share the data order per seed. Losses are final held-out cross-entropy.
+
+**With weight decay tuned for each optimizer.** Each optimizer's decay was gridded on seed 0 at 5k steps (PSGD: 0.3; KL-SOAP: 0.3; Muon: 0.1; KL-Shampoo: 1.0), then run on three seeds.
+
+| Hidden-matrix optimizer, tuned decay | 5k steps | 20k steps | per seed at 20k |
+|---|---:|---:|---|
+| **PSGD Kron dense, EQ, Nesterov** (λ = 0.3) | 2.9109 ± 0.0018 | **2.7921 ± 0.0015** | 2.7930 / 2.7904 / 2.7929 |
+| KL-SOAP, RMS start (λ = 0.3) | 2.9089 ± 0.0019 | 2.7954 ± 0.0008 | 2.7961 / 2.7956 / 2.7946 |
+| Muon, matched recipe (λ = 0.1) | 2.9104 ± 0.0022 | 2.8011 ± 0.0007 | 2.8004 / 2.8017 / 2.8011 |
+| KL-Shampoo (λ = 1.0) | 2.9282 (seed 0) | | |
+
+At 5k the three leading methods tie: PSGD minus Muon is +0.0005, PSGD minus KL-SOAP +0.0020, both within the seed spread. At 20k PSGD is ahead of both on every seed, by 0.0033 ± 0.0018 against KL-SOAP and 0.0090 ± 0.0021 against Muon. The tables below are the earlier comparison without weight decay, kept because they isolate the other choices (chart, family, momentum) with decay switched off for every arm.
+
+The [Muon](https://kellerjordan.github.io/posts/muon/) (Jordan et al., 2024) baseline is the matched one: Nesterov momentum and ANVIL II's per-matrix shape multiplier (attention 1, gate/up √3, down 2√3), tuned over learning rate. An older Muon recipe used in several earlier posts (EMA momentum, no Nesterov, no shape multiplier) scores 0.014 worse at 5k steps. Any comparison against that recipe overstates PSGD's lead ([Echelon post](echelon-is-psgd.qmd), §7).
+
+### 5k steps, three seeds
+
+| Hidden-matrix optimizer | val loss (mean ± sd) | per seed | s/step |
+|---|---|---|---|
+| **PSGD Kron dense, EQ, gradient fit, lr_p 0.3, Nesterov** | **2.9333 ± 0.0029** | 2.9299 / 2.9349 / 2.9351 | 0.63 |
+| PSGD Kron dense, EQ, gradient fit, lr_p 0.3 (EMA momentum) | 2.9382 ± 0.0010 | 2.9376 / 2.9376 / 2.9394 | 0.632 |
+| PSGD Kron, EQ, gradient fit, lr_p 0.3, `psgd.py`'s default family (diagonal on the 1536 side) | 2.9490 ± 0.0015 | 2.9476 / 2.9505 / 2.9490 | 0.63 |
+| KL-SOAP, lr 4e-3 | 2.9383 ± 0.0019 | 2.9382 / 2.9402 / 2.9364 | 0.70 |
+| KL-Shampoo (debiased EMA, eigh every 10 steps) | 2.9414 ± 0.0053 | 2.9462 / 2.9357 / 2.9423 | 0.94 |
+| Muon, matched recipe, lr 0.02 | 2.9427 ± 0.0019 | 2.9406 / 2.9431 / 2.9442 | 0.620 |
+| PSGD Kron, `psgd.py` defaults (Q0.5EQ1.5, diagonal on the 1536 side), Muon's matched recipe | 2.9431 ± 0.0018 | 2.9410 / 2.9443 / 2.9439 | 0.621 |
+| PSGD Kron dense, EQ, gradient fit, lr_p 0.1 | 2.9436 ± 0.0026 | 2.9411 / 2.9463 / 2.9433 | 0.63 |
+| PSGD Kron dense, Q0.5EQ1.5, momentum fit, lr_p 0.3 | 2.9522 ± 0.0004 | 2.9519 / 2.9521 / 2.9526 | 0.63 |
+| Echelon | 2.9643 ± 0.0030 | 2.9620 / 2.9631 / 2.9677 | 0.623 |
+
+Paired by seed, EQ minus matched Muon is −0.0030, −0.0055, −0.0048: mean −0.0044 ± 0.0013, three of three seeds. Against KL-Shampoo the paired difference is −0.0032 ± 0.0053, which is not resolved.
+
+KL-SOAP ([arXiv:2607.20548](https://arxiv.org/abs/2607.20548)) runs Adam in a KL-Shampoo eigenbasis that one QR step refreshes every step. Its learning rate is interior on seed 0 (1e-3: 2.9619, 2e-3: 2.9415, 4e-3: 2.9382, 8e-3: 2.9415). Paired by seed it ties EQ (+0.0001 ± 0.0028) and beats matched Muon on all three seeds (−0.0044 ± 0.0030). It targets the same Kronecker factors as KL-Shampoo and adds a diagonal Adam step in their eigenbasis, so it is a third estimator of the mode-whitening point, with a diagonal correction on top ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd)). Its 20k runs are still running.
+
+The closest comparison in the table is EQ against the dense default chart in the same harness (first row against seventh). They differ in the chart and in the fit stream, since the default-chart rows fit on the momentum, and each is at its own learning rate. The gap is 0.014 at 5k. Fitting the default chart on the gradient recovers only part of it: on seed 0 at lr_p 0.1, the gradient fit gives 2.9507 against 2.9555 on the momentum, still 0.010 behind EQ's 2.9411 at the same lr_p.
+
+`psgd.py` as shipped, on Muon's matched recipe, ties Muon (+0.0004 ± 0.0008). That is the "PSGD" most people have run.
+
+### 20k steps
+
+Same model, data and schedule, four times the steps. KL-SOAP is missing because its 20k runs have not finished.
+
+| Hidden-matrix optimizer | val loss (mean ± sd) | per seed | s/step |
+|---|---|---|---|
+| **PSGD Kron dense, EQ, gradient fit, lr_p 0.3, Nesterov** | **2.8112 ± 0.0020** | 2.8124 / 2.8089 / 2.8123 | 0.63 |
+| KL-Shampoo (debiased EMA, eigh every 10 steps) | 2.8122 ± 0.0010 | 2.8133 / 2.8116 / 2.8117 | 0.94 |
+| PSGD Kron dense, EQ, gradient fit, lr_p 0.3 | 2.8146 ± 0.0007 | 2.8138 / 2.8147 / 2.8153 | 0.632 |
+| KronNewton, exact Hessian-vector product | 2.8149 ± 0.0007 | 2.8157 / 2.8143 / 2.8146 | 1.78 |
+| Muon, matched recipe, lr 0.02 (0.01 and 0.04 worse on seed 0) | 2.8158 ± 0.0015 | 2.8175 / 2.8146 / 2.8153 | 0.620 |
+| PSGD Kron dense, EQ, gradient fit, lr_p 0.1 | 2.8185 ± 0.0030 | 2.8214 / 2.8155 / 2.8186 | 0.63 |
+
+Paired by seed, EQ minus matched Muon is −0.0037, +0.0001, 0.0000 (−0.0012 ± 0.0022). The 5k lead does not survive to 20k as a resolved difference. EQ minus KL-Shampoo is +0.0005, +0.0031, +0.0036 (+0.0024 ± 0.0017): KL-Shampoo is better on all three seeds.
+
+This also qualifies the chart comparison above. KL-Shampoo targets the same mode-whitening point as the default chart, yet it beats EQ at 20k. That suggests the default chart loses at 5k because its online fit tracks that point too slowly, not because mode whitening is the wrong target.
+
+### The ANVIL II recipe
+
+Hyperstition's [ANVIL II](https://github.com/KellerJordan/modded-nanogpt/pull/360) (modded-nanogpt record #360) wraps a PSGD-shaped update in cautious weight decay, a per-matrix multiplier and a late-engaged slow momentum. Here every arm gets the decay and multiplier. The PSGD rows also get a slow momentum buffer engaged late (Simplified AdEMAMix, β 0.99, α 20), standing in for ANVIL's late twin-rail momentum. Unless marked dense, the PSGD rows use `psgd.py`'s default family (diagonal on the 1536 side). Losses are the raw final iterate for every arm; the tail EMA of the weights that ANVIL II also ships is not applied. At 20k steps:
+
+| Body optimizer, ANVIL recipe | val loss | per seed |
+|---|---|---|
+| PSGD Kron, EQ, momentum fit | 2.7813 ± 0.0016 | 2.7823 / 2.7821 / 2.7794 |
+| ANVIL II itself | 2.7826 ± 0.0012 | 2.7826 / 2.7814 / 2.7837 |
+| PSGD Kron, default chart, momentum fit, lr_p 0.2 | 2.7831 ± 0.0020 | 2.7810 / 2.7850 / 2.7833 |
+| PSGD Kron dense, EQ, gradient fit | 2.7861 | seed 0 only |
+| PSGD Kron, EQ, gradient fit | 2.7883 | seed 0 only |
+| Muon (EMA momentum, no Nesterov, no late buffer) | 2.7911 ± 0.0017 | 2.7892 / 2.7926 / 2.7916 |
+
+Under this recipe the chart matters much less. EQ has the best mean, but paired by seed it is −0.0013 ± 0.0026 against ANVIL and −0.0018 ± 0.0028 against the default chart, so neither difference is resolved.
+
+Inside the recipe, fitting EQ on the momentum beats fitting it on the raw gradient by 0.006 (seed 0, same family). Dense factors help the gradient fit by 0.002 (seed 0). In the plain harness the evidence points the other way: on the default chart at 5k, the gradient fit is 0.005 better than the momentum fit (seed 0). EQ itself shows the same at 20k: fitted on the momentum it reaches 2.8292 (seed 0), 0.015 behind the gradient fit's 2.8138.
+
+Every PSGD arm beats this Muon on all three seeds: −0.0099 ± 0.0027 (EQ), −0.0080 ± 0.0004 (default chart) and −0.0086 ± 0.0024 (ANVIL). This Muon is not the matched one, though. It has no Nesterov momentum and no late slow buffer, and a matched Muon under this recipe was not run. Read the gap as an upper bound, not a geometry result.
+
+## 3. What it costs
+
+At this size the EQ fit costs 2% more step time than Muon (0.632 vs 0.620 s/step): two triangular solves and two Gram products per factor per step, on factors of at most 1536². The preconditioner state is one dense triangular factor per side per matrix. For a 512×1536 FFN matrix that is about 1.3M numbers against 0.79M parameters, so with the momentum buffer the hidden-matrix optimizer state is about 2.7× Muon's.
+
+Compute grows as the cube of the largest factor side and memory as its square. At hidden sizes of several thousand, the usual remedies (block-diagonal factors, `preconditioner_max_size`, or updating the preconditioner with probability below one) apply but were not tested here.
+
+KL-Shampoo's eigendecompositions cost 1.5× Muon's step time even refreshed every 10 steps. KL-SOAP replaces them with one QR step per step and costs 1.13× (0.70 s/step). It keeps the two Kronecker factors, their two bases and Adam's two moments: about 6.8M numbers for a 512×1536 matrix, three times EQ's state. Exact-Hessian KronNewton costs 2.9×.
+
+## 4. What did not pay
+
+Each of these was tested at the same scale, with its own learning-rate grid.
+
+- **A decoupled Nesterov mix** ($0.8\,m_t+0.2\,g_t$ on top of the 0.95 EMA). It was worse than plain EMA momentum (2.9403 and 2.9408 on two seeds, a spike to 3.2488 on the third) at an interior learning rate; the standard 0.95/0.05 mix is the one that helps.
+- **Newton fits with an exact Hessian-vector product** (KronNewton). At 20k (2.8149, three seeds) they tie EQ, at 2.9× the step time ([slowest-descent post](slowest-descent-is-point-mass-whitening.qmd)).
+- **Rank-64 low-rank (LRA) PSGD.** Li's online fit alone is too slow to track the frame at this scale. With the frame tracked by one subspace-iteration step it reaches 2.953 at 5k, still 0.006–0.009 behind matched Muon ([Echelon post](echelon-is-psgd.qmd)).
+- **Whitening squared** ($P^2$ per factor, the suffix criterion's exponent). It is exact on the quadratic the derivation assumes, but on the language model it trails whitening by at least 0.11 at every learning rate tested ([suffix post](suffix-whitening-is-whitening-squared.qmd)).
+- **Composed partner-targeted fits** (Compositional Muon's legs) and **router/embedding symmetry corners.** These are correct identities with no loss benefit at this scale ([compositional post](compositional-muon-is-psgd.qmd), [symmetry post](symmetry-compatible-is-psgd.qmd)).
+- **The default chart with an annealed preconditioner step.** Annealing lr_p from 0.3 to 0.01 closes about 40% of the gap to EQ (2.9468, three seeds), not all of it.
+
+## 5. Where the evidence stops
+
+All of the above is one model size (60M), one dataset, two horizons (5k and 20k steps) and one chip per run. PSGD's 20k lead over the matched Muon, 0.0090 ± 0.0021 with weight decay tuned for both, is about four times its paired spread and holds on all three seeds; its lead over KL-SOAP, 0.0033 ± 0.0018, is smaller. Margins of this size have to be measured again at a different scale, and nothing here says how they behave at 1B parameters or with much longer training. The tuned-decay KL-Shampoo point is one seed at 5k only.
+
+Without weight decay the same ordering appears with smaller margins: Nesterov momentum moved EQ level with KL-Shampoo at 20k, and KL-Shampoo does not gain from Nesterov (2.9486 at 5k, 2.8152 at 20k), so EQ is ahead whenever momentum is matched. No wall-clock comparison was run; per step, PSGD costs 2% more than Muon, KL-SOAP 13% and KL-Shampoo 50%.
+
+What the series establishes is the structure behind the numbers: which knob is the family, which is the target, and which is the fitter. At this scale the knobs that mattered most were the recipe (weight decay, Nesterov momentum) and how fast the fit tracks its target. With the recipe matched, the three good estimators are level early in training and PSGD pulls ahead as training goes on.
+
+## Reading guide
+
+- Why the target matters: [What Idealized KL-Shampoo Converges To](kl-shampoo-is-psgd-mode-whitening.qmd) and [Why log det](why-log-det.qmd).
+- Why the matched Muon is the right baseline: [Echelon Is PSGD's Low-Rank Preconditioner](echelon-is-psgd.qmd).
+- The vocabulary: [Generalized PSGD](generalized-psgd.qmd).
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*

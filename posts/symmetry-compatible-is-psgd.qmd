@@ -1,0 +1,391 @@
+---
+title: "Symmetry-Compatible Optimizers Are a PSGD Family Choice"
+author: "HessianFree"
+date: "2026-09-24"
+date-modified: "2026-11-29"
+description: "Lau and Su's one-sided updates for embeddings, LM heads, SwiGLU MLPs and MoE routers are closed-form corners of Li's whitening criterion, their hybrid is the first sweep of the mode-whitening alternation that psgd.py's Kronecker fitter runs, and their symmetry principle is the invariance group of the fitted family. On the vocabulary matrices of a 512-wide language model, a tuned diagonal (diag⊗diag) PSGD fit ties AdamW and RowNorm; the fit of the paper's own family (diag⊗dense) still trails by about 0.006."
+categories: ["Symmetry", "Benchmarks"]
+image: "../assets/images/symmetry_psgd_flow.png"
+image-alt: "Li's Kronecker whitening flow converging to the balanced Stiefel fixed point, hybrid sweeps converging to the same point, and equivariance gaps by family"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026symmetry"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+*Symmetry-Compatible Principle for Optimizer Design* ([Lau & Su, 2026](https://arxiv.org/abs/2605.18106v4)) asks that the update map $\mathcal U$ of a matrix optimizer commute with the symmetry group of the weight block it acts on, $\mathcal U(g\cdot D)=g\cdot\mathcal U(D)$. Numbers below refer to v4 (June 2026); v5 renumbers some sections. For linear and attention layers the group is bi-orthogonal, and the continuous equivariant direction-wise maps are exactly the spectral operators $U\,\psi(\Sigma)V^\top$ (Theorem 3.7, Appendix D), the class of Muon and PolarGrad. For vocabulary-indexed matrices the left symmetry shrinks to permutations, and the paper derives three classes of left-permutation, right-orthogonal (LPRO) updates for a direction $D\in\mathbb R^{v\times d}$:
+
+$$
+\mathcal U_{\mathrm{row}}(D)=\operatorname{Diag}\!\big(\eta(\lVert D_{i,:}\rVert)\big)D,
+\qquad
+\mathcal U_{R}(D)=D\,(D^\top D+\varepsilon I)^{-1/2},
+\qquad
+\mathcal U_{\mathrm{hyb}}=\mathcal U_R\circ\mathcal U_{\mathrm{row}}\ \ \text{or}\ \ \mathcal U_{\mathrm{row}}\circ\mathcal U_R .
+$$
+
+The same classes apply to SwiGLU projections. LM heads and MoE routers also quotient out the softmax's shared-logit shift with $\Pi^\perp=I-\tfrac1e\mathbf 1\mathbf 1^\top$, applied before and after row-wise maps. The momentum variants are RowNormM, LeftPolarGradM, RightPolarGradM and HybridPolarGradM (Algorithms 1–2), with $\eta(t)=1/(t+\varepsilon)$ and an optional nuclear-norm-type scale $\nu_k^\alpha$. The paper reports lower validation loss than AdamW on the vocabulary matrices of 0.6B–1B models and on the routers of 2.8B–3.5B mixture-of-experts models.
+
+This post reads those constructions through Xi-Lin Li's PSGD ([2015](https://arxiv.org/abs/1512.04202); [2018](https://arxiv.org/abs/1809.10232); [2024](https://arxiv.org/abs/2402.11858)). Two words recur. A *corner* is the closed-form minimizer of Li's whitening criterion over a named preconditioner family, with the expectation replaced by the current signal; Muon's polar factor is the best-known example ([Muon post](muon-is-psgd.qmd)). The *price* of a family is that criterion's optimal value on a given signal; a lower price means the family whitens that signal better.
+
+One caution on the two-sided families. psgd.py's Kronecker whitening fitter (`KronWhiten`, default `dQ="Q0.5EQ1.5"`) has as its fixed point mode whitening, i.e. the forward-KL (KL-Shampoo) Kronecker point; `dQ="EQ"` instead minimises Li's criterion over the Kronecker family. The two coincide for dense or one-sided families and for Kronecker-structured second moments, but not on a general point mass over diag$\,\otimes\,$dense (§3).
+
+The paper's one-sided maps, row-diagonal and right-dense, are corners of Li's criterion. Its hybrid, diagonal (vocabulary side) times dense (hidden side), is the first sweep of the mode-whitening alternation that `KronWhiten` runs, not a criterion corner. One direction of the symmetry principle is a theorem inside PSGD. On the vocabulary matrices of a 512-wide language model, `KronWhiten` with both factors diagonal and three fit settings changed ties AdamW and RowNormM; the same fitter on the paper's own family, diag$\,\otimes\,$dense, trails AdamW by about 0.006, and the hybrid and right-spectral maps trail further.
+
+| claim | status |
+|---|---|
+| every map in the paper applies an explicit SPD operator to the momentum | exact |
+| the one-sided maps are closed-form corners of Li's whitening criterion over a named family | right-spectral: exact ($\varepsilon=\rho^2v$); row rule: exact at $\varepsilon=0$, else up to a row-dependent ridge |
+| the hybrid is sweep one of the mode-whitening alternation on diag$\,\otimes\,$dense, which converges to the fixed point of `psgd.py`'s default-dial `KronWhiten` (not the criterion argmin) | exact on frozen matrices, $6.9\times10^{-16}$ |
+| a fitted corner is equivariant under every orthogonal transport that preserves its family; the row-diagonal and hybrid maps fail under a generic left rotation | theorem (Lean), given a unique minimizer; counterexamples measured |
+| PSGD's Newton criterion is equivariant under the full general-linear group; no nonzero state-free map on a tall block can be | exact |
+| the centered router map is constrained PSGD on the centered-signal corner; the projected row-norm is not | exact, gaps measured |
+| the paper's convergence appendix reduces to the SPD-preconditioner descent lemma plus the polar LMO ratio rate | yes |
+| on a d512 LM's vocabulary matrices, tuned diag$\,\otimes\,$diag PSGD ties AdamW and RowNormM; the hybrid and right-spectral maps trail | measured, five paired seeds for the tie, three for the hybrid and right-spectral maps; one width |
+| the online fit of the LPRO family itself (diag$\,\otimes\,$dense) matches AdamW there | open: after a 5k diagnosis it still trails by 0.005–0.008 (mean 0.0065 ± 0.0024, two held-out seeds) |
+| the paper's 0.6B–1B pre-training gains are reproduced here | no; source-reported |
+
+For the right-spectral map, $\varepsilon=\rho^2v$ is Li's damping. The row-rule ridge is one that any $\eta(t)\le1/t$ admits (§1). The [Verification](#verification) section maps each row to its check.
+
+Any direction with positive inner product with a signal $z_t$ can be written $P_tz_t$ with $P_t\succ0$ ([framework post](generalized-psgd.qmd)), so "PSGD-form" alone says little; the content is which family each factor lives in. The paper's maps also restart from the current momentum $M_t$, while Li's fitter carries $Q_t$, so none of them is Li's online PSGD.
+
+**Notation.** $\operatorname{vec}$ stacks columns, so $\operatorname{vec}(AXB)=(B^\top\otimes A)\operatorname{vec}(X)$. The paper vectorises by rows; the conventions are permutation-similar ([RMNP post](rmnp-is-psgd.qmd)). $\operatorname{polar}(X)=UV^\top$ on the rank. The *point-mass criterion* is Li's whitening criterion with the expectation dropped,
+
+$$
+c(P;x)=x^\top Px+\operatorname{tr}(P^{-1}),\qquad x=\operatorname{vec}(D),
+$$
+
+and the price of an operator direction $P$ is its scale-optimised value $2\sqrt{\operatorname{tr}(P\Sigma)\operatorname{tr}(P^{-1})}$ with $\Sigma=xx^\top$, which equals the criterion value when $P$ is a corner.
+
+## §1 Each map is a known PSGD object
+
+As operators on $\operatorname{vec}(D)$, the row rule is $I_d\otimes\operatorname{Diag}(\eta)$, the right-spectral rule is $B\otimes I_v$ with $B=(D^\top D+\varepsilon I)^{-1/2}$, and either hybrid order is $B\otimes A$, factors computed in the order the algorithm names. Each is SPD whenever $\eta>0$; the router maps are the same objects on $\mathbb R^d\otimes\mathbf 1^\perp$. In the right-spectral/row-norm order, as I read Algorithm 2, the positive scalar $\nu_k^\alpha$ is applied before the row stage, where $\eta(t)=1/(t+\varepsilon)$ cancels it up to $\varepsilon$, so $\alpha$ has no effect there.
+
+| paper's map | PSGD object | where |
+|---|---|---|
+| RowNormM, $\eta(t)=1/(t+\varepsilon)$ | diagonal one-sided corner $a_i=\sqrt d/\lVert M_{i,:}\rVert$ under a row-dependent ridge | [RMNP post](rmnp-is-psgd.qmd) §2 |
+| RightPolarGradM, $\alpha=0$ | right one-sided corner $\sqrt v\,(M^\top M+\rho^2vI)^{-1/2}$; undamped, Muon's polar factor | [Muon post](muon-is-psgd.qmd) §1 |
+| LeftPolarGradM | the mirrored corner $(MM^\top+\varepsilon I)^{-1/2}M$ | §4 |
+| $\nu_k=\operatorname{tr}(C_kR_k)$ and $\nu_k^\alpha$ | $\nu_k\to\lVert M\rVert_*$ as $\varepsilon\to0$, and $\lVert M\rVert_*=c^\star/(2\sqrt v)$; $\alpha=1$ scales the step by its own criterion value | below |
+| HybridPolarGradM, either order | $B\otimes A$; one sweep of the mode-whitening alternation on diag$\,\otimes\,$dense (not a criterion corner) | §3 |
+| EMA momentum $M_k=\beta M_{k-1}+(1-\beta)G_k$ | linear, hence transports (cf. Proposition 3.1, stated there for Nesterov momentum) | [framework post](generalized-psgd.qmd) |
+| centering $\Pi^\perp$ on heads and routers | constrained PSGD's projector $P_C$ at $P=I$ with $C=I_d\otimes\mathbf 1$ | [LoRA post](lora-muon-is-psgd.qmd) Part 4 |
+| Theorem 3.7, spectral operators $U\psi(\Sigma)V^\top$ | power criteria $\operatorname{tr}(P\Sigma)+\operatorname{tr}(P^{-k})$ give $\psi(\sigma)=\sigma^{(k-1)/(k+1)}$ one-sided and $\sigma^{(k-2)/(k+2)}$ two-sided | [RMNP post](rmnp-is-psgd.qmd) §8 |
+| Theorems F.2–F.4 of Appendix F.2 (descent, $O(1/T)$, PŁ rates) | the SPD-preconditioner descent lemma and the polar LMO ratio rate (the per-optimizer sections F.3–F.6 not re-derived) | Lean [`PSGDDescentLemma.lean`](../lean-proofs/PsgdProofs/PSGDDescentLemma.lean), [`MuonRate.lean`](../lean-proofs/PsgdProofs/MuonRate.lean) |
+
+Two rows need a word on damping. The paper's row smoothing satisfies $\sqrt d\,\eta(t)=\sqrt{d/(t^2+\lambda)}$ with $\lambda=2\varepsilon t+\varepsilon^2$, the diagonal corner of a criterion with a row-dependent ridge. This re-parametrisation proves little, since any positive row rule with $\eta(t)\le 1/t$ is the corner of some ridged criterion with $\lambda(t)=1/\eta(t)^2-t^2\ge0$; Li's own damping gives the constant ridge $\rho^2 d$. For the right-spectral rule the match is exact. Li's dither turns the target Gram into $D^\top D+\rho^2vI$, and the unique SPD corner of $\operatorname{tr}(B\,D^\top D)+v\operatorname{tr}(B^{-1})$ is $B^\star=\sqrt v\,(D^\top D+\rho^2vI)^{-1/2}$, so the paper's $\varepsilon$ is $\rho^2v$. With $\varepsilon=0$ and full column rank this is the polar factor: Muon is the $\alpha=0$ case of RightPolarGradM. By the [RMNP post](rmnp-is-psgd.qmd)'s value identity $c^\star_{\text{one-sided dense}}=2\sqrt v\,\lVert M\rVert_*$, RightPolarGradM with $\alpha=1$ applies $(c^\star/2v)\,P^\star M$, so $\nu^\alpha$ is a data-dependent learning-rate gauge.
+
+The power criteria in the Theorem 3.7 row extend Li's criterion; the extension is due to [@varunneal](https://x.com/varunneal). The one-sided exponent is checked; the two-sided one is derived under an SVD-aligned ansatz and checked numerically at $k=1,2,3$ in the RMNP suite.
+
+So $-\gamma\,P(M_t)\operatorname{vec}(M_t)$, recomputed each step, is the paper's update up to that gauge; §5 checks this through Li's shipped code.
+
+## §2 The symmetry principle is the invariance group of the family
+
+The paper's rule is *choose the equivariance group, then the update class*; PSGD's is *choose the preconditioner's Lie group, then fit*.
+
+For an orthogonal transport $T$ (in the LPRO case $T=R\otimes P_\sigma$ with $P_\sigma$ a row permutation and $R\in O(d)$), the point-mass criterion is invariant,
+
+$$
+c(TPT^\top;\,Tx)=c(P;\,x),
+$$
+
+because $x^\top T^\top(TPT^\top)Tx=x^\top Px$ and $\operatorname{tr}\big((TPT^\top)^{-1}\big)=\operatorname{tr}(P^{-1})$. Now restrict the fit to a family $\mathcal F$ of structured preconditioners. If $\mathcal F$ is closed under conjugation by $T$ and $T^\top$, then a minimizer $P^\star(x)$ over $\mathcal F$ at $x$ transports to a minimizer at $Tx$, namely $TP^\star(x)T^\top$. If the minimizer is unique, or is selected consistently across transports, the fitted update obeys
+
+$$
+\mathcal U(Tx)=P^\star(Tx)\,Tx=TP^\star(x)T^\top Tx=T\,\mathcal U(x).
+$$
+
+The equivariance group of a PSGD corner therefore *contains* the orthogonal transports that preserve its family. The converse fails: remove from the dense family one matrix that is never a corner, and the family loses invariance while the corner does not. So the paper's claim that nothing larger works is a measurement for the families at hand. The table lists the group each family is invariant under.
+
+| Li family (group choice) | invariance group | paper's class |
+|---|---|---|
+| dense $\otimes$ dense | $O(v)\times O(d)$ | full spectral operators (Theorem 3.7) |
+| diag$(v)\,\otimes\,$dense$(d)$ | signed row permutations $\times\,O(d)$ | LPRO: row-norm, right-spectral, hybrid |
+| dense on $\mathbf 1^\perp$, or diag with Euclidean re-centering | expert permutations $\times\,O(d)$, shift-invariant | router-compatible maps (Def. 3.4) |
+| diagonal on $\mathbb R^{vd}$ | signed permutations of all $vd$ coordinates | Adam and other coordinate-wise methods (Appendix C) |
+| diag $\otimes$ diag | signed permutations on each side | rank-one diagonals of Adafactor's shape |
+
+Conjugating a diagonal matrix by a permutation keeps it diagonal; a generic rotation does not (Lean has a rational example). Every LPRO map transports to $10^{-15}$ under a random row permutation and right rotation; a generic left rotation breaks row-norm by about 80% and the hybrids by 64–75%, depending on the instance. The fitted preconditioner agrees: refitting Li's diag$\,\otimes\,$dense flow on $P_\sigma DR^\top$ reproduces the transported fit to $1.2\times10^{-15}$, and refitting on a left-rotated $QD$ misses $Q$ times the original fit by 70% (Figure 1c).
+
+![Figure 1. (a) Li's Kron flow at its default dial on a frozen $256\times16$ signal. (b) Projector distance of the two hybrid orders to its fixed point, by sweep. (c) Equivariance gaps under an LPRO transport and a generic left rotation.](../assets/images/symmetry_psgd_flow.png){fig-alt="Convergence of Li's Kronecker whitening flow and of hybrid sweeps, and equivariance gaps by map"}
+
+The paper's five-step recipe (§3.6) then reads: identify the group, and choose the largest Li family it preserves within budget. That is Li 2018's "user-designated matrix Lie group" with a selection rule, and the dial ships. `init_kron` in [`psgd.py`](../src/implementations/psgd.py) makes a factor diagonal when `size**2 > preconditioner_max_skew * numel` (or `size > preconditioner_max_size`), so the default `preconditioner_max_skew = 1` puts a diagonal factor on the longer side of every rectangular block and a dense one on the shorter. For a $v\times d$ embedding with $v\gg d$ that is the LPRO family.
+
+### Why the paper stops at orthogonal groups
+
+The paper could not ask for equivariance under all invertible coordinate changes. Under $W\mapsto PWQ^{-1}$ the gradient transforms as $P^{-\top}GQ^\top$ but a step must transform as $P\,\Delta\,Q^{-1}$. On a tall block no nonzero state-free map obeys both laws: every $P=I+ZK$ with $Z$ a basis of $\operatorname{col}(G)^\perp$ fixes the gradient yet must move the step, which forces $\mathcal U(G)=0$. On square blocks only scalar multiples of $G\mapsto G^{-\top}$ (on invertible $G$) escape, Newton's step for an identity Hessian. This is the [LoRA post](lora-muon-is-psgd.qmd)'s equivariance dichotomy: the whitening criterion pins its probe covariance to $I$, while the Newton criterion's corner is equivariant under every invertible change. Under a random $(P,Q)\in GL(v)\times GL(d)$ with a Kronecker Hessian, the PSGD-Newton step obeys $\Delta'=P\Delta Q^{-1}$ to $1.5\times10^{-12}$ and the polar step misses it by 99.7%; with orthogonal $P,Q$ the polar step transports as the paper states.
+
+## §3 The hybrid is one sweep of psgd.py's mode-whitening alternation
+
+Take the row-norm/right-spectral order with the exact rule $\eta(t)=1/t$ and no damping. The first stage is $Z=AD$ with $A=\operatorname{Diag}(1/\lVert D_{i,:}\rVert)$; the second is $ZB$ with $B=(Z^\top Z)^{-1/2}=(D^\top A^2D)^{-1/2}$. The output $ADB=(B\otimes A)\operatorname{vec}(D)$ has orthonormal columns and equals $\operatorname{polar}(\Pi_{\mathrm{row}}(D))$, where $\Pi_{\mathrm{row}}$ rescales every row to norm $\sqrt{d/v}$; this is one step of the map [Aurora](aurora-is-generalized-psgd.qmd)'s Appendix F iterates. The other order is $\sqrt{v/d}\;\Pi_{\mathrm{row}}(\operatorname{polar}(D))$. After one sweep the orders differ by 22% on our test matrix (the paper's Remark F.3). Iterated, both converge to the same projector; the leverage coefficient of variation is 0.18, 0.065, $3\times10^{-5}$ and machine precision after one, two, twelve and three hundred sweeps.
+
+The limit is a whiteness fixed point. On a frozen $v\times d$ matrix with a diagonal $v$-factor and a dense $d$-factor, Li's QEQ whitening update has a fixed point only when the preconditioned matrix $Pg$ satisfies
+
+$$
+\sum_j (Pg)_{ij}^2=d\ \text{ for every row},\qquad (Pg)^\top(Pg)=v\,I_d,
+$$
+
+because the diagonal factor's residual is $\operatorname{diag}(Pg\,Pg^\top)-d\mathbf 1$ and the dense factor's is $Pg^\top Pg-vI$. Divided by $\sqrt v$, the columns are orthonormal and every squared row norm equals $d/v$: Aurora's balanced Stiefel set, reached from inside the diagonal orbit of $D$. The released Aurora recurrence is this alternation with the diagonal multiplier accumulated ([Aurora post](aurora-is-generalized-psgd.qmd)).
+
+On Li's code, `init_kron` at the default dial builds diag$(40)\otimes$dense$(6)$, and six thousand undamped QEQ steps drive both whiteness residuals to $2\times10^{-15}$. The resulting $Pg/\sqrt v$ agrees with the accumulated-Aurora limit $\operatorname{polar}(D_\infty D)$ to $6.9\times10^{-16}$ and with the projector of the ideal alternation to $1.2\times10^{-15}$. With rows in strict general position the balanced point exists and is unique up to scale (Forster 2002; Barthe 1998), so both procedures find it. In Figure 1b HybridPolarGradM is 6% (row-norm first) or 16% (polar first) from the fixed point after one sweep.
+
+Two qualifications. First, the flow's fixed point is factor-wise whiteness of $Pg$, which differs from the criterion argmin over the family. The hybrid's dense factor $(D^\top A^2D)^{-1/2}$ is the $B$-step of the whiteness equations; block-coordinate descent of the criterion $c(A,B)=\operatorname{tr}(AXBX^\top)+\operatorname{tr}(A^{-1})\operatorname{tr}(B^{-1})$ instead takes $B\propto(X^\top AX)^{-1/2}$ from the same $A$. On the $40\times6$ test matrix their $B$ directions differ by 15%, and the prices run whiteness sweep 641.7, criterion sweep 630.3, criterion argmin 627.1. `psgd.py` computes the whiteness limit; §5 prices the criterion argmin. Both are LPRO-equivariant by §2.
+
+Second, the balanced point need not exist. On the [Aurora post](aurora-is-generalized-psgd.qmd)'s full-rank $6\times2$ counterexample, with five of six rows in a one-dimensional subspace, the flow's residual stalls near 0.5. The criterion's minimizer over the same family still exists, at the closed-form value $2(1+25^{1/3})^{3/2}$, with whiteness residuals 0.96 and 0.26.
+
+## §4 The softmax quotient is constrained PSGD
+
+For an LM head or a router, the paper centers the direction, applies a map and re-centers, because the shared-row direction is vertical. The [LoRA post](lora-muon-is-psgd.qmd) has the closed form for linear constraints on a PSGD step,
+
+$$
+P_C=P-PC\,(C^\top PC)^{-1}C^\top P,
+$$
+
+which annihilates the constraints and satisfies the KKT conditions of the quadratic trust-region problem. Horizontality $\mathbf 1^\top U=0$ is $C^\top\operatorname{vec}(U)=0$ with $C=I_d\otimes\mathbf 1_e$, and at $P=I$ the projector is $I_d\otimes\Pi^\perp$, the paper's centering.
+
+For the spectral family the two constructions meet. The centered left-spectral router update $\Psi(D_cD_c^\top)D_c$ with $\Psi=(X+\varepsilon\Pi^\perp)^{-1/2}$ on $\mathbf 1^\perp$ equals $S\big(S^\top DD^\top S+\varepsilon I\big)^{-1/2}S^\top D_c$ for any orthonormal basis $S$ of $\mathbf 1^\perp$: the whitening corner fitted on the reduced signal $S^\top D_c$ and embedded. Constrained PSGD projects an ambient step with $P_C=S(S^\top P^{-1}S)^{-1}S^\top$. Fit the ambient corner on the centered signal, $P=\sqrt d\,(D_cD_c^\top+\varepsilon I)^{-1/2}$, and $P_C$ applied to $D$ is the paper's map to $10^{-10}$, because $D_cD_c^\top$ is block-diagonal in $(S,\mathbf 1)$. Fit it on the uncentered signal and the projected corner differs by 3% on $8\times12$ test routers, so the centering belongs to the fit as well as the step (the [subspace-targeted post](subspace-targeted-psgd.qmd) measures the general reduced-versus-projected gap at $O(1)$). Proposition 3.5's properties follow.
+
+For the row-norm family they do not coincide, and a second projection is needed because row rescaling reintroduces a shared-row component. "Project after" is the Euclidean projection of the unconstrained diagonal step, $\Pi^\perp A\,\Pi^\perp D$. The constrained-PSGD object is $P_C=A-A\mathbf 1\mathbf 1^\top A/(\mathbf 1^\top A\mathbf 1)$ applied to $D$, the KKT projection of the diagonal corner. Both are horizontal; on random $8\times12$ routers they differ by 7%, and only the second solves the constrained quadratic problem exactly. I have not tested which trains better. The centered Gram $D_cD_c^\top$ has rank at most $\min(e-1,d)$ for $e$ experts, so for $e-1>d$ only the $\varepsilon$-damped map is a corner; real routers have $e\ll d$.
+
+## §5 Pricing the family, and a language-model benchmark
+
+The paper finds RowNormM best on Qwen3-style vocabulary matrices and HybridPolarGradM on Gemma-3-style ones. Inside PSGD this is family selection, and Li's criterion prices each family in closed form. For a $v\times d$ signal $X$ with $s$ nonzero rows the four families nest, with optimal values on the same block
+
+| family | contains | optimal value |
+|---|---|---|
+| F1: right dense (RightPolarGradM, Muon on tall) | | $2\sqrt v\,\lVert X\rVert_*$ |
+| F2: row diagonal (RowNormM, RMNP) | | $2\sqrt d\,\lVert X\rVert_{1,2}$ |
+| F3: diag$\,\otimes\,$dense (the hybrid family, Li's default dial) | F1, F2 | joint corner by alternation |
+| F4: dense$\,\otimes\,$dense | F3 | $2\big(\sum_k\sigma_k^{2/3}\big)^{3/2}$, an infimum on rectangular $X$ |
+
+Families with a row factor send idle rows to infinite scale at zero cost. The right-dense family's $\operatorname{tr}(P^{-1})=v\operatorname{tr}(B^{-1})$ charges every row (pricing it on the support alone would understate it by $\sqrt{s/v}$). Then $c^\star_4\le c^\star_3\le\min(c^\star_1,c^\star_2)$, and block-coordinate descent of the criterion on F3 decreases it monotonically from either one-sided start. The one-sweep hybrid lies in F3, so its price is at least $c^\star_3$; that it lands below both one-sided corners below is an observation, not a theorem.
+
+![Figure 2. Criterion price of each family above the dense$\,\otimes\,$dense floor on synthetic embedding gradients $X=S^\top H$ with Zipf tokens ($v=2048$, $d=32$, five seeds, $\pm1$ sd), full block. Left: versus Zipf exponent at batch 1024. Right: versus batch size at exponent 1.1; upper axis, tokens present.](../assets/images/symmetry_psgd_price_ladder.png){fig-alt="Criterion prices of four families against Zipf exponent and batch size"}
+
+On synthetic Zipf gradients (Figure 2) the right-dense family costs 750–850% above the floor, because most of the 2048 rows are idle in any batch. The row-diagonal family sits at 90–370%; the hybrid family is below both, and the single sweep is within eight percentage points of its argmin.
+
+### The same price on a live network
+
+[`exp_symmetry_lm.py`](../src/implementations/exp_symmetry_lm.py) trains a 2-layer, width-64 word-level GPT on tiny-shakespeare for 1500 CPU steps with the paper's protocol (untied $4096\times64$ embedding and LM head, $\Pi^\perp_v$ on the head, Muon on the body). One HybridPolarGradM run ($\alpha=1$, learning rate $10^{-4}$) computes every update twice: as Algorithm 2 writes it, and by loading the two corner factors into `psgd.py`'s Kronecker state ($q_0=\sqrt a$, $q_1=B^{1/2}$) and calling `precond_grad_kron`. The relative difference stays below $10^{-7}$ (median about $10^{-9}$), double-precision rounding. Every 50 steps the two momentum buffers are priced.
+
+![Figure 3. One HybridPolarGradM run on the word-level model. Left: validation loss. Middle: relative difference between Algorithm 2 and Li's Kronecker action. Right: family prices on the embedding (solid) and head (dashed) momentum, above the dense$\,\otimes\,$dense floor.](../assets/images/symmetry_lm_containment.png){fig-alt="Validation loss, per-step identity error, and live-buffer family prices for a HybridPolarGradM run"}
+
+At the end of the run the embedding momentum prices right-spectral at 917% above the floor, row-norm at 830%, the one-sweep hybrid at 493% and the hybrid family's argmin at 488%; the LM head prices them at 799%, 641%, 450% and 436%. The price track is in [`symmetry_lm_prices.json`](../assets/images/symmetry_lm_prices.json). The price measures how well a family whitens the momentum, and says nothing directly about validation loss.
+
+::: {.callout-note collapse="true"}
+## Single precision and the paper's $\varepsilon$
+
+With an exact eigendecomposition in single precision and $\varepsilon=10^{-8}$, the two identical formulas disagree at the percent level over a run (median 1%, excursions of order one). The row-normalised Gram $Z^\top Z$ has condition numbers of $10^{6}$–$10^{9}$ (head) and $10^{14}$–$10^{15}$ (embedding). At that conditioning a $10^{-8}$ ridge does not act as damping; the oracle decides the operator at the small-singular-value end. The word-level runs use double precision; the benchmark below uses single.
+:::
+
+### Vocabulary matrices of a 512-wide language model
+
+A Qwen3-style decoder (width 512, 8 layers, untied 32k BPE vocabulary) trains on FineWeb-Edu for 5k and 20k steps, with only the optimizer on the embedding and LM head, and its learning rate, varying. Li's fitter enters as `KronWhiten` (default `dQ="Q0.5EQ1.5"`), which carries $Q_t$ and fits the population second moment; on a two-sided Kronecker family its fixed point is mode whitening, the forward-KL (KL-Shampoo) Kronecker point, rather than the criterion argmin (§3).
+
+With `psgd.py`'s defaults (diag$\,\otimes\,$dense, preconditioner lr 0.1, damping $10^{-5}$, fitted on the momentum) PSGD trailed AdamW by 0.026 at 5k steps. Almost all of it was on rare tokens: the rarest-frequency decile carried +0.12. The fit settings caused the gap; the criterion did not need to change. Fitting the factors on the gradient (`whiten_grad=True`) with preconditioner lr 0.3 and damping $10^{-7}$ takes the rarest decile's deficit to about zero, and with both factors diagonal the 5k gap to AdamW becomes 0.0000 ± 0.0011 over three paired seeds. A decaying ridge that helped the CPU KL-Shampoo-style runs ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd), §5) hurt here, because the harness already warms up the learning rate, and per-row step normalisation did not help.
+
+| vocabulary-matrix optimizer | PSGD reading | lr at 20k | seed 0 | seeds 1–5 | PSGD minus arm, paired |
+|---|---|---|---|---|---|
+| `KronWhiten` diag$\,\otimes\,$diag, fitted on the gradient | diag$\,\otimes\,$diag, fitted online | $2.72\times10^{-2}$ | 2.8207 | 2.8224 ± 0.0022 | |
+| AdamW | diagonal on $\mathbb R^{vd}$ | $8\times10^{-2}$ | 2.8254 | 2.8227 ± 0.0006 | −0.0003 ± 0.0023 |
+| RowNormM | row-diagonal corner, restarted | 0.384 | 2.8233 | 2.8244 ± 0.0013 | −0.0021 ± 0.0028 |
+| HybridPolarGradM, $\alpha=1$ | diag$\,\otimes\,$dense, one mode-whitening sweep, restarted | $8\times10^{-4}$ | 2.8305 | seeds 1–2: 2.8345, 2.8317 | −0.0105 ± 0.0006 (seeds 0–2) |
+| RightPolarGradM, $\alpha=0$ (Muon on the tall matrix) | right-dense corner, restarted | 0.2 | 2.8608 | seeds 1–2: 2.8708, 2.8675 | −0.0447 ± 0.0040 (seeds 0–2) |
+
+![Figure 4. Left: held-out loss after 20k steps against vocabulary-matrix learning rate, seed 0; stars mark each optimum. The dash-dotted red curve is the LPRO family arm, diag$\,\otimes\,$dense with the same fit settings. Right: paired PSGD minus AdamW (grey) and minus RowNormM (sand) per seed, seed 0 hollow; dashed lines and bands are mean $\pm$ sd over seeds 1–5. The red points are the family arm minus AdamW, baseline and dense-factor step 0.1, on seeds 1–2.](../assets/images/tpu_sym_final.png){fig-alt="Validation loss versus vocabulary learning rate for five optimizers, and per-seed paired differences of PSGD against AdamW and RowNorm"}
+
+At 20k steps PSGD (diag$\,\otimes\,$diag), AdamW and RowNormM tie. Over five paired held-out seeds PSGD minus AdamW is −0.0003 ± 0.0023 and PSGD minus RowNormM is −0.0021 ± 0.0028, PSGD nominally ahead inside the seed noise. PSGD's seed-to-seed spread is about four times AdamW's (0.0022 against 0.0006). RowNormM trails AdamW on all five paired seeds, by 0.0017 ± 0.0011. Over seeds 0–2, HybridPolarGradM (2.8322 ± 0.0020) trails PSGD by 0.0105 ± 0.0006, AdamW by 0.0086 ± 0.0037 and RowNormM by 0.0084 ± 0.0028, and RightPolarGradM (2.8664 ± 0.0051) trails HybridPolarGradM by a further 0.034 ± 0.003. The ordering PSGD $\approx$ AdamW $\approx$ RowNormM $<$ HybridPolarGradM $<$ RightPolarGradM holds on each of the three seeds. Every arm's best learning rate rose from 5k to 20k steps, by a factor of 2.8 to 8, and every optimum is interior.
+
+The tied PSGD arm is diag$\,\otimes\,$diag, which is not an LPRO family (§2). Fitting the LPRO family itself, diag$\,\otimes\,$dense, is an open limitation of this benchmark. With the same fit settings and its own interior 20k learning rate ($2.72\times10^{-2}$; $1.36\times10^{-2}$: 2.8360, $2.72\times10^{-2}$: 2.8269, $5.44\times10^{-2}$: 2.8291), it trails AdamW on all three seeds: +0.0015 on the selection seed and +0.0065 ± 0.0024 on seeds 1 and 2. It also trails diag$\,\otimes\,$diag by 0.0070 ± 0.0053.
+
+I checked the fit at 5k steps before reporting this. Preconditioner step $\{0.1,0.3,1\}$ against damping $\{10^{-9},10^{-7},10^{-5}\}$ left the baseline best. Turning gradient whitening off cost 0.022, and an initial scale of 0.1 or 10 moved the loss by at most 0.0024. The one setting that cleared the noise was a separate step of 0.1 for the dense factor (diagonal factor kept at 0.3), which gained 0.0034. At 20k steps it gains 0.0019 ± 0.0023 over the baseline and still trails AdamW by 0.0046 on both held-out seeds. That run borrows the baseline's learning rate and has two seeds. So I have not found a fit setting under which the online diag$\,\otimes\,$dense fitter matches diag$\,\otimes\,$diag on these matrices. Whether the gap is the dense 512-side factor itself or how this fitter tracks it at this budget is not settled. Theory does not predict this loss: diag$\,\otimes\,$dense contains diag$\,\otimes\,$diag, so the gap is a property of the online fit.
+
+At 5k on seed 0 a slower dense-factor step (0.03: 2.9548) and geometric anneals of the dense-factor step over the run ($0.03\to0.009$: 2.9547; $0.1\to0.03$: 2.9542) land within 0.0012 of the constant step 0.1 (2.9530 and 2.9536 in two runs); all are below AdamW's 2.9553 on that seed, as the constant 0.1 was before it trailed at 20k, so 5k seed-0 loss does not separate these settings. The levers not yet tried are a 20k learning-rate grid with all five held-out seeds for the dense-factor setting, a separate damping for the dense factor, the criterion fitter `dQ="EQ"` in place of the mode-whitening default, and a longer horizon. The details are in the diagnosis note below.
+
+::: {.callout-note collapse="true"}
+## Diagnosis: from the default fit to the tie (5k steps)
+
+All runs in this note are 5k steps, seed 0 unless seeds are listed, on the setup in the Protocol note. AdamW at $2\times10^{-2}$ is the reference: 2.9553, 2.9570 and 2.9591 on seeds 0–2.
+
+**First pass, every arm at its interior 5k optimum.**
+
+| vocabulary-matrix arm | lr | 5k loss | minus AdamW |
+|---|---|---|---|
+| AdamW | $2\times10^{-2}$ | 2.9553 | |
+| RowNormM | $4.8\times10^{-2}$ | 2.9624 | +0.007 |
+| HybridPolarGradM | $2\times10^{-4}$ | 2.9765 | +0.021 |
+| `KronWhiten` diag$\,\otimes\,$dense with a row ridge $\rho=1$ | $1.2\times10^{-3}$ | 2.9809 | +0.026 |
+| `KronWhiten` diag$\,\otimes\,$dense, `psgd.py` defaults | $4.8\times10^{-3}$ | 2.9817 | +0.026 |
+| `KronWhiten` scalar$\,\otimes\,$dense (one-sided) | $3\times10^{-4}$ | 2.9947 | +0.039 |
+| RightPolarGradM | $5\times10^{-2}$ | 2.9968 | +0.042 |
+| `KronWhiten` dense$\,\otimes\,$dense (`max_skew=inf`) | $2.4\times10^{-3}$ | 3.0022 | +0.047 |
+
+At 5k steps every `KronWhiten` setting trailed AdamW at these default fit settings, and the richest family, with a dense $32000\times32000$ factor, was last. With the settings that closed the gap for the diagonal arms (step 0.3, damping $10^{-7}$, `whiten_grad`) it gives 2.9816, 2.9812 and 2.9776 at 2.4, 4.8 and $9.6\times10^{-3}$: 0.025 better than its default, but still 0.022 behind AdamW and 0.021 behind diag$\,\otimes\,$dense under the same settings (2.9564). Its best rate is at the top of that grid; the last doubling gained 0.0036, so a higher rate is unlikely to close 0.022, but it was not run.
+
+Theory does not predict this loss: dense$\,\otimes\,$dense contains both smaller families, so the deficit belongs to the online fit of a $32000\times32000$ factor in 5k steps, not to the family. The dense$\,\otimes\,$dense arm also takes 1.73–1.79 s per step against 0.62 s, and 87 GB of HBM. Learning-rate curves for all eight arms: [`tpu_symA_d512_lr.png`](../assets/images/tpu_symA_d512_lr.png), data in [`tpu_symA_d512_lr.json`](../assets/images/tpu_symA_d512_lr.json).
+
+**What did not close the gap** (default diag$\,\otimes\,$dense arm at $4.8\times10^{-3}$ unless stated; default 2.9817):
+
+- Preconditioner step: 0.03 gives 2.9986 (best of 2.4 and $4.8\times10^{-3}$), 0.3 gives 2.9788 and 1.0 gives 2.9833. Damping $10^{-7}$ gives 2.9808 and $10^{-3}$ gives 3.1001. Step 0.3 with damping $10^{-7}$ gives 2.9787.
+- The update clip never fires: with the clip removed the validation curve is bit-identical. Momentum 0.9 gives 2.9809.
+- The decaying-ridge start that helped the CPU KL-Shampoo-style runs hurts here. With $v_0=0.042$ on the fly and the step annealed $0.3\to0.03$, the best of a 1.2–$9.6\times10^{-3}$ grid is 3.0232. With $v_0=1$ it is 3.0457 at the grid's low edge, and with the ridge alone 3.0301. The anneal alone reproduces the default (2.9817), so the ridge is the part that hurts. On the ridge and one-sided arms the same fix gives 3.0386 and 3.0671.
+- Dense$\,\otimes\,$dense at step 0.3 gives 2.9988. At these default fit settings (damping $10^{-5}$, fitted on the momentum) the denser fit is worse, and it stays 0.021 behind diag$\,\otimes\,$dense with the settings that closed the gap (above).
+- Normalising each diagonal-factor step per row instead of by the largest row gives 2.9844 (diag$\,\otimes\,$dense) and 2.9781 (diag$\,\otimes\,$diag). A separate diagonal-factor step of 0.3 or 1.0 gives 2.9799 and 2.9776, and 3.0 diverges.
+
+**Where the gap sits.** Held-out loss by decile of target-token training frequency (ten equal-occurrence deciles, about 52k validation tokens each; d0 holds the 3 most frequent types, d9 the $26{,}792$ rarest), minus AdamW:
+
+| arm | d0 | d1 | d2 | d3 | d4 | d5 | d6 | d7 | d8 | d9 (rarest) | overall |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| AdamW (absolute) | 1.325 | 1.593 | 1.680 | 2.384 | 2.887 | 3.063 | 3.603 | 3.866 | 4.288 | 4.866 | 2.9553 |
+| RowNormM | +.003 | +.006 | +.003 | −.001 | +.005 | +.009 | +.013 | +.009 | +.011 | +.014 | +.007 |
+| `KronWhiten` diag$\,\otimes\,$dense, defaults | +.006 | +.004 | +.005 | +.001 | +.008 | +.016 | +.026 | +.031 | +.045 | +.121 | +.026 |
+| `KronWhiten` diag$\,\otimes\,$diag, defaults | +.002 | +.004 | .000 | −.003 | +.002 | +.009 | +.019 | +.025 | +.035 | +.114 | +.021 |
+
+The rarest decile alone carries about half of the default fit's gap, and deciles 6–9 about 85%. On frequent tokens it ties AdamW, and RowNormM, which renormalises every row exactly at every step, has no rare-token tail. The per-row normalisation above was my guess at the mechanism, and it did not help.
+
+**What closed it.** Three fit settings, with the criterion unchanged:
+
+| `KronWhiten` setting | lr | 5k loss, seed 0 | rarest decile minus AdamW |
+|---|---|---|---|
+| diag$\,\otimes\,$diag, defaults (grid 1.2–$9.6\times10^{-3}$, $1.92\times10^{-2}$ diverges) | $4.8\times10^{-3}$ | 2.9759 | +0.114 |
+| diag$\,\otimes\,$diag, step 0.3, damping $10^{-7}$ | $3.4\times10^{-3}$ | 2.9593 | +0.016 (at $2.4\times10^{-3}$) |
+| the same, damping $10^{-8}$ / $10^{-9}$ | $3.4\times10^{-3}$ | 2.9590 / 2.9582 | +0.006 / −0.001 |
+| diag$\,\otimes\,$dense or diag$\,\otimes\,$diag, defaults + `whiten_grad=True` | $4.8\times10^{-3}$ | 2.9707 / 2.9705 | |
+| diag$\,\otimes\,$dense, step 0.3, damping $10^{-7}$, `whiten_grad` | $4.8\times10^{-3}$ | 2.9564 | +0.001 |
+| **diag$\,\otimes\,$diag, step 0.3, damping $10^{-7}$, `whiten_grad`** | $9.6\times10^{-3}$ | $\mathbf{2.9547}$ | 0.000 (at $4.8\times10^{-3}$) |
+
+The last row's grid is interior and flat: $2.4\times10^{-3}$: 2.9617, $3.4\times10^{-3}$: 2.9570, $4.8\times10^{-3}$: 2.9568, $6.8\times10^{-3}$: 2.9553, $9.6\times10^{-3}$: 2.9547, $1.36\times10^{-2}$: 2.9552, $1.92\times10^{-2}$: 2.9686. Paired with AdamW on seeds 0–2 it gives −0.0006, +0.0012 and −0.0007 (mean 0.0000 ± 0.0011). Without `whiten_grad`, the diag$\,\otimes\,$diag setting at $2.4\times10^{-3}$ was +0.0030 ± 0.0024 behind AdamW over three seeds. At 20k it reached 2.8288 on seed 0 ($3.4\times10^{-3}$: 2.8361, $6.8\times10^{-3}$: 2.8291), 0.0081 behind the `whiten_grad` arm, which is why the table above uses `whiten_grad`.
+
+**The LPRO family arm (diag$\,\otimes\,$dense, step 0.3, damping $10^{-7}$, `whiten_grad`).** Its 5k fit grid at $4.8\times10^{-3}$, step $\times$ damping:
+
+| step \\ damping | $10^{-9}$ | $10^{-7}$ | $10^{-5}$ |
+|---|---|---|---|
+| 0.1 | 2.9596 | | 2.9707 |
+| 0.3 | | $\mathbf{2.9564}$ | |
+| 1.0 | 2.9620 | | 2.9695 |
+
+Its other 5k levers: `whiten_grad` off 2.9787, dense-factor step 0.1 2.9530 (2.9536 in a second run), dense-factor step 0.03 2.9548, dense-factor step annealed geometrically $0.03\to0.009$ 2.9547 and $0.1\to0.03$ 2.9542, dense-factor step 1.0 2.9590, initial scale 0.1 2.9540, initial scale 10 2.9573. At 20k:
+
+| seed | family arm | dense-factor step 0.1 | AdamW | diag$\,\otimes\,$diag |
+|---|---|---|---|---|
+| 0 (selection) | 2.8269 | | 2.8254 | 2.8207 |
+| 1 | 2.8268 | 2.8265 | 2.8220 | 2.8235 |
+| 2 | 2.8317 | 2.8281 | 2.8235 | 2.8209 |
+
+The 20k data are in [`tpu_sym_final.json`](../assets/images/tpu_sym_final.json); the family arm and the dense-factor-step arm are in Figure 4's panels. Every 5k number in this note, including the decile table, is in [`tpu_sym_diagnosis.json`](../assets/images/tpu_sym_diagnosis.json).
+:::
+
+The scope is narrow: one width, one batch size, no weight-decay sweep, vocabulary matrices only. HybridPolarGradM and RightPolarGradM have three seeds each; their gaps to PSGD (0.0105 ± 0.0006 and 0.045 ± 0.004) are well outside the seed spread of about 0.002. Prices were not measured on these buffers. On the word-level model the hybrid family had the lowest price of the three restarted maps, yet here HybridPolarGradM trails RowNormM by 0.0084 ± 0.0028 over seeds 0–2. Whether the price ordering of momentum buffers predicts the loss ordering across model sizes and datasets is untested.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Model and data.** Qwen3-style decoder: RMSNorm, RoPE, per-head QK-RMSNorm, SwiGLU, no biases; width 512, 8 layers, 8 heads, FFN 1536, context 1024; untied embedding and LM head of shape $32000\times512$ (Llama-2 BPE). FineWeb-Edu sample-10BT. Batch $256\times1024=262{,}144$ tokens per step; 5,000 steps (1.31B tokens) and 20,000 steps (5.2B tokens). Linear warm-up over 5% of steps, then cosine to zero; one schedule multiplies every learning rate. Parameters in fp32, matmuls in bf16, optimizer state in fp32.
+
+**Everything except the vocabulary matrices.** Body matrices: Muon (Newton–Schulz 5, momentum 0.95, lr 0.04 from a four-point check). Vector parameters: AdamW, lr $3\times10^{-3}$, betas $(0.9,0.95)$, no weight decay. No weight decay on the vocabulary matrices in any arm.
+
+**Vocabulary-matrix arms.** AdamW: betas $(0.9,0.95)$, $\epsilon=10^{-8}$. RowNormM, RightPolarGradM ($\alpha=0$, exact polar factor via `eigh`) and HybridPolarGradM ($\alpha=1$, row-norm then right-spectral): momentum 0.95, $\varepsilon=10^{-8}$, float32, with $\Pi^\perp$ on the head. PSGD: `KronWhiten` with both factors diagonal (`--kron_max_size 0`), preconditioner lr 0.3, damping $10^{-7}$, `whiten_grad=True`, momentum 0.95, joint RMS clip 1, init scale 1. The `psgd.py` default arm differs in using diag$\,\otimes\,$dense (`max_skew=1`), preconditioner lr 0.1, damping $10^{-5}$ and momentum whitening.
+
+**Metric.** Final held-out loss on 512 fixed sequences from a shard never trained on. The rare-token split uses ten equal-occurrence deciles of target-token frequency, counted on 200M training tokens.
+
+**Selection and seeds.** Each arm's vocabulary learning rate is chosen on seed 0 from a 20k-step grid, extended at whichever edge won until the optimum was interior. Seeds 1–5 are reported at that rate; seeds fix initialisation and data order, so differences are paired. HybridPolarGradM and RightPolarGradM have seeds 0–2, seed 0 being their selection seed. The 20k grids (seed 0):
+
+| arm | learning rate: loss |
+|---|---|
+| PSGD | $6.8\times10^{-3}$: 2.8280, $9.6\times10^{-3}$: 2.8284, $1.36\times10^{-2}$: 2.8264, $1.92\times10^{-2}$: 2.8226, **$2.72\times10^{-2}$: 2.8207**, $3.84\times10^{-2}$: 2.8220 |
+| AdamW | $10^{-2}$: 2.8383, $2\times10^{-2}$: 2.8292, $4\times10^{-2}$: 2.8278, **$8\times10^{-2}$: 2.8254**, 0.16: 2.8270 |
+| RowNormM | $2.4\times10^{-2}$: 2.8439, $4.8\times10^{-2}$: 2.8331, $9.6\times10^{-2}$: 2.8308, 0.192: 2.8236, **0.384: 2.8233**, 0.768: 2.9059 |
+| HybridPolarGradM | $10^{-4}$: 2.8445, $2\times10^{-4}$: 2.8387, $4\times10^{-4}$: 2.8333, **$8\times10^{-4}$: 2.8305**, $1.6\times10^{-3}$: 2.8390 |
+| RightPolarGradM | $2.5\times10^{-2}$: 2.8755, $5\times10^{-2}$: 2.8710, 0.1: 2.8689, **0.2: 2.8608**, 0.4: 2.8707 |
+
+Per-seed values at 20k:
+
+| arm | s0 | s1 | s2 | s3 | s4 | s5 |
+|---|---|---|---|---|---|---|
+| PSGD | 2.8207 | 2.8235 | 2.8209 | 2.8242 | 2.8239 | 2.8192 |
+| AdamW | 2.8254 | 2.8220 | 2.8235 | 2.8228 | 2.8230 | 2.8223 |
+| RowNormM | 2.8233 | 2.8229 | 2.8253 | 2.8259 | 2.8234 | 2.8246 |
+| HybridPolarGradM | 2.8305 | 2.8345 | 2.8317 | | | |
+| RightPolarGradM | 2.8608 | 2.8708 | 2.8675 | | | |
+
+Means are $\pm$ sample standard deviation (ddof $=1$). The paired PSGD minus AdamW standard error is 0.0010; PSGD minus RowNormM, 0.0012. At 5k steps the PSGD grid was $2.4\times10^{-3}$ to $1.92\times10^{-2}$ with its optimum at $9.6\times10^{-3}$, paired with AdamW at $2\times10^{-2}$ on seeds 0–2.
+
+**Hardware.** One TPU v5p chip per run. Step time is 0.62 s for every arm (HybridPolarGradM and RightPolarGradM 0.64 s), so equal steps are also equal wall clock; the 5k-only dense$\,\otimes\,$dense `KronWhiten` arm of the diagnosis note is the exception at 1.73–1.79 s.
+
+**Code.** `tpu_bench/lm.py` (harness) and `tpu_bench/jpsgd.py` (JAX port of `psgd.py`'s `KronWhiten` and of the paper's maps). `test_parity.py` checks the port against the PyTorch code; results in `parity_results.json`. The figure and every number above are in [`tpu_sym_final.json`](../assets/images/tpu_sym_final.json), plotted by `plot_symFinal.py`.
+:::
+
+## §6 Credit and relation
+
+The paper's contribution is the census of which symmetry each block has: the SwiGLU intermediate-neuron permutation (Proposition 3.4), the router's expert permutation with its shared-logit shift, and the LM head's shift quotient are the right inputs to the group dial. The projected variants and the pre-training experiments are also theirs. The paper cites the related row- and polar-type methods it builds on, among them RMNP, NorMuon, Muon+, MuonEq and Aurora.
+
+The paper cites PSGD as related preconditioning work. On the algebra above, its one-sided updates are chosen by Li's criterion at a point mass, its hybrid is the first sweep of the mode-whitening alternation that Li's Kronecker fitter runs, and the equivariance it asks for follows, in one direction, from the invariance of either objective. The family choice has a closed-form price on the momentum; whether that price selects the family that trains best is untested.
+
+## Verification {#verification}
+
+Check IDs refer to [`verify_symmetry_psgd_identities.py`](../src/implementations/verify_symmetry_psgd_identities.py): 83 double-precision checks, 62 falsifiable and 21 bookkeeping identities tagged `[id]`. It needs Python $\ge$ 3.10, PyTorch and `opt_einsum`; without PyTorch the ten checks SC4f–m and SC5f–g report as failures. Lean: [`SymmetryFamily.lean`](../lean-proofs/PsgdProofs/SymmetryFamily.lean) builds with the rest of the project with no `sorry`. Figures 1–3 come from [`exp_symmetry_psgd_figures.py`](../src/implementations/exp_symmetry_psgd_figures.py) and [`exp_symmetry_lm.py`](../src/implementations/exp_symmetry_lm.py), Figure 4 from `plot_symFinal.py`.
+
+| claim | checks | file |
+|---|---|---|
+| SPD operators for every map; hybrid stages compose to $B\otimes A$ | SC1a–h | suite; Lean `hybrid_kronecker_composition`, `hybrid_kronecker_posDef` |
+| right-spectral corner with Li damping | SC2a–d | suite |
+| row-norm corner; ridge re-parametrisation of $1/(t+\varepsilon)$ | SC3a–d (a, b, d are bookkeeping) | suite; Lean `rownorm_optimum` (RMNP post) |
+| hybrid = mode-whitening sweep one, not criterion block descent; convergence of both orders | SC4a–e, SC4o, SC12a | suite |
+| default dial = diag on the long side; flow fixed point = accumulated-Aurora limit; infeasible counterexample | SC4f–n | suite |
+| criterion invariance, minimizer transport, update equivariance (given uniqueness) | SC5a | Lean `whitening_criterion_orthogonal_invariant`, `minimizer_transports_on_invariant_family`, `transported_update_is_equivariant` |
+| LPRO equivariance of maps and fitted flow; rotation counterexamples; family groups | SC5b–h | suite; Lean `diagonal_stays_diagonal_under_permutation`, `diagonal_not_preserved_by_rotation` |
+| GL-equivariance of the Newton corner; polar fails it; tall-block obstruction | SC6a–d′ | suite |
+| centering = $P_C$; router map = projected centered-fit corner; project-after $\ne$ constrained corner; rank boundary | SC7a–h | suite; Lean `constrained_update_in_kernel`, `constrained_update_kkt` (LoRA post) |
+| $\nu\to\lVert M\rVert_*=c^\star/(2\sqrt v)$ | SC8a–b | suite |
+| momentum transports | SC9a | suite |
+| Appendix F bounds = SPD eigenvalue bounds | SC10a | suite; Lean [`PSGDDescentLemma.lean`](../lean-proofs/PsgdProofs/PSGDDescentLemma.lean), [`MuonRate.lean`](../lean-proofs/PsgdProofs/MuonRate.lean) |
+| price nesting, monotone alternation, corner values, the $\sqrt{s/v}$ support effect | SC11a–d″ | suite |
+| power corners are spectral operators; two-sided case at $k=1$ | SC13a–b, SC5h | suite |
+| live identity through `precond_grad_kron`; live prices | | `exp_symmetry_lm.py`; [`symmetry_lm_prices.json`](../assets/images/symmetry_lm_prices.json) |
+| 5k vocabulary-matrix diagnosis and rare-token deciles | | [`tpu_sym_diagnosis.json`](../assets/images/tpu_sym_diagnosis.json) |
+| JAX port matches `psgd.py` and the paper's maps; LM benchmark | | `parity_results.json`; `tpu_bench/lm.py` |
+
+Lean does not formalise Theorem 3.7, the polar map, Li's online flow, balanced-point uniqueness or convergence, and its equivariance theorem assumes an invariant family with a unique minimizer.
+
+Prior structure is in Li 2015–2024, `psgd.py`, the RMNP, Muon, Aurora and LoRA posts, Lewis and Ding et al. on spectral functions, and Forster and Barthe. New here: the family-invariance reading, the hybrid as sweep one of `psgd.py`'s flow, the constrained-PSGD reading of the projections, the price ladder, and the benchmark.
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Lau, T. T.-K., & Su, W. (2026). Symmetry-Compatible Principle for Optimizer Design: Embeddings, LM Heads, SwiGLU MLPs, and MoE Routers. [arXiv:2605.18106v4](https://arxiv.org/abs/2605.18106v4) (v4, June 2026; the version referenced throughout). Code: [timlautk/equivariant_optimizers](https://github.com/timlautk/equivariant_optimizers).
+
+Lau, T. T.-K., Long, Q., & Su, W. (2025). PolarGrad: A class of matrix-gradient optimizers from a unifying preconditioning perspective. [arXiv:2505.21799](https://arxiv.org/abs/2505.21799).
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); IEEE TNNLS 29(5):1454–1466 (2018).
+
+Li, X. (2018). Preconditioner on Matrix Lie Group for SGD. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232).
+
+Li, X. (2022). Black box Lie group preconditioners for SGD. [arXiv:2211.04422](https://arxiv.org/abs/2211.04422). Reference implementation: [`psgd_torch`](https://github.com/lixilinx/psgd_torch).
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Jordan, K., et al. (2024). [Muon: An optimizer for hidden layers in neural networks](https://kellerjordan.github.io/posts/muon/).
+
+Deng, S., et al. (2026). RMNP: Row-Momentum Normalized Preconditioning for Scalable Matrix-Based Optimization. [arXiv:2603.20527](https://arxiv.org/abs/2603.20527).
+
+Dewulf, A., Pai, D., Yang, L., Zhang, A., & Keigwin, B. (2026). [Aurora: A Leverage-Aware Optimizer for Rectangular Matrices](https://blog.tilderesearch.com/blog/aurora).
+
+Forster, J. (2002). A linear lower bound on the unbounded error probabilistic communication complexity. *Journal of Computer and System Sciences*, 65(4):612–625.
+
+Barthe, F. (1998). On a reverse form of the Brascamp–Lieb inequality. *Inventiones Mathematicae*, 134(2):335–361.
+
+Lewis, A. S. (1995). The convex analysis of unitarily invariant matrix functions. *Journal of Convex Analysis*, 2(1):173–183.
+
+Ding, C., Sun, D., Sun, J., & Toh, K.-C. (2018). Spectral operators of matrices. *Mathematical Programming*, 168(1):509–531.
+
+Related posts: [Muon as a Generalized PSGD corner](muon-is-psgd.qmd) · [RMNP as the diagonal whitening corner](rmnp-is-psgd.qmd) · [Aurora is a composed PSGD program](aurora-is-generalized-psgd.qmd) · [LoRA-Muon through PSGD geometry](lora-muon-is-psgd.qmd) · [ARO as a Lie-group coordinate transform](aro-is-psgd.qmd).

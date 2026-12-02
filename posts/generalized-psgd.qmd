@@ -1,0 +1,529 @@
+---
+title: "Generalized PSGD: A Compositional Design Framework"
+author: "HessianFree"
+date: "2026-07-10"
+description: "Standard PSGD is the historically precise core. Generalized PSGD is a typed design calculus for structured state, criteria, geometry, corrections, composition, schedules, and application maps."
+categories: ["Theory"]
+image: "../assets/images/procrustes.png"
+image-alt: "Lie-group preconditioning diagram with a matrix factor Q mapping gradient samples to transformed directions"
+date-modified: "2026-11-28"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026generalized"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The thesis: framework over recipe
+
+Standard Li PSGD remains the historically precise algorithmic core: a fitting criterion, a structured factor state, a relative or natural update, and a preconditioned application. **Generalized PSGD** is the larger design calculus I use on this blog.
+
+> For each problem, choose the target or residual, the smallest structured state that can represent it, the geometry in which to update it, the correction accuracy and schedule the budget affords, the way components compose, and the final application map.
+
+The claim is that one explicit calculus can derive, compare, refine, compose, and audit many optimizer designs. Which concrete design is best still depends on the task, the compute and memory budget, and the evidence; no single frozen update wins every benchmark.
+
+That broader claim needs narrow labels. Several optimizers can be written in the same outer-step form
+
+$$
+\theta_{t+1}=\theta_t-\eta_t P_t z_t,
+$$
+
+where $z_t$ must be named: it may be the raw gradient, an EMA, or another stateful signal. This form alone is not Xi-Lin Li's preconditioner-fitting algorithm. Conversely, Li's 2018 paper works with user-designated matrix Lie groups broad enough to represent scaling, normalization, and affine transformations, but its algorithms still use particular estimation criteria.
+
+## Four distinct labels
+
+I keep four labels separate:
+
+| Label | What it asserts | What it does **not** assert |
+|---|---|---|
+| **PSGD-form relative to $z_t$** | The outer parameter step is $-P_tz_t$ with $P_t\succ0$ and the supplied signal $z_t$ stated explicitly. | That $z_t$ is the raw gradient, that its state dynamics are PSGD, or that $P_t$ was learned by Li's criterion. On its own it is nearly vacuous ([below](#psgd-form)). |
+| **Li-criterion corner** | $P$ is a feasible minimizer, a boundary/action limit, or a closed-form refit of a published Li criterion, commonly with $P=Q^\top Q$ and $Q$ restricted to a designated matrix Lie group. | That a closed-form optimum and an online trajectory are the same algorithm. |
+| **Dynamic PSGD** | A specified Li fitting law and initialization generate the claimed carried-state trajectory, with update/application ordering stated. | That replacing the stream by a point mass reproduces the same trajectory. |
+| **Generalized PSGD** | A program contains a nontrivial fit–apply root: structured state fitted against an independently specified criterion, target, residual, or local problem, then applied to a separately named signal; geometry, oracle, corrections, composition, ordering, and schedule are explicit. | That the construction appeared in Li's papers, that an approximate correction is exact, that it produces an SPD outer action, or that this design is empirically best. |
+
+The last row is my terminology, deliberately broader than standard PSGD; the first three labels keep exact historical and mathematical claims. An auxiliary feasibility correction may belong to the calculus without being an SPD preconditioner or a Li-criterion corner.
+
+## What "PSGD-form" does and does not say {#psgd-form}
+
+The first label is weak.  Given any signal
+$z\ne0$ and any direction $y$ with $y^\top z>0$, the matrix
+
+$$
+P=\frac{yy^\top}{y^\top z}+\Bigl(I-\frac{zz^\top}{z^\top z}\Bigr)
+$$
+
+is symmetric positive definite and satisfies $Pz=y$.  So every direction with
+positive inner product with the signal is $Pz$ for some SPD $P$, including a
+$P$ computed from $z$ itself, as in the point-mass polar map
+$P=(ZZ^\top)^{-1/2}$ for a full-row-rank matrix signal $Z$.  "PSGD-form" on its own therefore says
+little more than "a descent direction for $z$."
+
+The content of a classification lies in what accompanies the label: which
+structured family $P$ is drawn from (Kronecker, one-sided, diagonal, rotated,
+low-rank), what target it is fitted to (a signal-independent population
+criterion, or a point mass at the current signal), and by what rule it is
+fitted or carried.  Whenever I say an update is PSGD-form, the claim worth
+checking is the family-and-target statement that comes with it.
+
+## The typed design object
+
+First, one instance filled in: idealized Muon, read as the composition derived in [Muon as a Generalized PSGD
+Corner](muon-is-psgd.qmd).
+
+| slot | idealized Muon |
+|---|---|
+| input $z$ | the current gradient $G_t$ |
+| state $x$ | a translation (momentum) state $\mu$ and a one-sided SPD factor $P$ |
+| criterion $c$ | $\lVert\mu-g\rVert^2$ for $\mu$; point-mass whitening $\operatorname{tr}(PDD^\top)+n\operatorname{tr}(P^{-1})$ for $P$ |
+| oracle $\mathsf O$ | exact |
+| proposal $\mathsf U$ | a Euclidean step of size $(1-\beta)/2$ for $\mu$; the closed-form minimizer for $P$ |
+| correction $\mathsf C$ | none |
+| application $\mathsf A$ | $D=g+\frac{\beta}{1-\beta}\mu$, then $P^\star D=\sqrt n\operatorname{polar}(D)$ |
+| schedule $\Gamma$ | update $\mu$ with $g_t$, then apply it to $g_t$ ($\omega=1$); refit $P$ from scratch every step |
+
+The general record has one slot per row of that table, plus the spaces they
+live in.  A Generalized PSGD component is a typed design record
+
+$$
+\mathfrak C=
+(\mathcal Z,\mathcal X,\widehat{\mathcal X},\mathcal Y,\mathcal R,\mathcal E,
+x_0,\mathcal K,c,r,\mathsf G,\mathsf O,\mathsf U,\mathsf C,\mathsf A,\Gamma).
+$$
+
+Its slots are:
+
+- input, state, proposal-state, output, residual, and oracle-evidence spaces $\mathcal Z,\mathcal X,\widehat{\mathcal X},\mathcal Y,\mathcal R,\mathcal E$, plus an initialization $x_0\in\mathcal X$;
+- an optional structured target or feasible set $\mathcal K_t(z)\subseteq\mathcal X$; $\mathcal X$ may be a Lie group, manifold, cone, constraint set, vector space, ambient parameter space, or product state;
+- an extended-real fitting objective or local problem $c_t:\mathcal X\times\mathcal Z\to\overline{\mathbb R}$, a residual or target equation $r_t:\mathcal X\times\mathcal Z\to\mathcal R$, or both;
+- a geometry $\mathsf G_t$ and a separately typed oracle $\mathsf O_t:\mathcal X\times\mathcal Z\to\mathcal E$; the oracle must be labelled exact, stochastic, selected, or inexact;
+- a proposal $\mathsf U_t:\mathcal X\times\mathcal Z\times\mathcal E\to\widehat{\mathcal X}$ derived from the declared objective, residual, target, or local problem;
+- a gauge, structural, or feasibility correction $\mathsf C_t:\widehat{\mathcal X}\times\mathcal Z\to\mathcal X$;
+- an application/readout map $\mathsf A_t:\mathcal X\times\mathcal Z\to\mathcal Y$;
+- a schedule $\Gamma$ stating update order, stale versus fresh application, warm starts, refresh rate, iteration budget, and precision where they matter.
+
+At least one of $c$, $r$, or $\mathcal K$ must carry a nontrivial target; unused slots are marked not applicable rather than silently invented. If there is no correction, take $\widehat{\mathcal X}=\mathcal X$ and $\mathsf C_t(\widehat x,z)=\widehat x$.
+
+One component step is
+
+$$
+\widehat x_{t+1}
+=\mathsf U_t(x_t,z_t,\mathsf O_t(x_t,z_t)),
+\qquad
+x_{t+1}=\mathsf C_t(\widehat x_{t+1},z_t),
+\qquad
+y_t=\mathsf A_t(x_{t+\omega},z_t),
+$$
+
+where $\omega\in\{0,1\}$ is recorded by $\Gamma$. The output may be a preconditioned direction, a transformed optimizer signal, a spectral factor, or a corrected parameter block. Applying stale $x_t$ rather than fresh $x_{t+1}$ is a different discrete-time program and must be stated.
+
+For a smooth manifold component, a common proposal is
+
+$$
+\widehat x_{t+1}
+=\operatorname{Retr}_{x_t}\!\left(
+-\mu_t\,\sharp_{\mathsf G_t,x_t}\widehat{dc_t}
+\right),
+$$
+
+where $\sharp_{\mathsf G}:T_x^*\mathcal X\to T_x\mathcal X$ converts a covector to a direction in the declared metric and $\widehat{dc_t}$ is the labelled output of $\mathsf O_t$. Proximal, mirror, projected, fixed-point, and constrained local solves also fit the record, provided their variational or residual characterization is displayed.
+
+### The anti-vacuity rule
+
+Breadth cannot be bought by tautology. The criterion, target, or residual must be independently motivated and declared before it is used to justify the update. The implemented proposal or correction must then discharge at least one falsifiable obligation: an analytic derivation, an exact variational characterization, a proved residual change on a stated domain, or a predeclared quantitative test with failure thresholds. Post-hoc inventing a loss that merely encodes an already chosen update does not count.
+
+Framework membership says that the design has auditable mathematical slots. It is not a convergence, feasibility, efficiency, or superiority theorem.
+
+There is also a PSGD-root condition. A Generalized PSGD **program** must contain at least one nontrivial fit–apply component: a structured auxiliary or operator state fitted or corrected against an independently specified target, then applied to a separately named signal. Ordinary gradient descent with the task parameter relabelled as “state” does not qualify. Projection, manifold, and feasibility routines may appear as auxiliary components of such a program.
+
+### Correction strength must be named
+
+| label | obligation |
+|---|---|
+| **exact retraction** | satisfies the stated manifold retraction conditions |
+| **exact feasibility map** | returns an element of $\mathcal K_t(z)$ on the stated domain |
+| **metric projection / proximal step** | solves the displayed minimization problem in the stated metric |
+| **residual-contracting correction** | proves $\rho(\mathsf C(x))\le q\rho(x)$ with $q<1$ on a stated domain |
+| **local correction** | improves the residual only under a stated basin assumption |
+| **budgeted or heuristic correction** | has no hard guarantee; residuals and failures must be measured |
+
+Here $\rho:\mathcal X\to\mathbb R_{\ge0}$ is a declared residual-merit function, commonly $\rho(x)=\lVert r(x)\rVert$.
+
+“Correction,” “projection,” and “retraction” are not synonyms.
+
+### Composition is first-class
+
+A Generalized PSGD program is a finite serial or product-state composition of components. Serial composition requires $\mathcal Y_j=\mathcal Z_{j+1}$ or an explicit wiring map between them. For
+
+$$
+\mathcal X=\prod_{j=1}^k\mathcal X_j,
+$$
+
+$\Gamma$ must say whether blocks update simultaneously or in order and whether later blocks see fresh earlier states. A design can then combine, say, an EMA translation state, a standard PSGD preconditioner, a streamed spectral tracker, and a constraint correction without pretending they share one criterion or one convergence proof.
+
+### Three examples: partner targets, leverage targets, and group choice
+
+The [Compositional Muon](compositional-muon-is-psgd.qmd) and
+[Aurora](aurora-is-generalized-psgd.qmd) case studies separate an exact
+criterion corner from a larger composed program. In the
+[symmetry-compatible post](symmetry-compatible-is-psgd.qmd) the group choice
+itself is the design variable: an update is equivariant under every orthogonal
+transport that preserves the family it is fitted over. That is one direction
+only; the converse is not a theorem and is checked numerically only for the
+families in that post.
+
+Compositional Muon updates a product $W_1W_2$ of two factors, and each
+factor's update (a "half-split leg") is whitened against the other factor,
+its partner.  For one ideal leg, let $Z\in\mathbb R^{d\times r}$ be the
+named factor signal, of full column rank, and $S=C^2=W_{\rm partner}^\top W_{\rm partner}\succ0$.
+The partner-whitened direction is exactly
+
+$$
+\operatorname{polar}(ZC^{-1})C^{-1}=ZR_\star,
+\qquad
+R_\star=C^{-1}(C^{-1}Z^\top ZC^{-1})^{-1/2}C^{-1}.
+$$
+
+Moreover,
+
+$$
+R_\star Z^\top ZR_\star=S^{-1},
+$$
+
+so $R_\star$ is the unique SPD minimizer of the Li-form criterion
+
+$$
+\operatorname{tr}(RZ^\top Z)+\operatorname{tr}(R^{-1}S^{-1}).
+$$
+
+That leg is an exact **Li-criterion corner**. Momentum, QK/OV head
+wiring, gauge correction, damping, finite oracles, and the split-versus-joint
+schedule form the larger program.
+
+Aurora starts from a different target. For a tall signal
+$A\in\mathbb R^{m\times n}$ and $r=n/m$, it updates a positive diagonal $D(q)$
+toward making $\operatorname{polar}(D(q)A)$ have leverage vector $r\mathbf1$.
+With exact leverage scores, the released multiplier update
+(a log-ratio step with a floor on small leverages) is a descent step,
+and near balance a Jacobi (diagonal-Newton) step scaled by $2\beta(1-r)$
+(damped for $\beta=1/2$), on Barthe's equal-leverage potential
+
+$$
+\Phi_A(q)=
+\log\det\!\left(A^\top\operatorname{diag}(e^{2q})A\right)
+-2r\mathbf1^\top q,
+\qquad
+\nabla\Phi_A(q)=2(\ell(q)-r\mathbf1).
+$$
+
+Jambulapati, Li, and Tian (2025) solve the closely related
+radial-isotropic-position problem with an implicit Newton method.
+Writing $\bar\ell_i=\max\{\ell_i,\varepsilon^2\}$ with
+$\varepsilon^2<r$, the update is $q^+=q-\beta\log(\bar\ell/r)$ under the
+positive diagonal metric
+$g_i=2(\ell_i-r)/\log(\bar\ell_i/r)$ (extended by continuity, $g_i=2r$ at
+$\ell_i=r$). The released bfloat16 polar routine
+supplies approximate rather than exact leverage scores.
+
+It then applies the polar point-mass corner. The exact-leverage, exact-polar
+program is built from two Li corners: at $\beta=1/2$, with every leverage
+score above the clamp ($\ell_i\ge\varepsilon^2$), the diagonal step
+multiplies $D$ by the row-normalization factor of the current polar factor
+$\operatorname{polar}(D(q)A)$, the diagonal point-mass corner (RowNorm), and
+the polar step is the dense one-sided corner (see [Aurora reuses two familiar Li
+corners](aurora-is-generalized-psgd.qmd#aurora-reuses-two-familiar-li-corners)).
+The released program, with clamping and a finite bfloat16 polar routine, is an
+inexact-oracle instance. Neither version is one Dynamic Li PSGD trajectory or
+an exact global solution of Aurora's joint alignment problem.
+
+| construction | strongest narrow claim | larger program |
+|---|---|---|
+| Compositional Muon | each exact full-rank half-split leg is a partner-targeted Li-criterion corner | momentum, product/head wiring, gauge, approximation, and scheduling |
+| Aurora | the row-normalization and polar pieces are Li corners | equal-leverage diagonal fit, constraint composition, budget, transpose, and application schedule |
+| Lau & Su's symmetry-compatible stack | row-norm and right-spectral updates are point-mass Li corners; the hybrid is one alternation sweep, not a criterion argmin | centering, an optional nuclear-norm scale, momentum, finite oracles, and the layerwise assignment |
+
+For Lau & Su's stack, the row-norm and right-spectral corners are over the diagonal and right-dense families; the hybrid is one sweep of a factor-wise whitening alternation on diag $\otimes$ dense, not that family's criterion argmin; and the symmetry group contains the family's invariance group.
+
+## Standard PSGD embeds by construction
+
+Take $\mathcal X=G$ to be a designated structured matrix group and $\mathcal K_t(z)=G$, write $P=Q^\top Q$, use Li's balanced
+criterion
+
+$$
+c(Q;h,v)=h^\top Q^\top Qh+v^\top(Q^\top Q)^{-1}v,
+$$
+
+and apply $\mathsf A(Q,g)=Q^\top Qg$. With the paper's group-specific relative/natural-gradient fitting update on its stated admissible domain, identity correction where that discrete update preserves feasibility, and the paper's ordering, this is the published PSGD construction, subject to the precise structure, nonsingularity, step-size, damping, and sampling assumptions in the chosen paper.
+
+The record was designed to contain this case, so the embedding holds by construction rather than as a result. The containment goes one way: the larger calculus also admits states and corrections that are not preconditioners and were not published by Li.
+
+## Translation state gives an EMA
+
+Now let the state group be the additive translation group $(\mathbb R^d,+)$
+and choose the squared tracking criterion
+
+$$
+c(m;g)=\lVert m-g\rVert_2^2.
+$$
+
+Its Euclidean gradient is $2(m-g)$.  A step of size $\mu/2$ is therefore
+
+$$
+m^+=m-\frac{\mu}{2}\,2(m-g)
+    =(1-\mu)m+\mu g.
+$$
+
+Putting $\mu=1-\beta$ gives the usual exponential moving average
+
+$$
+m_t=\beta m_{t-1}+(1-\beta)g_t.
+$$
+
+This is exact algebra.  Calling $m_t$ an estimator of a stationary mean needs
+assumptions on the gradient process.
+
+Muon often writes an unnormalized buffer.  Assume $0\le\beta<1$ for the
+normalization below:
+
+$$
+V_t=\beta V_{t-1}+g_t.
+$$
+
+If $m_0=(1-\beta)V_0$, then induction gives
+$m_t=(1-\beta)V_t$.  Hence the Nesterov-style direction used in the Muon
+write-up can be expressed as
+
+$$
+g_t+\beta V_t
+=g_t+\frac{\beta}{1-\beta}m_t.
+$$
+
+So the fitting rule is the squared-error EMA, while the application chart is
+
+$$
+\mathsf A_\beta(m,g)=g+\frac{\beta}{1-\beta}m.
+$$
+
+The coefficient in the application chart is not forced by the squared-error
+criterion.
+
+## Why translations are legitimate group state
+
+The definition does not require every state to be a group, but momentum is one: it has an exact additive-group and homogeneous-coordinate representation.
+
+In homogeneous coordinates, a translation is
+
+$$
+T(b)=
+\begin{bmatrix}
+I & b\\
+0 & 1
+\end{bmatrix},
+\qquad
+T(b)\begin{bmatrix}g\\1\end{bmatrix}
+=\begin{bmatrix}g+b\\1\end{bmatrix},
+\qquad
+T(b_1)T(b_2)=T(b_1+b_2).
+$$
+
+Choosing $b=\beta V_t$ makes the affine action exactly
+$g_t+\beta V_t$.
+
+There is historical continuity here, with a boundary.  Li 2018
+uses augmented features and sparse matrices with a last column to build a
+scaling-and-normalization Lie-group preconditioner, and explicitly describes
+batch normalization as a constrained instance of that construction.  The same
+paper also says that momentum and preconditioning can be combined.  It does
+**not**, however, derive the squared tracking criterion above or identify
+Nesterov momentum as its translation-state fit.  That criterion/application
+pair is the generalized-PSGD extension made here.
+
+## Batch normalization is a published constrained corner
+
+Unlike the momentum construction above, the BatchNorm connection is stated
+explicitly in Li (2018).  For an affine layer $y=\Theta\bar x$ with augmented
+input $\bar x=[x^\top,1]^\top$, Li uses a Kronecker factor
+$Q=Q_2\otimes Q_1$.  The scaling-and-normalization subgroup restricts $Q_1$
+to an invertible diagonal matrix and $Q_2$ to matrices whose only possible off-diagonal
+entries lie in the last column.  For two features, the ordinary centering and
+scaling map is represented in homogeneous coordinates by
+
+$$
+Q_2=
+\begin{bmatrix}
+1/\sigma_1&0&-m_1/\sigma_1\\
+0&1/\sigma_2&-m_2/\sigma_2\\
+0&0&1
+\end{bmatrix},
+\qquad
+Q_2\bar x=
+\begin{bmatrix}
+(x_1-m_1)/\sigma_1\\
+(x_2-m_2)/\sigma_2\\
+1
+\end{bmatrix}.
+$$
+
+These matrices form a subgroup: multiplication composes featurewise affine
+normalizations, and nonzero scales give an inverse of the same form.  Li's
+parameter transformation is
+
+$$
+\Theta'=Q_1^{-\top}\Theta Q_2^{-1},
+\qquad x'=Q_2\bar x,
+\qquad y'=Q_1^{-\top}y,
+$$
+
+under which the Kronecker-preconditioned parameter step becomes ordinary SGD
+in the transformed feature coordinates.  Section 6.4 then identifies BatchNorm
+with the constraint $Q_1=I$ and $Q_2$ in the feature-normalization subgroup.
+
+This establishes the feature-coordinate and affine-layer parameter-step view
+of Li's paper. It does not say that the engineering details of modern
+BatchNorm (mini-batch statistics, running averages, learned affine parameters,
+train/eval behavior) are generated by a Li fitting criterion. In Generalized
+PSGD terms, which are mine rather than Li's, per-batch moments are oracle
+outputs, running moments are tracking state, learned affine parameters are
+separate trainable state, centering and scaling form an application map, and
+train/eval behavior is part of $\Gamma$.
+
+## Manifold and feasibility corrections fit the calculus
+
+The broader record is useful where the standard Lie-group core is not the whole design. For a tentative tall parameter $W$, the Stiefel residual
+
+$$
+c_{\mathrm{St}}(W)=\frac14\lVert W^\top W-I\rVert_F^2
+$$
+
+has Euclidean gradient $W(W^\top W-I)$. One step of size $1/2$ gives the cubic map
+
+$$
+W^+=\frac12W(3I-W^\top W).
+$$
+
+This is a **local ambient correction component**. It is not an exact Stiefel retraction or projection. An exact polar projection, or the polar retraction at $X$ when applied to a tangent proposal, is a different $\mathsf C$ slot with a different cost and guarantee.
+
+The local label has a certificate. With $E=W^\top W-I$,
+
+$$
+E^+=-\frac34E^2+\frac14E^3.
+$$
+
+Hence, if $0<\lVert E\rVert_2<1$,
+
+$$
+\lVert E^+\rVert_2
+\le \frac{\lVert E\rVert_2(3+\lVert E\rVert_2)}4\,
+\lVert E\rVert_2
+<\lVert E\rVert_2.
+$$
+
+This is the same cubic as classical Newton--Schulz for the polar factor, which
+is the map Muon's iteration descends from.
+
+For full-column-rank tentative $W$, the nearest-Stiefel projection in Frobenius norm is $W(W^\top W)^{-1/2}$. The map $\operatorname{Retr}_X(\xi)=\operatorname{polar}(X+\xi)$ for $\xi\in T_X\mathrm{St}$ is the corresponding retraction; projection and retraction are not interchangeable names for an arbitrary ambient input.
+
+Likewise,
+
+$$
+c_{\mathrm{spec}}(W)=\frac12[\sigma_{\max}(W)-1]_+^2
+$$
+
+has, for a simple leading value $\sigma>1$ with pair $(u,v)$,
+
+$$
+\nabla c_{\mathrm{spec}}(W)=(\sigma-1)uv^\top.
+$$
+
+A unit Euclidean step clips that selected mode exactly. Clipping only the top mode, with the mode estimated by a few power iterations, is a **budgeted inexact-oracle component**; clipping every singular value above one (matrix clipping, `mclip`) is the exact Frobenius projection onto the spectral ball $\{W:\lVert W\rVert_2\le1\}$. The [streaming-SVD article](streaming-svd-vs-psgd.qmd) derives these distinctions and stress-tests their failure modes.
+
+The classification exposes the design choice: exact feasibility, proven local contraction, or a cheaper budgeted correction. Calling all three “projection” hides it.
+
+## Fixed points are not trajectories
+
+Let $G_t\in\mathbb R^{m\times n}$ with $m\le n$, and consider the one-sided criterion
+
+$$
+\mathbb E\,\operatorname{tr}(PGG^\top)+n\operatorname{tr}(P^{-1}).
+$$
+
+Three distinct comparisons recur in the Muon discussion:
+
+1. **Population whitening.** For full-rank covariance
+   $\Sigma=\mathbb E[GG^\top]\succ0$, the one-sided balanced criterion has
+   optimum $P_\mathrm{pop}=\sqrt n\,\Sigma^{-1/2}$.
+2. **Per-sample polar action.** For a full-row-rank realized matrix $G_t$,
+   the point-mass refit acts as
+   $\sqrt n(G_tG_t^\top)^{-1/2}G_t=\sqrt n\,\operatorname{polar}(G_t)$.
+3. **Online state.** Dynamic PSGD carries an estimate of the population target;
+   Muon restarts a per-sample polynomial map from the current momentum-adjusted
+   gradient.
+
+The population action $P_\mathrm{pop}G_t$ does not equal the per-sample point-mass action in general; they agree only under additional structure, including the literal point-mass case. The online state is a different recurrence from both.
+So Muon's exact polar direction is a point-mass, one-sided **fixed-point
+corner** of the fitting criterion. It is not the generic action of a population
+PSGD preconditioner, and this is not a trajectory-equivalence theorem.
+
+For rank-deficient $G$, the unregularized SPD criterion has no minimizer in
+null directions: its inverse-trace term decreases as the corresponding
+eigenvalues of $P$ grow.  A pseudoinverse polar action can be obtained as a
+regularized or range-restricted limit, but it is not an SPD optimizer of the
+original problem.
+
+## Exact polar versus practical Muon
+
+For a full-rank thin SVD $X=U\Sigma V^\top$, the exact polar factor is $UV^\top$.
+Classical cubic Newton--Schulz can converge to this factor after normalization
+under a spectral-domain condition.  Practical Muon instead applies a small,
+fixed number of a tuned quintic map with coefficients such as
+$(3.4445,-4.7750,2.0315)$, commonly in bfloat16.  That map is an inexpensive
+**approximation** to orthogonalization.  A finite tuned run is not algebraically
+equal to the exact polar factor or to the classical cubic recurrence.
+
+The classification map (the case-study posts give full tables):
+
+| Component | Classification |
+|---|---|
+| $P_tz_t$ with $P_t\succ0$ and $z_t$ stated | PSGD-form relative to the supplied signal ([near-vacuous alone](#psgd-form)) |
+| Li's balanced Newton/Fisher fitting on a designated group | Li-criterion corner |
+| Specified Li carried-state fitting law, initialization, and ordering | Dynamic PSGD |
+| Standard Li PSGD component | Exact historical core inside Generalized PSGD |
+| Translation-state squared-error fitting and its EMA | Generalized PSGD extension; not a published Li criterion |
+| BatchNorm's feature-coordinate action with $Q_1=I$ | Published constrained scaling-and-normalization corner in Li (2018) |
+| Exact point-mass whitening action, one-sided family | Scaled exact polar factor under full-rank assumptions |
+| Five tuned Muon polynomial steps | Practical approximation, not an equality claim |
+| One cubic Stiefel-residual step | Local auxiliary correction; not an exact retraction |
+| Exact full-rank Compositional Muon leg | Partner-targeted Li-criterion corner with $\Sigma_v=(W_{\rm partner}^\top W_{\rm partner})^{-1}$ |
+| Lau & Su's row-norm and right-spectral updates | Point-mass Li corners over the diagonal and right-dense families |
+| Lau & Su's hybrid update | One sweep of the factor-wise whitening alternation on diag $\otimes$ dense; not the minimizer of Li's criterion over the family |
+
+On the hybrid row: when the balanced point exists (e.g. rows in general position), the sweeps converge to the fixed point of psgd.py's Kronecker whitening fitter (KronWhiten, default `dQ="Q0.5EQ1.5"`, diagonal factor on the longer side and dense factor on the shorter), whose fixed point is mode whitening, i.e. the forward-KL (KL-Shampoo) Kronecker point; on the Aurora post's $6\times2$ counterexample it does not exist and the flow stalls. This factor-wise whiteness is not the minimizer of Li's criterion over the family, which `dQ="EQ"` fits instead.
+
+## What Lean checks
+
+[`PsgdProofs/GeneralizedPSGD.lean`](../lean-proofs/PsgdProofs/GeneralizedPSGD.lean)
+formalizes only the reusable algebra in this post: the increment formula and
+linear term of the squared tracking criterion, the equivalence of its gradient
+step with an EMA, the one-step identity relating normalized and unnormalized
+buffers (the all-$t$ statement follows by induction but is not mechanized),
+composition and affine-slice identities for translations, and the action
+identity producing $g+\beta V$.
+
+It does not formalize the typed record, arbitrary composition, attribution, stochastic convergence, practical Muon, or containment in Li's published criterion, and nothing in it implies that framework membership makes an optimizer better.
+
+## References
+
+- Xi-Lin Li. [*Preconditioned Stochastic Gradient Descent*](https://arxiv.org/abs/1512.04202). 2015.
+- Xi-Lin Li. [*Preconditioner on Matrix Lie Group for SGD*](https://arxiv.org/abs/1809.10232). 2018. See especially the matrix-Lie-group construction, Section 5.3 on scaling and normalization, Section 6.4 on batch normalization, and the discussion of combining momentum with a preconditioner.
+- Xi-Lin Li. [*Stochastic Hessian Fittings with Lie Groups*](https://arxiv.org/abs/2402.11858v5). 2024.
+- Keller Jordan et al. [*Muon: An optimizer for hidden layers in neural networks*](https://kellerjordan.github.io/posts/muon/). 2024.
+- T. T.-K. Lau and W. Su. [*Symmetry-Compatible Principle for Optimizer Design: Embeddings, LM Heads, SwiGLU MLPs, and MoE Routers*](https://arxiv.org/abs/2605.18106). arXiv:2605.18106, 2026.
+- Ben Keigwin et al. [*Towards Compositional Steepest Descent*](https://blog.tilderesearch.com/blog/compositional-muon). 2026.
+- Alec Dewulf et al. [*Aurora: A Leverage-Aware Optimizer for Rectangular Matrices*](https://blog.tilderesearch.com/blog/aurora). 2026.
+- Arun Jambulapati, Jonathan Li, and Kevin Tian. [*Radial Isotropic Position via an Implicit Newton's Method*](https://arxiv.org/abs/2504.05687). 2025.

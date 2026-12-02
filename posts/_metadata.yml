@@ -1,0 +1,7 @@
+format:
+  html:
+    include-in-header:
+      - text: |
+          <meta name="quarto:offset" content="../">
+google-scholar: true
+appendix-cite-as: [bibtex, display]

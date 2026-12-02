@@ -1,0 +1,416 @@
+---
+title: "Whitening Up to a Rotation: PCA, ZCA, Cholesky, ICA and Hadamard as PSGD Gauges"
+author: "HessianFree"
+date: "2026-12-02"
+description: "Li's whitening criterion fixes the preconditioner, the inverse square root of the gradient covariance, and leaves the factor Q free up to a rotation. Every classical whitening transform (ZCA, PCA, Cholesky, their correlation variants, ICA, CCA, Hadamard, DCT, and the cheap structured rotations used in orthogonal finetuning) is a choice of that rotation. Plain PSGD cannot see the choice. An elementwise second stage can, and after whitening it can only see fourth-order and higher structure."
+categories: ["Theory", "Shampoo & SOAP"]
+image: "../assets/images/whitening_rotations.png"
+image-alt: "Paired change in final loss from adding sign, Adam or clipping after each whitening rotation, under four noise models"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+    toc: true
+    toc-depth: 2
+citation:
+  id: "pooladzandi2026rotation"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The short version
+
+Li's whitening criterion, $c(P)=\mathbb E[g^\top Pg]+\operatorname{tr}(P^{-1})$, is minimised by $P=C^{-1/2}$ with $C=\mathbb E[gg^\top]$. PSGD stores a factor $Q$ with $P=Q^\top Q$, and $Q\mapsto RQ$ with $R$ orthogonal leaves $P$, the criterion and the step $Pg$ unchanged. So the criterion fixes the preconditioner and leaves an orthogonal gauge free. This post is a catalogue of that gauge.
+
+- **Every whitening transform is a gauge.** The five whitening matrices of Kessy, Lewin and Strimmer (2018), ZCA, ZCA-cor, PCA, PCA-cor and Cholesky, are $W=R\,C^{-1/2}$ for five different orthogonal $R$, and $Wg=R\,(Pg)$ is a rotation of PSGD's step. The $R$ of a PSGD factor is its polar factor, $Q=R\,P^{1/2}$: `psgd.py`'s Procrustes step drives it to $R=I$ (ZCA), the triangular `EQ` chart gives a Cholesky-type $R$ (not the same one as Kessy's Cholesky), and SOAP's eigenbasis is $R=U^\top$ (PCA). ICA, Hadamard, DCT, random, Kronecker per-mode, block, butterfly and Monarch rotations are further choices.
+- **Plain PSGD cannot see the gauge.** Proved in Lean, together with its Kronecker version.
+- **An elementwise second stage can.** SOAP, ARO, per-coordinate clipping and sign all apply a coordinatewise map after a rotation. Placed before whitening (SOAP), the rotation does second-order work, and Li's criterion restricted to "diagonal in basis $V$" selects the PCA basis. Placed after whitening, every frame has identity covariance, so Adam's population denominator is 1 in every gauge and only fourth-order and higher structure distinguishes frames.
+- **ICA and Hadamard are the two poles.** For independent sources mixed by an orthogonal matrix $M$, the coordinate kurtoses are $\kappa_4(z_i)=\sum_j M_{ij}^4\kappa_4(s_j)$; for sources with nonnegative excess kurtosis their total lies between $\tfrac1d\sum_j\kappa_4(s_j)$ and $\sum_j\kappa_4(s_j)$ (Lean). ICA attains the top; a Hadamard rotation applied to a source-aligned frame attains the bottom. ICA concentrates heavy tails onto coordinates; Hadamard spreads them evenly.
+- **Experiments.** On a 64-dimensional noisy quadratic, every rotation ties for plain PSGD, as it must. With independent heavy-tailed sources the ICA frame beats the PCA frame for sign on every one of 10 seeds (final loss 0.0475 ± 0.0103 against 0.0836 ± 0.0155 for Student-$t_3$ sources), and on a 16×16 matrix per-mode ICA with per-coordinate clipping is the only arm that beats plain Kronecker PSGD (0.1174 ± 0.0096 against 0.1449 ± 0.0172, 10/10 seeds). In the dense problem ICA-frame clipping only ties plain PSGD. With elliptical heavy tails all frames tie and the winner is rotation-equivariant global norm clipping (0.0256 ± 0.0035 against 0.0456 ± 0.0133). Under Gaussian noise all frames tie and nothing beats plain PSGD. Block, butterfly and Monarch rotations keep about a quarter of dense ICA's clipping gain at best and up to 45% of dense PCA's gain in the SOAP placement.
+
+## 1. The gauge
+
+Let $g\in\mathbb R^d$ be the gradient (or momentum) and $C=\mathbb E[gg^\top]\succ0$. Li's whitening criterion (Li, 2015/2018) with its second slot set to the identity is
+
+$$
+c(P)=\operatorname{tr}(PC)+\operatorname{tr}(P^{-1}),\qquad \nabla c=C-P^{-2},\qquad P^\star=C^{-1/2}.
+$$
+
+PSGD fits a factor $Q$ on a matrix Lie group with $P=Q^\top Q$ and steps along $-Pg$. For orthogonal $R$,
+
+$$
+(RQ)^\top(RQ)=Q^\top R^\top RQ=Q^\top Q,
+$$
+
+so $c$, $P$ and $Pg$ depend on $Q$ only through its orbit under $Q\mapsto RQ$. Conversely every invertible $Q$ with $Q^\top Q=P$ has the polar form
+
+$$
+Q=R\,P^{1/2},\qquad R=QP^{-1/2}\in O(d),
+$$
+
+and $R$ is the orthogonal polar factor of $Q$. The criterion's minimisers in $Q$ are the whole orbit $\{R\,C^{-1/4}:R\in O(d)\}$: one preconditioner, $O(d)$ worth of factors.
+
+**The step's frame.** At the corner, $u=Pg$ has $\mathbb E[uu^\top]=PCP=I$. Kessy et al. (2018) call $z=Wx$ a whitening of $x$ (covariance $\Sigma$) when $W\Sigma W^\top=I$, equivalently $W^\top W=\Sigma^{-1}$, and observe that every such $W$ is $R\,\Sigma^{-1/2}$ for an orthogonal $R$. Applied to the gradient,
+
+$$
+z=Wg=R\,C^{-1/2}g=R\,u .
+$$
+
+So every whitening of the gradient is a rotation of PSGD's step, and the rotation a PSGD factor carries is the same one: with $Q=RP^{1/2}$, the matrix $W=QP^{1/2}=RP$ satisfies $W^\top W=P^2=C^{-1}$. The gauge of the factor and the frame of the whitened step are one object. I write the step with an optional coordinatewise map $f$ in that frame as
+
+$$
+\Delta\theta=-\eta\,R^\top f(R\,Pg).
+$$
+
+With $f=\mathrm{id}$ this is $-\eta Pg$ for every $R$ (Lean: `gauge_identity_rule`).
+
+**The Kessy five in this language.** Write $C=U\Lambda U^\top$, $V=\operatorname{diag}(C)$, the correlation $\Psi=V^{-1/2}CV^{-1/2}=G\Theta G^\top$, and $L$ the lower Cholesky factor of $C^{-1}$. Then
+
+| whitening | $W$ | gauge $R=WC^{1/2}$ | Kessy et al.'s optimality property |
+|---|---|---|---|
+| ZCA (Mahalanobis) | $C^{-1/2}$ | $I$ | maximal cross-covariance between $z_i$ and $x_i$: whitened variable closest to the original in mean square |
+| ZCA-cor | $\Psi^{-1/2}V^{-1/2}$ | $\Psi^{-1/2}V^{-1/2}C^{1/2}$ | maximal cross-correlation between $z_i$ and $x_i$ |
+| PCA | $\Lambda^{-1/2}U^\top$ | $U^\top$ | maximal compression of the cross-covariance into the leading components |
+| PCA-cor | $\Theta^{-1/2}G^\top V^{-1/2}$ | $\Theta^{-1/2}G^\top V^{-1/2}C^{1/2}$ | maximal compression of the cross-correlation |
+| Cholesky | $L^\top$ | $L^\top C^{1/2}$ | the triangular whitening (positive diagonal) |
+
+All five satisfy $W^\top W=C^{-1}$ and give orthogonal $R$ to $10^{-13}$ (G3). ZCA-cor differs from ZCA whenever the variances $\operatorname{diag}(C)$ are unequal.
+
+**PSGD's charts pick gauges.** `psgd.py`'s default chart `Q0.5EQ1.5` follows each multiplicative step with `procrustes_step`, which rotates $Q$ toward the solution of $\min_U\lVert UQ-I\rVert_F$ over orthogonal $U$. When $\det Q>0$ its minimiser makes $UQ$ symmetric positive definite (the docstring notes that rotations cannot fix a negative determinant), so the step drives $R\to I$: the ZCA gauge. In float64, 200 Procrustes steps from a rotated start make $Q$ symmetric to rounding and land on $P^{1/2}$ to $9\times10^{-5}$ (G4; the step's second-order exponential approximation moves $P$ by $2\times10^{-4}$ relative). This matches Kessy's ZCA criterion in its maximiser rather than its objective: Procrustes maximises $\operatorname{tr}(RP^{1/2})$, Kessy's cross-covariance criterion maximises $\operatorname{tr}(RC^{1/2})$, and $\operatorname{tr}(W)=\operatorname{tr}(RP)$ (G3e) is a third such trace; $\operatorname{tr}(RM)$ over $O(d)$ peaks at $R=I$ for every positive definite $M$, so all three pick ZCA. The `QUAD` chart keeps $Q$ symmetric, so it also sits at $R=I$. Li's original Lie-group chart (`dQ="EQ"`) keeps $Q$ upper triangular, so $Q$ is the Cholesky factor of $P$ and $R=Q P^{-1/2}$. That is not Kessy's Cholesky gauge, which is the triangular factor of $P^2=C^{-1}$; the two rotations differ by 0.31 entrywise on the test matrix (G3c). ZCA and PCA agree at both levels because $P$ and $P^2$ share eigenvectors. The dense `QEQ` chart leaves $R$ wherever the dynamics put it.
+
+## 2. Plain PSGD cannot see the gauge
+
+The Lean file [`WhiteningGauge.lean`](../lean-proofs/PsgdProofs/WhiteningGauge.lean) proves, for any real square $R$ with $R^\top R=I$:
+
+- `gauge_gram`: $(RQ)^\top(RQ)=Q^\top Q$;
+- `gauge_criterion`: $\operatorname{tr}((RQ)^\top(RQ)C)+\operatorname{tr}(((RQ)^\top(RQ))^{-1})$ equals the same expression in $Q$;
+- `gauge_precond_mulVec`: the step $Pg$ is unchanged;
+- `gauge_identity_rule`: $R^\top\operatorname{id}(R\,Pg)=Pg$;
+- `kronecker_orthogonal`, `kronecker_gauge_gram`: $R\otimes S$ is orthogonal and $(RQ_L\otimes SQ_R)^\top(RQ_L\otimes SQ_R)=(Q_L\otimes Q_R)^\top(Q_L\otimes Q_R)$.
+
+Anything linear after $Pg$, such as momentum, weight decay or a global learning-rate schedule, inherits the invariance. So does any rotation-equivariant map, $f(Ru)=Rf(u)$, for example global norm clipping $u\mapsto u\min(1,\tau/\lVert u\rVert)$. Per-coordinate clipping, sign and Adam's denominator are not equivariant, and for them the gauge is a real choice.
+
+## 3. Where the rotation does second-order work, and where it cannot
+
+There are two places to put a coordinatewise rule.
+
+**Before whitening (SOAP's placement).** SOAP (Vyas et al., 2024) and KL-SOAP (Khona et al., 2026) apply Adam to $V^\top g$ for an orthogonal basis $V$ and rotate back. At population level, without momentum or $\epsilon$, the step is $V\operatorname{diag}(V^\top CV)^{-1/2}V^\top g$. Restrict Li's criterion to $P=VDV^\top$ with $D$ diagonal. Then
+
+$$
+c(VDV^\top)=\sum_i\Big(D_{ii}\,a_i+\frac1{D_{ii}}\Big),\quad a=\operatorname{diag}(V^\top CV),\qquad
+D^\star_{ii}=a_i^{-1/2},\quad c^\star(V)=2\sum_i\sqrt{a_i},
+$$
+
+the [diagonal-between-the-factors](diagonal-between-the-triangles.qmd) decoupling with $Q=V^\top$. Adam's population denominator is the criterion-optimal diagonal for the basis $V$. Over bases, $a$ is majorised by the eigenvalues of $C$ (Schur–Horn) and $\sum_i\sqrt{a_i}$ is Schur-concave, so $c^\star(V)$ is minimised exactly when $V$ diagonalises $C$, where it equals $c(C^{-1/2})$. In this placement the rotation carries second-order information and PCA is the criterion's choice (G5a, G5d, G5e). A basis that is not the eigenbasis leaves a whitening gap that the diagonal cannot close.
+
+**After whitening.** Put the rule on $z=R\,Pg$. At the corner,
+
+$$
+\mathbb E[zz^\top]=R\,PCP\,R^\top=I\quad\text{for every orthogonal }R,
+$$
+
+so every coordinate has unit second moment in every frame (Lean: `gauge_whitened_cov`, `gauge_whitened_second_moment`). Adam's population denominator is the all-ones vector whatever $R$ is, and a "PCA basis of the whitened step" does not exist: every basis is an eigenbasis of $I$. Second-order adaptivity after whitening learns nothing about the gauge. What can differ between frames is the rest of the distribution of $z$: its fourth and higher cumulants, its tails, and how the signal $\mathbb E[z]$ aligns with the axes. A finite-window Adam sees fourth moments through its own estimation noise, $\operatorname{Var}(\hat v_i)\approx\tfrac{1-\beta_2}{1+\beta_2}(\mathbb E z_i^4-1)$, but not through its mean.
+
+There is one more case worth isolating. If the whitened noise is spherically symmetric (Gaussian, or any elliptical law such as a multivariate Student-$t$), then $Rz$ has the same law as $z$ for every $R$, so no frame is distinguished by the noise at all. Heavy tails are not enough. A preferred frame needs noise that is not rotation-invariant after whitening, and the cleanest such case is independent components.
+
+## 4. Fourth order: ICA and the Hadamard pole
+
+Suppose the whitened noise is $u=Os$ with $O$ orthogonal and $s$ a vector of independent unit-variance sources. (After whitening the mixing must be orthogonal; for $g$-noise $As$ it is $O=C^{-1/2}A$ when $C=AA^\top$.) In the frame $R$ the coordinates are $z=Ms$ with $M=RO$ orthogonal, and since cumulants of independent sums add,
+
+$$
+\kappa_4(z_i)=\sum_jM_{ij}^4\,\kappa_4(s_j).
+$$
+
+Each column of $M$ is a unit vector, so $\tfrac1d\le\sum_iM_{ij}^4\le1$. For nonnegative source kurtoses this gives
+
+$$
+\tfrac1d\sum_j\kappa_4(s_j)\;\le\;\sum_i\kappa_4(z_i)\;\le\;\sum_j\kappa_4(s_j),
+$$
+
+with the upper bound attained when $M$ is a signed permutation (only then, if every $\kappa_4(s_j)>0$), that is when $R=O^\top$ up to signs and order, and the lower bound attained by any flat-modulus $M$ with $M_{ij}^2=1/d$ (Lean: `column_fourth_le_one`, `one_le_card_mul_column_fourth`, `total_kurtosis_le`, `total_kurtosis_ge`, `flat_column_fourth`; the cumulant identity is checked by Monte Carlo in G6e). This is a form of Comon's (1994) fourth-cumulant contrast for ICA, read as a gauge-fixing criterion. Two consequences:
+
+- **ICA is the gauge that maximises coordinate non-Gaussianity.** FastICA (Hyvärinen and Oja, 1997, 2000) maximises an approximation of negentropy $\sum_iJ(z_i)$ over orthogonal $R$ applied to whitened data. Because $\log\lvert\det R\rvert=0$, the mutual information is $I(z)=\sum_iH(z_i)-H(u)$, so maximising $\sum_iJ(z_i)$ is the same as minimising the dependence between coordinates (Bell and Sejnowski, 1995, give the infomax form). In PSGD terms: Li's criterion fixes $P$ from second moments; an ICA contrast fixes $R$ from fourth-order and higher statistics, and the two problems separate because the criterion is blind to $R$. JADE (Cardoso and Souloumiac, 1993) does the same with joint diagonalisation of fourth-order cumulant matrices, at a cost that grows like $d^4$ in the statistics; I did not run it.
+- **Hadamard is the opposite pole, relative to a source-aligned frame.** If the current frame is already aligned with the sources ($O$ a signed permutation, as when outliers live in fixed channels), applying a normalised Hadamard matrix makes $M$ flat-modulus and attains the lower bound: each source's tail is spread evenly over all $d$ coordinates, and every coordinate is close to Gaussian. This is the regime where a fixed fast transform equalizes coordinates. If the frame is already mixed, Hadamard is just another mixing rotation: for a Haar-random $M$, $\mathbb E\sum_iM_{ij}^4=3/(d+2)$, already within a factor of three of the minimum $1/d$.
+
+**When should independence help an elementwise rule?** Per-coordinate clipping and sign are coordinatewise M-estimators of the signal $\mathbb E[z]$. If the noise coordinates are independent and heavy-tailed, coordinatewise robust estimation is the right shape: each coordinate's outliers are its own. In a mixed frame each coordinate is a weighted sum of many sources, its kurtosis drops by the factor $\sum_jM_{ij}^4$, and clipping has fewer genuine outliers to remove while still biasing the signal. That is a heuristic, not a theorem: I do not have a bound that ranks frames by optimisation error, and the signal's orientation in the frame also matters. The experiments below test it.
+
+## 5. CCA: the two-stream analogue
+
+With Newton pairs $(v,h)$, $h=Hv+\varepsilon$, Li's Newton criterion $\mathbb E[h^\top Ph]+\mathbb E[v^\top P^{-1}v]$ is minimised where $PC_{hh}P=C_{vv}$, and again depends on $Q$ only through $P$. Canonical correlation analysis whitens both streams and takes the SVD of the whitened cross-covariance, $C_{hh}^{-1/2}C_{hv}C_{vv}^{-1/2}=U_c\operatorname{diag}(\rho)V_c^\top$. For isotropic probes $C_{vv}=I$ and isotropic HVP noise $C_{\varepsilon\varepsilon}=\sigma^2I$ the algebra is clean (G8a–b):
+
+$$
+\rho_i=\frac{\lvert\lambda_i\rvert}{\sqrt{\lambda_i^2+\sigma^2}},\qquad U_c=\text{eigenbasis of }H .
+$$
+
+The canonical correlations are the per-direction signal-to-noise ratios of the pairs, and the canonical basis is $H$'s eigenbasis (unique when the $\lvert\lambda_i\rvert$ are distinct). Li's criterion uses $C_{hh}$ and $C_{vv}$ only, never $C_{hv}$, so it cannot see $\rho$. With exact pairs every $\rho_i=1$ and the canonical basis is undetermined (G8c): the Newton analogue of "whitened second moments carry no gauge information". Where CCA could help is a per-direction damping or trust weight set by $\rho_i$, a two-stream statistic the current criterion discards. I did not test that here.
+
+## 6. The catalogue
+
+The table is the post's centrepiece. "Plain PSGD" asks whether the choice changes the step $Pg$; "elementwise stage" asks whether it changes $R^\top f(RPg)$ for a non-equivariant $f$. Costs are for a $d$-dimensional block, refresh cost then per-step application cost.
+
+| transform | gauge $R$ (or map) | statistic used | cost (refresh; apply) | where it appears | plain PSGD | elementwise stage |
+|---|---|---|---|---|---|---|
+| ZCA | $I$ | $C$ | $d^3$ eig; $d^2$ | `psgd.py` default chart via `procrustes_step`, QUAD chart; Muon's polar factor | invisible | yes |
+| ZCA-cor | $\Psi^{-1/2}V^{-1/2}C^{1/2}$ | $C$, $\operatorname{diag}C$ | $d^3$; $d^2$ | diagonal standardisation followed by symmetric whitening | invisible | yes |
+| PCA / KLT | $U^\top$ | $C$ | $d^3$ eig, or one QR power step; $d^2$ | SOAP, KL-SOAP, Shampoo's eigenbasis; Pooladzandi and Li (2024, App. H.3) | invisible | yes; the criterion's choice before whitening |
+| PCA-cor | $\Theta^{-1/2}G^\top V^{-1/2}C^{1/2}$ | $C$, $\operatorname{diag}C$ | $d^3$; $d^2$ | eigenbasis after standardisation | invisible | yes |
+| Cholesky (Kessy) | $L^\top C^{1/2}$, $LL^\top=C^{-1}$ | $C$ | $d^3/3$; $d^2/2$ | triangular whitening of $C^{-1}$ | invisible | yes |
+| triangular $Q$ | $QP^{-1/2}$, $Q^\top Q=P$ upper triangular | $C$ | $d^3/3$; $d^2/2$ | Li's original Lie-group chart, `dQ="EQ"` | invisible | yes |
+| ICA | maximises $\sum_iJ(z_i)$ over $O(d)$ | fourth-order or negentropy, on whitened samples | FastICA: iterations $\times Nd^2$; $d^2$ | not a standard optimizer component | invisible | the only gauge chosen by non-Gaussian structure |
+| JADE | joint diagonaliser of 4th-cumulant matrices | fourth-order cumulants | grows like $d^4$; $d^2$ | not run here | invisible | as ICA |
+| CCA | canonical bases of two whitened streams | $C_{hh},C_{vv},C_{hv}$ | $d^3$; $d^2$ | Newton pairs $(v,h)$; canonical correlations = per-direction SNR | invisible | yes; Li's criterion ignores $C_{hv}$ |
+| polar / Procrustes | ZCA of one sample; ARO's QR-Procrustes step | one sample; $f$ itself (ARO) | Newton–Schulz or QR; $d^2$ | Muon; ARO | invisible (Muon: no separate $f$) | ARO couples $R$ to $f$ |
+| Hadamard | $H_d/\sqrt d$ | none | 0; $d\log_2d$ | fast transforms; flattens per-coordinate kurtosis | invisible | yes |
+| DCT / Fourier | orthonormal DCT-II | none | 0; $d\log d$ | compression | invisible | yes |
+| random orthogonal | Haar | none | $d^3$ once; $d^2$ | random projections, sketching | invisible | yes |
+| Kronecker per mode | $R_L\otimes R_R$ | per-mode $C_L,C_R$ (PCA = HOSVD), per-mode 4th order (multilinear ICA) | $m^3+n^3$; $(m+n)mn$ | Shampoo, SOAP, KL-SOAP, PSGD Kron; two-sided weight transforms $UWT^{-1}$ | invisible | yes, within the Kronecker subgroup |
+| block-diagonal | $\operatorname{blockdiag}(Q_k)$, $Q_k\in O(b)$ | per block | $Kb^3$; $b$ per element | block-wise rotations in orthogonal finetuning | invisible | yes, mixing within blocks only |
+| BOFT | $m$ block stages with butterfly permutations | fitted | $mb$ per element | orthogonal finetuning (Liu et al., 2023) | invisible | yes |
+| Monarch | $B_2\Pi B_1$, orthogonal blocks | fitted | $2\sqrt d$ per element | structured layers (Dao et al., 2022) | invisible | yes |
+| Givens / Householder products | $k$ plane rotations or reflections | fitted | $k$ or $kd$ per vector | parameterisations of learned rotations (Cayley maps are the common alternative) | invisible | yes |
+| low-rank + diagonal | $Q=(I+UV^\top)\operatorname{diag}(\delta)$ | $C$ through Li's fit | $rd$ per step | Li's LRA group (`psgd.py`) | not a free gauge: the group fixes $R=\operatorname{polar}(Q)$ | depends on the fitted $Q$ |
+| diagonal / Jacobi | $\operatorname{diag}(C)^{-1/2}$, not a rotation | $\operatorname{diag}C$ | $d$; $d$ | Adam's corner; per-channel rescaling | changes $P$ (standardisation, not sphering) | no rotational freedom |
+| nonlinear (flows) | invertible nonlinear map | full density | model-dependent | out of scope | not applicable | not applicable |
+
+Three entries need a sentence each.
+
+**Polar and Procrustes.** For a single sample the second-moment matrix is $GG^\top$ and its ZCA whitening of $G$ is $(GG^\top)^{-1/2}G=UV^\top$, the polar factor (G9). That is Muon's point-mass corner of the whitening criterion ([Muon post](muon-is-psgd.qmd)). ARO (Gong et al., 2026) chooses its rotation by a Procrustes-type problem, $R_t=\operatorname{QR}(M_tf(R_{t-1}^\top M_t)^\top)$, which couples $R$ to the base rule $f$; it acts on the unwhitened momentum, so its rotation does second-order work as well ([ARO post](aro-is-psgd.qmd)). Of all the gauge-fixing rules here it is the only one that looks at $f$.
+
+**Kronecker per-mode rotations.** This section uses the row-major convention $\operatorname{vec}(AGB^\top)=(A\otimes B)\operatorname{vec}(G)$; with column stacking every Kronecker product below swaps its factors. For a matrix gradient $G\in\mathbb R^{m\times n}$ with $Q=Q_L\otimes Q_R$, the gauges are $R_L\otimes R_R$, a subgroup of dimension $\binom m2+\binom n2$ inside $O(mn)$ (Lean: `kronecker_orthogonal`). Per-mode PCA gives the factor bases of the higher-order SVD (De Lathauwer, De Moor and Vandewalle, 2000), the basis SOAP and KL-SOAP track; per-mode ICA is multilinear ICA (Vasilescu and Terzopoulos, 2005). A Kronecker gauge cannot represent a generic rotation of $\operatorname{vec}(G)$, so per-mode ICA can only unmix sources whose mixing is itself Kronecker. Two-sided weight transforms $W'=UWT^{-1}$ with orthogonal $U$ (on rows) and $T$ (on columns) are exactly this pair: with $x'=Tx$ the layer computes $W'x'=UWx$, and the gradient transforms as $G\mapsto UGT^\top$, which is the per-mode gauge $(R_L,R_R)=(U,T)$ acting on $\operatorname{vec}(G)$ as $U\otimes T$.
+
+**Diagonal scaling is not a gauge.** The diagonal group has no rotational freedom (its only orthogonal elements are sign flips). The criterion's minimiser over diagonal $P$ is $\operatorname{diag}(C)^{-1/2}$, Adam's corner ([RMNP post](rmnp-is-psgd.qmd)): standardisation rather than sphering. Nonlinear whitening (normalising flows, Gaussianisation) is outside the linear gauge picture and out of scope here.
+
+## 7. Cheap rotations: block, butterfly and Monarch
+
+A dense rotation costs $d$ multiply-adds per element. Three structured orthogonal families used for weight transforms trade that for expressiveness.
+
+- **Block-diagonal**, $\operatorname{blockdiag}(Q_1,\dots,Q_K)$ with $Q_k\in O(b)$: a coordinate mixes only within its block. $b$ multiply-adds per element, $K\binom b2$ angles.
+- **BOFT** (Liu et al., 2023): products of $m$ block-orthogonal stages with butterfly permutations between them, each block in Cayley form $Q_0\operatorname{cay}(A)$, $\operatorname{cay}(A)=(I-A)^{-1}(I+A)$ with $A$ skew. $mb$ multiply-adds per element; in the simplified butterfly used in §8, blocks of size $b$ need $\log_2(d/b)+1$ stages for every output to reach every input.
+- **Monarch** (Dao et al., 2022): two block-diagonal stages around a stride permutation, $B_2\,\Pi\,B_1$. With $b=\sqrt d$ every output reaches every input at $2b$ multiply-adds per element instead of $d$. Orthogonal blocks give an orthogonal Monarch matrix.
+
+SOAP and ARO rotate and then apply Adam or sign; orthogonal finetuning learns a rotation and keeps the coordinatewise structure of the weights. In every case the rotation exists to make a coordinatewise operation act in a better basis. PSGD's whitening criterion fixes the scale part $P$ and leaves exactly this rotation free, so a structured rotation is a structured choice of gauge.
+
+The experiment in §8 measures how much of a dense rotation these structures keep.
+
+## 8. Experiments
+
+**Problem.** A noisy quadratic with Fisher equal to Hessian: loss $\tfrac12e^\top He$, gradient $g=He+As$, $H=AA^\top$, $A=U\operatorname{diag}(\sqrt\lambda)V^\top$ with Haar-random $U$, $V$ and $\lambda$ log-spaced over $[1,100]$, $d=64$. The covariance $C\approx AA^\top$ carries no information about $V$, so the whitened noise is $Os$ with $O=C^{-1/2}A\approx UV^\top$, a generic rotation of the sources. Four source laws, all unit variance: Gaussian; an elliptical multivariate $t_3$ (one shared scale, no independent components); independent Laplace (excess kurtosis 3); independent Student-$t_3$.
+
+**Pipeline.** $C$ is the sample covariance of 2000 gradients at the start point, $P=C^{-1/2}$, and each gauge $R$ is computed from $C$ (Kessy's five, the EQ-chart triangle) or from the whitened window (FastICA, logcosh contrast, `scikit-learn`), or fixed (Hadamard, orthonormal DCT-II, Haar-random); "ICA oracle" is the true unmixing $\operatorname{polar}((PA)^\top)$. Each step is $\theta\leftarrow\theta-\eta_t\,R^\top f(R\,Pg)$ with $\eta_t=\eta(1-t/T)$, $T=2000$, and $f\in\{$none, sign, Adam with $\beta_1=0,\beta_2=0.99$, clip at $\pm\tau\}$. The step $\eta$ (29 values from $10^{-3.5}$ to 1) and $\tau\in\{0.5,1,2,3,4,6\}$ are tuned on 4 seeds and every arm is reported on 10 fresh seeds as final loss mean ± sd; all step choices are interior, and thresholds chosen at an end of the $\tau$ grid are noted where they occur. Arms with the same seed share the problem and the noise draws, so differences are paired. Script: [`exp_whitening_rotations.py`](../src/implementations/exp_whitening_rotations.py); numbers: [`whitening_rotations.json`](../assets/images/whitening_rotations.json).
+
+![Figure 1. Paired change in log final loss from adding sign, Adam or per-coordinate clipping after each gauge, relative to plain PSGD in the same seed (mean ± sd over 10 seeds). Left of the red line beats plain PSGD.](../assets/images/whitening_rotations.png){fig-alt="Four dot plots, one per noise model, of the paired log loss ratio for sign, Adam and clip after eleven rotations; clip sits at zero except under elliptical noise where all frames are left of zero, and sign is near zero only in the ICA frames for independent sources"}
+
+**Plain PSGD.** Identical in every gauge, to the printed digits, in all four regimes: 0.0471 ± 0.0093 (Gaussian), 0.0456 ± 0.0133 (elliptical), 0.0398 ± 0.0069 (Laplace), 0.0368 ± 0.0038 ($t_3$).
+
+**Sign after the rotation** (final loss; plain PSGD for reference in the first row):
+
+| gauge | Gaussian | elliptical $t_3$ | independent Laplace | independent $t_3$ |
+|---|---|---|---|---|
+| plain PSGD (no rule) | 0.0471 ± 0.0093 | 0.0456 ± 0.0133 | 0.0398 ± 0.0069 | 0.0368 ± 0.0038 |
+| ZCA | 0.0950 ± 0.0234 | 0.0485 ± 0.0078 | 0.0880 ± 0.0157 | 0.0793 ± 0.0149 |
+| ZCA-cor | 0.0966 ± 0.0259 | 0.0450 ± 0.0112 | 0.0921 ± 0.0184 | 0.0795 ± 0.0179 |
+| PCA | 0.1188 ± 0.0933 | 0.1718 ± 0.4089 | 0.0934 ± 0.0329 | 0.0836 ± 0.0155 |
+| PCA-cor | 0.0967 ± 0.0214 | 0.0519 ± 0.0306 | 0.0926 ± 0.0118 | 0.0704 ± 0.0091 |
+| Cholesky (Kessy) | 0.0964 ± 0.0165 | 0.1063 ± 0.1673 | 0.0831 ± 0.0124 | 0.0833 ± 0.0162 |
+| triangular $Q$ (EQ) | 0.0977 ± 0.0191 | 0.0768 ± 0.0981 | 0.0874 ± 0.0151 | 0.1143 ± 0.1420 |
+| ICA (FastICA) | 0.0891 ± 0.0142 | 0.0531 ± 0.0107 | **0.0447 ± 0.0084** | **0.0475 ± 0.0103** |
+| ICA oracle | 0.1012 ± 0.0229 | 0.0512 ± 0.0091 | 0.0395 ± 0.0095 | 0.0455 ± 0.0081 |
+| Hadamard | 0.0934 ± 0.0319 | 0.0471 ± 0.0108 | 0.0933 ± 0.0259 | 0.0838 ± 0.0318 |
+| DCT | 0.0961 ± 0.0211 | 0.0499 ± 0.0127 | 0.0916 ± 0.0229 | 0.0774 ± 0.0181 |
+| random | 0.1075 ± 0.0189 | 0.0551 ± 0.0099 | 0.0883 ± 0.0111 | 0.0684 ± 0.0143 |
+
+**Per-coordinate clipping after the rotation:**
+
+| gauge | Gaussian | elliptical $t_3$ | independent Laplace | independent $t_3$ |
+|---|---|---|---|---|
+| ZCA | 0.0471 ± 0.0093 | 0.0354 ± 0.0051 | 0.0421 ± 0.0081 | 0.0391 ± 0.0062 |
+| ZCA-cor | 0.0471 ± 0.0093 | 0.0356 ± 0.0052 | 0.0421 ± 0.0081 | 0.0391 ± 0.0062 |
+| PCA | 0.0471 ± 0.0092 | 0.0359 ± 0.0055 | 0.0410 ± 0.0075 | 0.0388 ± 0.0036 |
+| PCA-cor | 0.0472 ± 0.0093 | 0.0358 ± 0.0060 | 0.0416 ± 0.0080 | 0.0384 ± 0.0044 |
+| Cholesky (Kessy) | 0.0470 ± 0.0091 | 0.0371 ± 0.0097 | 0.0432 ± 0.0085 | 0.0390 ± 0.0062 |
+| triangular $Q$ (EQ) | 0.0470 ± 0.0092 | 0.0359 ± 0.0057 | 0.0422 ± 0.0081 | 0.0391 ± 0.0061 |
+| ICA (FastICA) | 0.0472 ± 0.0094 | 0.0353 ± 0.0055 | 0.0418 ± 0.0075 | **0.0347 ± 0.0073** |
+| ICA oracle | 0.0472 ± 0.0093 | 0.0352 ± 0.0058 | **0.0363 ± 0.0057** | 0.0398 ± 0.0169 |
+| Hadamard | 0.0471 ± 0.0092 | 0.0355 ± 0.0057 | 0.0429 ± 0.0082 | 0.0401 ± 0.0068 |
+| DCT | 0.0471 ± 0.0092 | 0.0347 ± 0.0053 | 0.0420 ± 0.0081 | 0.0388 ± 0.0061 |
+| random | 0.0471 ± 0.0093 | 0.0351 ± 0.0057 | 0.0436 ± 0.0066 | 0.0389 ± 0.0063 |
+| global norm clipping (any gauge) | 0.0472 ± 0.0093 | **0.0256 ± 0.0035** | 0.0421 ± 0.0080 | 0.0385 ± 0.0059 |
+
+What the tables say, regime by regime.
+
+- **Gaussian.** Every gauge ties for clipping, and the tuner switches clipping off: it picks the largest threshold, $\tau=6$, in every frame. Sign and Adam lose to plain PSGD in every frame and every seed. Nothing is gained by choosing a gauge, as §3 predicts.
+- **Elliptical $t_3$.** Heavy tails without independent components. Per-coordinate clipping now helps in every frame by about the same amount (paired against plain PSGD between $-0.0085$ and $-0.0109$, winning on 7 to 10 seeds per frame, all at $\tau=2$), and the frames tie with each other, as the rotation invariance of a spherical law predicts. The better tool here is the rotation-equivariant one: global norm clipping reaches 0.0256 ± 0.0035, ahead of plain PSGD by $-0.0200 \pm 0.0132$ and of per-coordinate clipping in the ZCA frame by $-0.0098 \pm 0.0031$, on all 10 seeds.
+- **Independent sources.** Here the gauge matters. For sign, the ICA frame beats the PCA frame on every seed, by $-0.0487 \pm 0.0346$ (Laplace) and $-0.0361 \pm 0.0217$ ($t_3$), and is 33% to 58% below every second-order gauge. It still does not beat plain PSGD ($+0.0107 \pm 0.0085$ on $t_3$; with the oracle unmixing on Laplace it ties, $-0.0004 \pm 0.0115$). For clipping the gain is smaller. With $t_3$ sources the two ICA frames are the only ones where the tuner keeps clipping on ($\tau=1$, against $\tau\ge3$ elsewhere) and it gives the best dense number, 0.0347 ± 0.0073, but against plain PSGD that is $-0.0022 \pm 0.0053$ (6/10 seeds) and against the PCA frame $-0.0041 \pm 0.0057$ (7/10): a tie within seed noise. With Laplace sources the estimated ICA frame gives nothing ($+0.0009 \pm 0.0035$ against PCA) and only the exact unmixing helps ($-0.0047 \pm 0.0101$, 7/10), at $\tau=0.5$, the smallest threshold on the grid, so its optimum may lie below the grid.
+- **Adam with $\beta_1=0$** is worse than plain PSGD in every arm and on every seed (0.062–0.078 against 0.037–0.047): after whitening its denominator has population value 1 in every frame and only adds estimation noise. The ICA frame is slightly better than PCA for it on $t_3$ ($-0.0048 \pm 0.0082$, 7/10), the fourth-moment effect of §3, too small to matter.
+- **The PCA frame is fragile for sign.** It has the largest spread in three of the four regimes (0.1718 ± 0.4089 under elliptical noise, from one diverging seed; under independent $t_3$ the triangular-$Q$ and Hadamard frames spread more). One reading: in the PCA frame each coordinate carries one eigendirection of the residual curvature $PH=H^{1/2}$, and a sign step has the same size on every coordinate, so it cannot adapt to that curvature; in a mixed frame each coordinate averages several. I have not tested this beyond noting the pattern, and the Kronecker run below shows it more strongly.
+
+**The kurtosis bounds, measured.** With Laplace sources ($\kappa_4=3$), the out-of-sample mean coordinate excess kurtosis is 0.13–0.14 in every second-order frame and in Hadamard, DCT and random frames, which is the Haar prediction $3\cdot3/(d+2)=0.136$; 2.72 in the FastICA frame and 2.94 with the oracle, against the maximum 3; and 0.06 after a Hadamard rotation of the FastICA frame, against the minimum $3/64=0.047$. The second-order gauges are all "generic rotations" of the sources, which is why they tie.
+
+**Kronecker per-mode gauges.** A 16×16 matrix parameter with loss $\tfrac12\operatorname{tr}(E^\top H_LEH_R)$, gradient noise $A_LSA_R^\top$, $H_L=A_LA_L^\top$, $H_R=A_RA_R^\top$ (each spectrum over $[1,10]$), and $S$ with i.i.d. Gaussian or $t_3$ entries. $P_L,P_R$ are the inverse square roots of the per-mode covariances from 1000 calibration gradients, rescaled to unit whitened variance. Gauges: ZCA ($I\otimes I$), per-mode PCA, per-mode ICA (alternating FastICA: left rotation from the columns, right rotation from the rows, two sweeps), FastICA on $\operatorname{vec}$ of the whole matrix (256 dimensions), $H_{16}\otimes H_{16}$, and random⊗random. Same rules and tuning.
+
+| gauge | Gaussian: sign | Gaussian: clip | $t_3$: sign | $t_3$: clip | recovery ($t_3$) |
+|---|---|---|---|---|---|
+| plain Kronecker PSGD | 0.1587 ± 0.0159 | | 0.1449 ± 0.0172 | | |
+| ZCA | 0.3894 ± 0.0382 | 0.1638 ± 0.0170 | 0.3121 ± 0.0283 | 0.1476 ± 0.0157 | 0.282 |
+| per-mode PCA | 4.4464 ± 12.0691 | 0.1591 ± 0.0161 | 5.9835 ± 14.9743 | 0.1437 ± 0.0167 | 0.281 |
+| per-mode ICA | 0.3807 ± 0.0246 | 0.1622 ± 0.0172 | 0.1772 ± 0.0137 | **0.1174 ± 0.0096** | 0.999 |
+| full ICA on $\operatorname{vec}$ | 0.3824 ± 0.0356 | 0.1634 ± 0.0168 | 0.3884 ± 0.2314 | 0.1481 ± 0.0168 | 0.223 |
+| Hadamard ⊗ Hadamard | 0.3893 ± 0.0235 | 0.1634 ± 0.0172 | 0.3322 ± 0.0187 | 0.1477 ± 0.0152 | 0.279 |
+| random ⊗ random | 0.3667 ± 0.0570 | 0.1630 ± 0.0181 | 0.3287 ± 0.0286 | 0.1470 ± 0.0160 | 0.272 |
+
+This is the clearest positive result in the post. With $t_3$ entries, per-mode ICA recovers the sources almost exactly (0.999) and clipping in that frame beats plain Kronecker PSGD by $-0.0274 \pm 0.0159$ and the per-mode PCA frame by $-0.0262 \pm 0.0151$, on all 10 seeds, a 19% lower final loss; it is again the only frame where the tuner keeps clipping on ($\tau=1$). FastICA on the full 256-dimensional vector, with 1000 samples, fails to find the sources (recovery 0.223), while the per-mode version sees 16,000 samples of dimension 16 per side: the Kronecker structure of the gauge is also what makes the fourth-order statistics estimable. Under Gaussian entries every frame ties for clipping (the tuner again turns it off) and loses for sign. The per-mode PCA frame is the worst frame for sign and Adam in both regimes, with a few seeds blowing up, which is the fragility noted above.
+
+![Figure 2. Kronecker per-mode gauges on a 16×16 matrix: paired change in log final loss from each rule relative to plain Kronecker PSGD.](../assets/images/whitening_rotations_kron.png){fig-alt="Two dot plots for Gaussian and t3 matrix noise; only per-mode ICA with clipping is left of zero under t3 noise"}
+
+**How much of a dense rotation does a cheap one keep?** I fitted block-diagonal, BOFT-style and Monarch orthogonal matrices ($d=64$, blocks of 8, each block $\exp$ of a skew matrix) to two targets ([`exp_whitening_structured.py`](../src/implementations/exp_whitening_structured.py)). My butterfly permutation is a simplified version of BOFT's: stage $s$ mixes indices that differ in three consecutive bits starting at bit $s$, so BOFT-style(4,8) reaches every input and BOFT-style(2,8) reaches 16. For the ICA target the structure minimises $\sum_i\mathbb E\log\cosh(z_i)$ on the whitened calibration window, started at the identity. For the PCA target (SOAP's placement) it minimises Li's criterion restricted to "diagonal in basis $V$", $\sum_i\sqrt{(V^\top CV)_{ii}}$ from §3, whose dense minimiser is the eigenbasis.
+
+| Rotation | MACs/element | ICA recovery | Clip vs ZCA ($t_3$) | PCA ratio | Adam in $V$ |
+|---|---:|---:|---:|---:|---:|
+| none (ZCA) | 0 | 0.326 | 0 | 1.188 | 0.1054 ± 0.0171 |
+| block-diagonal(8) | 8 | 0.379 | −0.0001 ± 0.0027 (5/10) | 1.165 | 0.1052 ± 0.0163 |
+| BOFT-style(2,8) | 16 | 0.424 | −0.0009 ± 0.0019 (5/10) | 1.143 | 0.1062 ± 0.0203 |
+| Monarch(8) | 16 | 0.504 | −0.0012 ± 0.0020 (8/10) | 1.094 | 0.0984 ± 0.0160 |
+| BOFT-style(4,8) | 32 | 0.585 | −0.0007 ± 0.0011 (7/10) | 1.068 | 0.0893 ± 0.0186 |
+| dense (eigh / contrast fit) | 64 | 0.985 | −0.0050 ± 0.0058 (8/10) | 1.000 | 0.0694 ± 0.0157 |
+| dense FastICA | 64 | 0.985 | −0.0044 ± 0.0052 (8/10) | | |
+| plain PSGD, $Pg$ | | | | | 0.0471 ± 0.0093 |
+
+The structures have 0, 224, 448, 448, 896 and 2016 free rotation angles, top to bottom. "Recovery" is the mean over sources of the largest normalised entry of the column of $RPA$ (1 for a signed permutation, about 0.33 for a generic rotation at $d=64$). The ICA column is the paired change in final loss from per-coordinate clipping in that frame against clipping in the ZCA frame (0.0391 ± 0.0062), with seeds won in brackets. The PCA columns use Gaussian sources and Adam with $\beta_1=0$, $\beta_2=0.99$ in basis $V$ on the raw gradient.
+
+A generic dense mixing cannot be undone by a structured rotation, and the structures recover between 0.38 and 0.59 of the sources against 0.985 for a dense rotation. The clipping gain follows: the best structured frame (Monarch) keeps about a quarter of the dense gain, within noise. In the SOAP placement the criterion ratio orders the final losses almost exactly; BOFT-style(4,8) closes 45% of the gap between plain Adam and dense PCA at half the dense cost, Monarch 19%, and block-diagonal and BOFT-style(2,8) nothing. These toy problems have no locality, so this is the worst case for structured rotations; a problem whose sources are mixed locally would favour them.
+
+![Figure 3. Cheap rotations. Left: per-coordinate clipping in structured approximations of the ICA frame, paired change in log final loss against the ZCA frame, mean ± standard error over 10 seeds; brackets give source recovery. Right: Adam in a structured approximation of the PCA basis on the raw gradient (SOAP's placement), with Li's restricted-criterion ratio in brackets; dashed line is plain PSGD.](../assets/images/whitening_rotations_structured.png){fig-alt="Two dot plots: structured ICA rotations barely change clipped loss while dense ICA lowers it; structured PCA bases order by criterion ratio, all above plain PSGD"}
+
+**Cost.** Median wall time on a laptop CPU, float64: an eigendecomposition takes $3\times10^{-4}$ s at $d=64$ and $5\times10^{-3}$ s at $d=256$, a Cholesky factorisation $1\times10^{-5}$ s and $3\times10^{-4}$ s, all five Kessy gauges together $3\times10^{-3}$ s at $d=64$. FastICA on 2000 whitened samples converges in about 0.03 s at $d=64$ when there are independent components (Laplace, $t_3$) and runs to its 400-iteration cap (about 0.5 s) when there are none; on 2000 samples with independent $t_3$ coordinates the scikit-learn implementation took 0.53 s at $d=64$ (median of three runs) and 4.2 s at $d=256$ (one run). Per-mode ICA on the 16×16 problem took 0.08 s with $t_3$ entries, full ICA on the 256-vector 1.8 s. Applying a dense rotation costs $d$ multiply-adds per element each way, a fast Hadamard or DCT $\log_2d$.
+
+## 9. What this means for SOAP and ARO
+
+**SOAP and KL-SOAP.** Their Adam stage sits before whitening, so their rotation does second-order work, and the PCA basis is exactly what Li's criterion asks of it (§3). An ICA basis in that slot would trade second-order whitening for fourth-order structure and should not be expected to help. In the toy, Adam in the exact PCA basis (0.0694 ± 0.0157) is still behind plain PSGD (0.0471 ± 0.0093) on every seed, because the EMA denominator is a noisy estimate of a quantity $Pg$ uses exactly; structured bases keep up to 45% of PCA's gain over plain Adam. These are toy numbers; on the 60M benchmark KL-SOAP and PSGD tie ([SOAP post](soap-qeq-comparison.qmd)).
+
+**ARO and sign rules.** Sign after a rotation is the rule most sensitive to the gauge here: the frame changed sign's final loss by more than a factor of two under independent sources, and the second-order gauges (including PCA) were the bad ones. ARO acts on unwhitened momentum, so its rotation also does second-order work; the toy says that once second order is handled by whitening, a sign rule wants the maximally non-Gaussian frame, and even then does not beat the linear step.
+
+**Clipping.** The right clipping geometry follows the noise. Radial heavy tails (elliptical) want global norm clipping, which is gauge-invariant and cost nothing to try; independent heavy tails want per-coordinate clipping in a frame aligned with the sources, which for matrix parameters can be found per mode. Per-coordinate clipping in a second-order frame did not beat plain PSGD in any regime.
+
+## 10. Limits
+
+- **Toy scale.** Everything here is a 64-dimensional noisy quadratic (and a 16×16 matrix version) with Fisher equal to Hessian, a fixed budget of 2000 steps, no momentum, and a linearly decaying step. The noise models are chosen to separate the cases of §3–4, not to resemble a network's gradient noise. Whether real gradient noise has an independent-component structure that survives whitening is an open empirical question I have not measured.
+- **Calibration, not online fitting.** $P$ and every rotation are estimated once from 2000 gradients at the start point and then frozen. PSGD fits $P$ online, and an online ICA would have to track a rotation from a stream; neither is tested.
+- **ICA is expensive and noisy.** FastICA on 2000 whitened samples took about 0.5 s at $d=64$ and 4.2 s at $d=256$ on a laptop CPU, against $3\times10^{-4}$ s and $5\times10^{-3}$ s for an eigendecomposition. Its cost scales with the sample count times $d^2$ per iteration, and it needs many samples per dimension to estimate fourth-order structure. On Gaussian or elliptical noise it returns an arbitrary rotation.
+- **The heuristic in §4 is a heuristic.** The kurtosis bounds are theorems; the claim that coordinatewise robust rules prefer the maximally non-Gaussian frame is supported here by one family of problems, and the elliptical results show that heavy tails without independence do not prefer any frame.
+- **What is not covered.** Momentum and Nesterov before the rule, Adam with $\beta_1>0$, ARO's own rotation policy, JADE, CCA-weighted damping, and the online interaction between a moving $P$ and a moving $R$.
+
+## 11. At 60M
+
+I tested the gauge question on the 60M-parameter decoder used across this blog (width 512, 8 layers, FineWeb-Edu, 262k tokens per step, 5000 steps, TPU v5p), on top of the current best PSGD: Li's criterion through the EQ chart, dense Kronecker factors, gradient fit, Nesterov momentum. Each Kronecker mode gets a rotation $R_L, R_R$; the final preconditioned update $u$ is rotated, each coordinate is clipped at $\tau$ times the update's running RMS, and the result is rotated back. Momentum stays on the raw gradient. (Putting momentum on the whitened gradient instead costs 0.014 on its own, 2.9443 with no clip against 2.9299 on seed 0, and made every early clip-in-the-gradient-stream arm look worse than it is.)
+
+**The rotation choice mostly does not matter, as §4 predicts.** The whitened update coordinates are close to Gaussian at this scale: excess kurtosis 0.19 in the plain frame and 0.35 after an online per-mode ICA. With so little fourth-order structure, every data-free or fourth-order rotation lands in a band of 0.001 on seed 0 at $\tau=2$:
+
+| Rotation, $\tau=2$, seed 0 | Final loss | s/step |
+|---|---:|---:|
+| none (plain whitened frame) | 2.9284 | 0.631 |
+| random orthogonal | 2.9281 | 0.637 |
+| Hadamard | 2.9286 | 0.634 |
+| online ICA | 2.9278 | 0.894 |
+| block-diagonal ICA (128-wide blocks) | 2.9287 | 0.866 |
+| **PCA: eigenbasis of PSGD's factors** | **2.9252** | 0.833 |
+| no clip (baseline) | 2.9299 | 0.632 |
+
+Over three seeds, against the baseline's 2.9333 ± 0.0029 (all runs: [`whitening_rotations_60m.json`](../assets/images/whitening_rotations_60m.json)):
+
+| Arm, $\tau=2$ | Mean ± sd | Paired change | Seeds better |
+|---|---:|---:|---:|
+| clip, no rotation | 2.9308 ± 0.0021 | −0.0025 ± 0.0010 | 3/3 |
+| clip in an ICA frame | 2.9315 ± 0.0032 | −0.0018 ± 0.0004 | 3/3 |
+| **clip in PSGD's eigenbasis** | **2.9263 ± 0.0013** | **−0.0070 ± 0.0021** | **3/3** |
+
+The learning rate is interior for these arms ($2\times10^{-3}$ and $8\times10^{-3}$ are worse on seed 0). Sign instead of clipping loses in every frame (2.9359 to 2.9422 on seed 0).
+
+**The one rotation that helps is the one that does second-order work.** ICA, Hadamard and random rotations act on coordinates that whitening has already made isotropic, so they tie. The eigenbasis of PSGD's own fitted factors is the "SOAP placement" of §3: it is the basis in which the preconditioner is diagonal, so clipping there acts on the directions the preconditioner itself ranks, rather than on an arbitrary orthonormal set. Clipping in that basis beats clipping with no rotation on all three seeds, by 0.0045 ± 0.0016.
+
+To my knowledge, clipping PSGD's preconditioned update coordinatewise in the eigenbasis of its own Kronecker factors has not been reported before. It sits next to well-known ideas: SPlus (Frans, Levine and Abbeel, 2025) takes a sign step in Shampoo's eigenbasis, SOAP (Vyas et al., 2024) runs Adam there, and EKFAC (George et al., 2018) rescales a K-FAC update diagonally in its Kronecker eigenbasis. The difference here is the preconditioner (Li's whitening fit rather than accumulated Gram factors) and the elementwise rule (a soft clip applied after preconditioning, which our runs prefer to sign). The gain is modest, one model size and 5000 steps, and it costs 32% more step time because the eigenbases are recomputed every step; refreshing them every few steps, as SOAP does, is the obvious next test, along with whether the gain survives tuned weight decay and longer training (both running).
+
+## 12. What to try at scale
+
+- **Measure before building.** Take PSGD-whitened gradients (or momenta) from a real run, per matrix and per Kronecker mode, and measure the coordinate kurtoses in the ZCA, PCA and Hadamard frames and after a per-mode FastICA fitted on a window. The bounds of §4 say how much room there is: if the ICA frame's total kurtosis is close to the ZCA frame's, there is no independent-component structure to exploit and the gauge does not matter for clipping or sign.
+- **ICA-tracked basis in a two-stage optimizer.** KL-SOAP tracks the PCA basis of its Kronecker factors with one QR power step per step. Its Adam stage needs that basis because it does second-order work there. A two-stage variant would let PSGD fix $P$ (Kronecker, `dQ="EQ"` or the default chart), then track a per-mode rotation by one FastICA fixed-point step per refresh on a window of whitened gradient rows and columns, and apply coordinatewise clipping or sign in that frame. The comparison that matters is against PSGD with global norm clipping, which is rotation-equivariant and costs nothing.
+- **CCA-weighted Newton pairs.** The canonical correlations of $(v,h)$ are per-direction signal-to-noise ratios that Li's Newton criterion does not use. A damping that shrinks low-$\rho$ directions is a two-stream idea worth one test.
+
+## Prior work
+
+The whitening criterion, its Lie-group charts and the Kronecker factorisation are Li's (Li, 2015/2018; Li, 2024; `psgd.py`), and Pooladzandi and Li (2024, App. H.3) identified PSGD's whitening preconditioner with PCA/KLT; the [KLT post](klt-objective-is-whitening-reweighted.qmd) is the companion to this one. The characterisation of whitening as $W=R\Sigma^{-1/2}$ and the optimality properties of ZCA, ZCA-cor, PCA, PCA-cor and Cholesky whitening are Kessy, Lewin and Strimmer (2018). ICA is due to Comon (1994), Bell and Sejnowski (1995), and Hyvärinen and Oja (FastICA; 1997, 2000), with JADE from Cardoso and Souloumiac (1993). CCA is Hotelling's (1936). SOAP is Vyas et al. (2024), KL-SOAP Khona et al. (2026), ARO Gong et al. (2026), Muon Jordan et al. (2024). Structured rotations: BOFT (Liu et al., 2023), Monarch (Dao et al., 2022); multilinear decompositions: De Lathauwer et al. (2000), Vasilescu and Terzopoulos (2005). What this post adds is the reading of all of them as gauge choices for one criterion, the Lean statements, the second-order/fourth-order split between the two placements, and the small experiments.
+
+## Verification
+
+| claim | status | checks |
+|---|---|---|
+| $(RQ)^\top(RQ)=Q^\top Q$; criterion and $Pg$ unchanged; identity rule returns $Pg$ | theorem | Lean [`gauge_gram`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`gauge_criterion`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`gauge_precond_mulVec`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`gauge_identity_rule`](../lean-proofs/PsgdProofs/WhiteningGauge.lean); G1a–d |
+| $C^{-1/2}$ is the criterion's stationary point | exact, numerical | G1e |
+| polar form $Q=RP^{1/2}$ for symmetric, triangular and PCA factors | exact, numerical | G2, G2b |
+| Kessy's five are $W=RC^{-1/2}$ with orthogonal $R$; ZCA-cor $\ne$ ZCA; EQ-chart $R$ $\ne$ Kessy Cholesky $R$; ZCA maximises $\operatorname{tr}(RP)$ | exact, numerical | G3, G3b–e |
+| `procrustes_step` drives $Q$ to $P^{1/2}$ (ZCA gauge) | measured in float64 | G4a–c |
+| Adam-in-basis equals $C^{-1/2}$ iff the basis diagonalises $C$; criterion value $2\sum_i\sqrt{a_i}$; eigenbasis minimises it | exact, numerical (Schur–Horn argument in text) | G5a, G5b, G5d, G5e |
+| after whitening every frame has identity covariance and unit per-coordinate second moments | theorem | Lean [`gauge_whitened_cov`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`gauge_whitened_second_moment`](../lean-proofs/PsgdProofs/WhiteningGauge.lean); G5c |
+| $R\otimes S$ orthogonal; Kronecker Gram invariant under per-mode rotations | theorem | Lean [`kronecker_orthogonal`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`kronecker_gauge_gram`](../lean-proofs/PsgdProofs/WhiteningGauge.lean); G7a–c |
+| $\tfrac1d\le\sum_iM_{ij}^4\le1$; total-kurtosis bounds; flat-modulus matrices attain the lower bound | theorem | Lean [`column_fourth_le_one`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`one_le_card_mul_column_fourth`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`total_kurtosis_le`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`total_kurtosis_ge`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), [`flat_column_fourth`](../lean-proofs/PsgdProofs/WhiteningGauge.lean); G6b–d |
+| $\kappa_4(z_i)=\sum_jM_{ij}^4\kappa_4(s_j)$ for independent sources | Monte Carlo ($2\times10^6$ samples) | G6e |
+| CCA of Newton pairs: $\rho_i=\lvert\lambda_i\rvert/\sqrt{\lambda_i^2+\sigma^2}$, eigenbasis of $H$; exact pairs give $\rho\equiv1$; Li's corner ignores $C_{hv}$ | exact, numerical | G8a–d |
+| ZCA of one sample is the polar factor (Muon's corner) | exact, numerical | G9 |
+| plain PSGD identical in every gauge (all 11 dense, all 6 Kronecker) | measured | [`exp_whitening_rotations.py`](../src/implementations/exp_whitening_rotations.py) |
+| sign: ICA frame beats PCA frame on 10/10 seeds under independent sources | measured | same, [`whitening_rotations.json`](../assets/images/whitening_rotations.json) `dense` |
+| dense ICA-frame clipping ties plain PSGD ($-0.0022 \pm 0.0053$, $t_3$) | measured | same |
+| elliptical noise: frames tie; global norm clipping best ($-0.0200 \pm 0.0132$ vs plain, 10/10) | measured | same, `normclip` |
+| Kronecker: per-mode ICA + clip beats plain PSGD and per-mode PCA on 10/10 seeds | measured | same, `kron` |
+| Haar, ICA and Hadamard-after-ICA kurtoses match $3\cdot3/(d+2)$, 3 and $3/64$ | measured | same, [`exp_whitening_structured.py`](../src/implementations/exp_whitening_structured.py) |
+| structured rotations: recovery, clipping gain, criterion ratio and SOAP-placement losses | measured | `structured` |
+
+Suite: [`verify_whitening_gauge.py`](../src/implementations/verify_whitening_gauge.py), 47/47 in float64 (G4 imports `psgd.py` and needs torch and opt_einsum; without them it skips and 44 checks run). Lean: [`WhiteningGauge.lean`](../lean-proofs/PsgdProofs/WhiteningGauge.lean), imported from `PsgdProofs.lean`; `lake build` passes with no `sorry` or axioms. It formalises the finite-dimensional algebra only: the gauge identities, the whitened-covariance statement, the Kronecker gauge, and the kurtosis-weight bounds. It does not formalise the cumulant identity for independent sources, the Schur–Horn argument, anything about ICA estimators, or any statement about optimisation.
+
+## References
+
+Bell, A. J., & Sejnowski, T. J. (1995). An information-maximization approach to blind separation and blind deconvolution. *Neural Computation*, 7(6), 1129–1159.
+
+Cardoso, J.-F., & Souloumiac, A. (1993). Blind beamforming for non-Gaussian signals. *IEE Proceedings F*, 140(6), 362–370.
+
+Comon, P. (1994). Independent component analysis, a new concept? *Signal Processing*, 36(3), 287–314.
+
+Dao, T., et al. (2022). Monarch: Expressive structured matrices for efficient and accurate training. [arXiv:2204.00595](https://arxiv.org/abs/2204.00595).
+
+De Lathauwer, L., De Moor, B., & Vandewalle, J. (2000). A multilinear singular value decomposition. *SIAM Journal on Matrix Analysis and Applications*, 21(4), 1253–1278.
+
+Frans, K., Levine, S., & Abbeel, P. (2025). A stable whitening optimizer for efficient neural network training. [arXiv:2506.07254](https://arxiv.org/abs/2506.07254).
+
+George, T., Laurent, C., Bouthillier, X., Ballas, N., & Vincent, P. (2018). Fast approximate natural gradient descent in a Kronecker-factored eigenbasis. [arXiv:1806.03884](https://arxiv.org/abs/1806.03884).
+
+Gong, W., Zazo, J., Luo, Q., Wang, P., Hensman, J., & Ma, C. (2026). ARO: A new lens on matrix optimization for large models. [arXiv:2602.09006](https://arxiv.org/abs/2602.09006).
+
+Hotelling, H. (1936). Relations between two sets of variates. *Biometrika*, 28(3/4), 321–377.
+
+Hyvärinen, A., & Oja, E. (1997). A fast fixed-point algorithm for independent component analysis. *Neural Computation*, 9(7), 1483–1492.
+
+Hyvärinen, A., & Oja, E. (2000). Independent component analysis: algorithms and applications. *Neural Networks*, 13(4–5), 411–430.
+
+Jordan, K., et al. (2024). Muon: An optimizer for hidden layers in neural networks. [kellerjordan.github.io/posts/muon](https://kellerjordan.github.io/posts/muon/).
+
+Kessy, A., Lewin, A., & Strimmer, K. (2018). Optimal whitening and decorrelation. *The American Statistician*, 72(4), 309–314. [arXiv:1512.00809](https://arxiv.org/abs/1512.00809).
+
+Khona, M., et al. (2026). SOAP, Muon, and beyond: Pushing LLM pretraining scales. [arXiv:2607.20548](https://arxiv.org/abs/2607.20548).
+
+Li, X. (2024). Stochastic Hessian fittings with Lie groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Li, X. psgd_torch. [github.com/lixilinx/psgd_torch](https://github.com/lixilinx/psgd_torch).
+
+Li, X.-L. (2015/2018). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); *IEEE Transactions on Neural Networks and Learning Systems*, 29(5), 1454–1466, 2018.
+
+Liu, W., et al. (2023). Parameter-efficient orthogonal finetuning via butterfly factorization. [arXiv:2311.06243](https://arxiv.org/abs/2311.06243).
+
+Pooladzandi, O., & Li, X.-L. (2024). Curvature-informed SGD via general purpose Lie-group preconditioners. [arXiv:2402.04553](https://arxiv.org/abs/2402.04553).
+
+Vasilescu, M. A. O., & Terzopoulos, D. (2005). Multilinear independent components analysis. *CVPR*.
+
+Vyas, N., et al. (2024). SOAP: Improving and stabilizing Shampoo using Adam. [arXiv:2409.11321](https://arxiv.org/abs/2409.11321).
+
+Related posts: [the KLT objective](klt-objective-is-whitening-reweighted.qmd), [SOAP, KL-SOAP and PSGD](soap-qeq-comparison.qmd), [ARO](aro-is-psgd.qmd), [a diagonal between Kronecker factors](diagonal-between-the-triangles.qmd), [Procrustes preconditioning](procrustes-preconditioning.qmd).

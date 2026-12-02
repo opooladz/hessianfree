@@ -1,0 +1,449 @@
+---
+title: "RMNP as the Diagonal Whitening Corner"
+author: "HessianFree"
+date: "2026-07-08"
+description: "RMNP's row normalization is the closed-form minimizer of Li's whitening criterion over one-sided positive diagonals, and its cost relative to Muon has an exact closed form."
+categories: ["Muon", "Benchmarks"]
+image: "../assets/images/rmnp_price_curve.png"
+image-alt: "Price of diagonal row normalization and its direction gap from Muon across Gram-matrix families"
+date-modified: "2026-11-30"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026rmnp"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## 1. The claim
+
+RMNP, *Row-Momentum Normalized Preconditioning* ([Deng, Ouyang, Pang, Liu, Jin, Yu & Yang, ICML 2026](https://arxiv.org/abs/2603.20527)), updates a weight matrix $W \in \mathbb{R}^{m\times n}$ by
+
+$$
+V_t = \beta V_{t-1} + (1-\beta)\,G_t,
+\qquad
+D_t = \big(\operatorname{diag}(V_t V_t^\top)\big)^{-1/2} V_t,
+\qquad
+W_{t+1} = W_t - \eta\, D_t .
+$$
+
+$D_t$ is row-wise $\ell_2$ normalization of the momentum. In the paper's framing (their §3.1, Eqs. (2)–(3)), RMNP replaces Muon's geometry $H_{\mathrm{Muon}} = (V V^\top)^{1/2}\otimes I_n$ by its diagonal restriction $H_{\mathrm{RMNP}} = \operatorname{diag}(V V^\top)^{1/2}\otimes I_n$, motivated by row-wise block-diagonal structure in Transformer Hessians (Zhang et al.; Dong et al.) and by measured diagonal dominance of the momentum Gram. The application cost drops from $\mathcal{O}(mn\min(m,n))$ to $\mathcal{O}(mn)$.
+
+The main result fits in two sentences. Row normalization is the closed-form minimizer of Xi-Lin Li's PSGD whitening criterion over one-sided positive diagonal preconditioners $P=I_n\otimes\operatorname{diag}(a)$. The price of that restriction, relative to Muon's dense one-sided corner at the same (left) pin, is exactly $2\sqrt n\,(\lVert V\rVert_{1,2}-\lVert V\rVert_\star)$, which vanishes iff the momentum Gram is diagonal.
+
+This is a per-step closed-form identity. RMNP recomputes the minimizer from the current momentum at every step, whereas Li's online PSGD carries a fitted factor forward and takes finite steps toward a moving target, so the two state sequences generally differ. In the vocabulary of the [framework post](generalized-psgd.qmd), row normalization is a Li-criterion corner, not a Dynamic-PSGD trajectory. Calling RMNP's direction "PSGD-form" would say little, since any direction with positive inner product with the signal is $Pz$ for some SPD $P$; the content is the family (one-sided, diagonal, Kronecker) and the fact that the target is Li's signal-independent $\operatorname{tr}(P^{-1})$ term. The EMA is ordinary momentum (the framework post also reads it as a [translation-state fit](generalized-psgd.qmd#translation-state-gives-an-ema); nothing below depends on that).
+
+| RMNP box | PSGD box | where |
+|---|---|---|
+| EMA buffer $V_t = \beta V_{t-1} + (1-\beta)G_t$ | ordinary momentum; optionally a translation-state fit with step size $1-\beta$ ([framework](generalized-psgd.qmd)) | Verification |
+| row normalization $D = \operatorname{diag}(VV^\top)^{-1/2}V$ | diagonal one-sided corner of the whitening criterion, $a_i^\star = \sqrt{n}/\lVert V_{i,:}\rVert$ | Section 2, Lean `rownorm_optimum` |
+| $H_{\mathrm{RMNP}} = \operatorname{diag}(VV^\top)^{1/2}\otimes I_n$ | $\sqrt n\,(P^\star)^{-1}$, up to the vec-convention shuffle | Section 2 |
+| their Lemmas A.1/A.2 ($\langle V, D\rangle = \lVert V\rVert_{1,2}$, $\lVert D\rVert_{\infty,2}=1$) | the LMO chart of the same corner: $\operatorname{RN}$ is the $\lVert\cdot\rVert_{\infty,2}$-ball LMO, nested dual of msign's spectral ball | Section 3 |
+| diagonal-dominance analysis (their §3.2, App. B) | PSGD family selection, priced exactly: $c^\star_{\text{diag}} - c^\star_{\text{dense}} = 2\sqrt n\big(\lVert V\rVert_{1,2} - \lVert V\rVert_\star\big)$ | Section 4 |
+| "row normalization needs no Newton–Schulz" | the diagonal group's closed-form corner; Li's shipped law converges to it for a frozen matrix under a one-sided pin | Section 2.1 |
+
+The pieces used here are Li's 2015 criterion and the diagonal Kronecker family in `psgd.py`; RowNorm is also one of ARO's base rules (see the [ARO post](aro-is-psgd.qmd)). The pinned formula follows from the criterion in two lines: restricting $P$ to $I_n\otimes\operatorname{diag}(a)$ turns it into $\sum_i(a_iG_{ii}+n/a_i)$ with $G=VV^\top$, and each summand is minimized at $a_i=\sqrt n/\lVert V_{i,:}\rVert$ (Section 2). RMNP discusses PSGD as related Kronecker work; the explicit row-norm identification is mine.
+
+The identities are checked numerically in [`verify_rmnp_identities.py`](../src/implementations/verify_rmnp_identities.py) and the diagonal-corner algebra in the companion [Lean 4 project](../lean-proofs/README.md); the Schur–Horn and Schatten–Hölder arguments are written proofs, not Lean theorems. A claim-to-check table is at the end.
+
+## 2. The operator: the diagonal one-sided whitening corner
+
+PSGD fits a preconditioner by minimizing Li's criterion. In the gradient-whitening mode with a single sample (the deterministic corner in which Muon's msign also lives, expectation dropped),
+
+$$
+c(P) \;=\; \operatorname{tr}(P\, vv^\top) + \operatorname{tr}(P^{-1}),
+\qquad v = \operatorname{vec}(V).
+$$
+
+Restrict $P$ to the one-sided diagonal Kronecker family $P = I_n \otimes \operatorname{diag}(a)$, $a > 0$. That is, shrink Muon's left factor group $\operatorname{GL}(m)$ to the positive diagonal group and pin the right factor at the identity. Writing $G = VV^\top$, the criterion evaluates to
+
+$$
+c(a) \;=\; \operatorname{tr}\!\big(\operatorname{diag}(a)\,G\big) + n\operatorname{tr}\!\big(\operatorname{diag}(a)^{-1}\big)
+\;=\; \sum_{i=1}^m \Big( a_i\, G_{ii} + \frac{n}{a_i} \Big).
+$$
+
+The criterion over the diagonal group decouples into $m$ independent scalar problems (Lean [`rownorm_criterion_decouples`](../lean-proofs/PsgdProofs/RowNorm.lean); this is the $Q := I$ shadow of the [QΣQ decoupling](diagonal-between-the-triangles.qmd)). Each summand is an AM–GM problem with a closed-form minimizer (Lean [`rownorm_optimum`](../lean-proofs/PsgdProofs/RowNorm.lean), and with global minimality over positive diagonals, [`rownorm_sum_optimum`](../lean-proofs/PsgdProofs/RowNorm.lean)). Assuming no zero rows ($G_{ii} > 0$, the same nondegeneracy RMNP needs in order to divide by $\lVert V_{i,:}\rVert$),
+
+$$
+a_i^\star = \sqrt{\frac{n}{G_{ii}}} = \frac{\sqrt n}{\lVert V_{i,:}\rVert_2},
+\qquad
+c(a^\star) = 2\sqrt n \sum_i \lVert V_{i,:}\rVert_2 = 2\sqrt n\, \lVert V\rVert_{1,2},
+$$
+
+using $G_{ii} = \lVert V_{i,:}\rVert^2$ (Lean [`gram_diag_eq_row_norm_sq`](../lean-proofs/PsgdProofs/RowNorm.lean)). Uniqueness follows from the strict AM–GM equality case (checked numerically, not formalized). The optimal step is
+
+$$
+\operatorname{diag}(a^\star)\, V = \sqrt n \,\operatorname{diag}(VV^\top)^{-1/2} V = \sqrt n\,\operatorname{RN}(V),
+$$
+
+which is RMNP's operator. The $\sqrt n$ is a learning-rate gauge, $\eta_{\mathrm{RMNP}} = \sqrt n\,\eta_{\mathrm{PSGD}}$, the same as msign's $\sqrt n$ in the [Muon post](muon-is-psgd.qmd). The paper's preconditioner is the same object from the other side: $\operatorname{diag}(VV^\top)^{1/2} = \sqrt n\,\operatorname{diag}(a^\star)^{-1}$ on the $m\times m$ factor, and at the $mn \times mn$ level $H_{\mathrm{RMNP}} = \sqrt n\, K (P^\star)^{-1} K^\top$, with $K$ the commutation matrix converting their row-stacking vec convention to my column-stacking one. Their pair of Eqs. (2)–(3) is PSGD's family-restriction picture: the same criterion minimized over a subgroup.
+
+For comparison, the dense one-sided family, when $V$ has full row rank, gives $A^\star = \sqrt n\,(VV^\top)^{-1/2}$ and the step $\sqrt n\,\operatorname{msign}(V)$ (the [polar-direction post's](procrustes-preconditioning.qmd) result), with optimal value $2\sqrt n \lVert V\rVert_\star$ (nuclear norm). If $VV^\top$ is singular, that value is an infimum of the full-SPD problem and the polar action is its boundary limit. Muon and RMNP are the same deterministic criterion construction over two different groups, with that rank qualification.
+
+### 2.1 Its fitting law ships in `psgd.py`
+
+`psgd.py`'s `init_kron` switches a Kronecker factor to a diagonal preconditioner whenever a dimension exceeds `preconditioner_max_size` (or violates the `max_skew` budget). For a frozen gradient matrix, the shipped whitening update for a diagonal factor (`update_precond_kron_whiten_qeq`) drives the preconditioned gradient's row norms to $\sqrt n$.
+
+Li's optimizer fits both factors, and its two-factor diagonal fixed point on a fixed gradient is the doubly equilibrated Sinkhorn corner (the mode-whitening point of the two-sided family, not the criterion argmin; Section 7), rows at $\sqrt n$ and columns at $\sqrt m$ (the SinkGD base rule of the [ARO post](aro-is-psgd.qmd)). RMNP's operator is the $b \equiv \mathbf{1}$ pin of that law. The pin is my restriction, not an API setting, and I also disable Li's occasional factor rebalancing. Under those frozen, modified conditions, Li's code converges to the RMNP operator: the fitted $a_i$ match $\sqrt n/\lVert V_{i,:}\rVert$ to relative error $1.4\times10^{-16}$.
+
+The recipe that recovers RMNP is therefore: gradient-whitening criterion at its deterministic corner, positive diagonal group on the left, trivial group on the right, closed-form $a^\star(V_t)$ recomputed from the current momentum each step, ordinary EMA momentum, and
+
+$$
+-\frac{\eta_{\mathrm{RMNP}}}{\sqrt n}\,
+P(V_t)\operatorname{vec}(V_t)
+=-\eta_{\mathrm{RMNP}}\operatorname{vec}(D_t).
+$$
+
+## 3. Their convergence geometry is the corner's other chart
+
+RMNP's convergence proofs run through two lemmas (their A.1/A.2): $\langle V, \operatorname{RN}(V)\rangle = \lVert V\rVert_{1,2}$ and $\lVert \operatorname{RN}(V)\rVert_{\infty,2} = 1$. Together these say that $\operatorname{RN}(V)$ is the linear maximizer (LMO) over the $\lVert\cdot\rVert_{\infty,2}$ unit ball. Among the adversaries I tested, msign comes closest, at $\lVert V\rVert_\star$, as the nesting below predicts. This is the same two-chart duality the [Muon post](muon-is-psgd.qmd) established for msign, which is both the spectral-ball LMO ($\langle V, \operatorname{msign}(V)\rangle = \lVert V\rVert_\star$) and the dense whitening corner.
+
+The two balls nest as the two groups do. A matrix with operator norm $\le 1$ has all rows of norm $\le 1$, so the spectral unit ball sits inside the $(\infty,2)$ ball; dually, $\lVert V\rVert_{1,2} \ge \lVert V\rVert_\star$. Group restriction on the criterion side corresponds to ball relaxation on the LMO side. Their $(\infty,2)$-smoothness analysis (their Thm 5.9) is a real contribution, improving the dimension dependence from $\mathcal O(m^2)$ to $\mathcal O(m)$ at the minimax $\varepsilon^{-4}$ rate, but it is about geometry the corner already had. [Pethick et al.](https://openreview.net/forum?id=2Oqm2IzTy9), which the paper cites and sets aside, works in the LMO chart; the criterion view says the LMO chart and the preconditioner chart describe the same fixed point.
+
+## 4. The new part: PSGD prices the diagonal bet in closed form
+
+The paper's central empirical argument (their §3.2, Appendix B) is that Transformer momentum Grams are diagonally dominant, measured by ratios $r_i = G_{ii}/\operatorname{mean}_{j\neq i}\lvert G_{ij}\rvert$ (their Eq. (5)) aggregated per matrix and globally, so the diagonal restriction loses little. Inside PSGD this is the family-selection question, and the criterion answers it exactly rather than by proxy:
+
+$$
+\boxed{\;
+c^\star_{\text{diag}} - c^\star_{\text{dense}}
+= 2\sqrt n\,\big(\lVert V\rVert_{1,2} - \lVert V\rVert_\star\big) \;\ge\; 0,
+\;}
+$$
+
+with equality iff $VV^\top$ is diagonal. In the dual chart, the spectral ball nests in the $(\infty,2)$ ball, so $\lVert V\rVert_{1,2}\ge\lVert V\rVert_\star$. In the criterion chart, $\operatorname{diag}(G)$ is majorized by the spectrum of $G$ (Schur–Horn) and $\sqrt{\cdot}$ is strictly concave, so $\sum_i \sqrt{G_{ii}} \ge \sum_k \sqrt{\lambda_k}$; equality forces the diagonal to be the spectrum, which removes the off-diagonal mass via $\lVert G\rVert_F^2 = \sum_k \lambda_k^2$.
+
+Three consequences:
+
+1. **The price is locally second-order in off-diagonal mass.** Let $D\succ0$ be diagonal, let $E$ be symmetric and hollow, and take $|t|$ small enough that $G(t)=D+tE\succ0$. The first derivative contains $\tfrac12\operatorname{tr}(D^{-1/2}E)=0$, so the price is $\mathcal O(t^2)$ locally (measured log-log slope 1.999). This explains why the criterion can be flat near the diagonal family; it is not a global statement for singular $D$ or arbitrary $t$.
+2. **Their $r$-metric is a proxy for the exact price, and the mapping depends on the family of Grams.** On the synthetic family below, at $r_{\text{avg}} \approx 5$ the price is about 17% and at $r \approx 10$ about 11%, with the RMNP–Muon direction gap still about 54% at $r\approx5$. On the live buffers of a small transformer (Section 6.2) I measure $\bar r_{\text{avg}} \approx 6$, inside the range they report for GPT-2/LLaMA (global averages about 3–6), together with prices of 46–171% per matrix. On those 8 matrices from one small model, proxy and exact price disagree about how favorable the diagonal family looks.
+3. **The price is computable online, per layer,** from one thin SVD of a momentum buffer. `psgd.py`'s `max_size`/`max_skew` dials choose a structure from shape heuristics and do not estimate it.
+
+![The exact price of the diagonal bet (rose) and the RMNP–Muon direction gap (slate) against the paper's own dominance metric $r_{\text{avg}}$ (their Eq. (5)), on Gram families sweeping row-correlated → generic → near-diagonal. Shaded: the per-matrix $r_{\text{avg}}$ range measured on GPT-2/LLaMA (their §3.2 and Appendix B; global averages $\bar r_{\text{avg}} \approx 3$–6). The tail beyond the band decays at the fitted slope −2.07, the local second-order flatness; inside the band the decay is gentler (slope −0.73).](../assets/images/rmnp_price_curve.png){fig-alt="Diagonal-family objective price and RMNP-to-Muon direction gap versus the row-dominance metric"}
+
+## 5. A controlled rotation test
+
+In equivariance terms, msign is equivariant under all left-orthogonal changes of basis, $\operatorname{RN}$ only under signed row permutations (both keep right-orthogonal maps). RMNP therefore bets that the neuron basis is the one in which curvature and noise decouple by rows; their dominance measurements say the bet is decent on Transformers. The figure below tests both sides of the bet on a controlled quadratic transported to a rotated basis ($H \mapsto UHU^\top$, $W^\star \mapsto UW^\star$, noise stream identically paired).
+
+![Left: aligned basis; the diagonal-family methods converge fastest and all four floors agree within 3%. Right: the same instance rotated. Muon's loss curve is identical to the aligned one (floors 2.007 vs 2.007; max pointwise loss difference $5.7\times10^{-13}$ over 2500 steps), the diagonal family has roughly 2.0× the floor (4.16–4.17 vs 2.05), and dense one-sided online PSGD, which is exactly left-orthogonally equivariant in exact arithmetic, differs only by floating-point drift (1.990 vs 1.991). Panel titles show the closed-form diagonal-family price on the noiseless initial gradient: 5.2% aligned and 59.7% rotated, which orders the two cases correctly before training.](../assets/images/rmnp_rotation_photograph.png){fig-alt="Optimizer loss trajectories before and after rotating the same quadratic problem"}
+
+Three readings, all from [`exp_rmnp.py`](../src/implementations/exp_rmnp.py):
+
+- RMNP and the online diagonal fit have nearly equal floors (4.170 vs 4.162 rotated, 2.047 vs 2.045 aligned): same family, different dynamics.
+- Muon is basis-independent to machine precision, but msign is scale-free, so it cannot selectively damp noise-dominated directions in either basis.
+- Dense online PSGD has the lowest floor in both bases. Its margin over Muon is modest (0.8–0.9%, comparable to its sensitivity to the preconditioner learning rate); the diagonal-versus-dense separation is the more stable result.
+
+On Transformers the bet buys a 13–44× reduction in preconditioning cost with end-to-end perplexities that match or slightly beat Muon's, a trade similar to the one `psgd.py`'s `max_size` dial offers. The criterion price is a statement about momentum matrices under Li's objective, not a theorem about loss, wall time, or perplexity.
+
+## 6. A transformer benchmark
+
+The ordering the price predicts is dense factor ahead of diagonal factor. The price says nothing about two methods that share a dense factor, such as `KronWhiten` and Muon, and on those the recipe matters as much as the geometry. I tested it on a 60M-parameter Qwen3-style decoder (width 512, 8 layers, untied 32k vocabulary) trained on FineWeb-Edu with 262k tokens per step, using the paper's decoupled protocol: only the seven body matrices of each layer change optimizer, while the embedding and LM head use AdamW at 0.02 and the vector parameters AdamW at $3\times10^{-3}$. Each arm's body learning rate was swept on seed 0 until the optimum was interior, then rerun on seeds 1 and 2; the metric is held-out loss on 512 sequences from a shard never trained on. The protocol is in the note below.
+
+### 6.1 Results at 60M parameters
+
+| body optimizer | lr (interior) | 5k steps | 20k steps |
+|---|---|---|---|
+| PSGD `KronWhiten`, default dial (diag $\otimes$ dense on the MLP blocks) | $2\times10^{-3}$ | 2.9496 ± 0.0013 (3 seeds) | 2.8258 ± 0.0015 (3 seeds, preconditioner lr 0.1) |
+| PSGD `KronWhiten`, `max_skew=inf` (dense $\otimes$ dense) | $2\times10^{-3}$ | 2.9497 (seed 0) | |
+| Muon (NS5), the dense one-sided corner | 0.04 at 5k, 0.02 at 20k | 2.9571 ± 0.0019 (3 seeds) | 2.8271 ± 0.0015 (3 seeds) |
+| RMNP, the diagonal corner | $5\times10^{-3}$ | 3.0389 (seed 0) | |
+| *recipe-matched:* Muon, Nesterov momentum and ANVIL II's per-matrix multiplier | 0.02 | 2.9427 ± 0.0019 (3 seeds) | 2.8158 ± 0.0015 (3 seeds) |
+| *recipe-matched:* PSGD `KronWhiten`, the same momentum and multiplier | $7\times10^{-4}$ | 2.9431 ± 0.0018 (3 seeds) | 2.8182 (seed 0) |
+| PSGD `KronWhiten`, dense $\otimes$ dense, Li's criterion (`dQ="EQ"`), update-RMS clip | $4\times10^{-3}$ | 2.9382 ± 0.0010 (3 seeds) | 2.8146 ± 0.0007 (3 seeds) |
+
+Mean $\pm$ sample standard deviation over seeds 0–2 at the selected rate. The first four rows use plain EMA momentum and no per-matrix learning-rate multiplier. The last two come from the [Echelon post](echelon-is-psgd.qmd)'s runs on the same harness, data and seeds (run files in `output/echelon_tpu_runs/`, summarised in [`tpu_anvil_runs.json`](../assets/images/tpu_anvil_runs.json)); both rates there are interior on seed 0: Muon 0.01: 2.9460, 0.02: 2.9406, 0.04: 2.9485; `KronWhiten` $5\times10^{-4}$: 2.9430, $7\times10^{-4}$: 2.9410, $10^{-3}$: 2.9474.
+
+Against this plain-recipe Muon, `KronWhiten` is ahead on every seed at 5k steps: the paired differences are −0.0069, −0.0075 and −0.0081 (mean −0.0075 ± 0.0006). That margin is a recipe effect, not a geometry effect. Muon's orthogonalized update has element size proportional to $1/\sqrt{\text{long side}}$, so without a per-matrix multiplier it under-steps the MLP blocks, and it also lacks Nesterov momentum. Give both optimizers Nesterov momentum and ANVIL II's per-matrix multiplier and they tie: 2.9427 ± 0.0019 for Muon against 2.9431 ± 0.0018 for `KronWhiten`, paired +0.0004 ± 0.0007, Muon ahead on two seeds of three. The dense $\otimes$ dense dial lands at the same loss on seed 0 (2.9497 against 2.9484), so on this model the diagonal factor on the 1536 side of the MLP blocks costs nothing measurable. RMNP's optimum is interior at $5\times10^{-3}$ (its grid ran from $6.25\times10^{-4}$ to 0.04; $2.5\times10^{-3}$ gives 3.0439 and $10^{-2}$ gives 3.1157), and it finishes 0.084 behind Muon and 0.091 behind `KronWhiten` on seed 0, a gap more than forty times the seed spread of the other arms.
+
+At 20k steps the plain-recipe dense-factor methods tie. `KronWhiten` at preconditioner lr 0.1 reaches 2.8261, 2.8242, 2.8270 against Muon's 2.8255, 2.8276, 2.8283; the paired difference is −0.0014 ± 0.0020, lower on two seeds of three. Muon's 20k rate is interior (0.01: 2.8287, 0.02: 2.8255, 0.04: 2.8292, 0.08: 2.8284, seed 0). `KronWhiten`'s preconditioner lr was lowered from the 5k setting (0.2) after a first 20k run at $2\times10^{-3}$ finished at 2.8392, worse than both its neighbours at $10^{-3}$ (2.8295) and $4\times10^{-3}$ (2.8280). That non-monotone single-seed curve, and Muon's own (0.02 to 0.08 span 0.004), put the seed noise at 20k near 0.005. The 20k learning rate at preconditioner lr 0.1 was not swept; that arm borrows $2\times10^{-3}$.
+
+With the matched recipe at 20k, Muon gives 2.8158 ± 0.0015 (rate interior on seed 0: 0.01: 2.8183, 0.02: 2.8175, 0.04: 2.8219) and recipe-matched `KronWhiten` 2.8182 on seed 0, level with Muon's 2.8175 on that seed. Fitting Li's criterion with dense factors instead gives the best 5k mean in this table (2.9382, ahead of the matched Muon on all three seeds by 0.0044 ± 0.0013), but at 20k its lead is 0.0012 ± 0.0022, not resolved.
+
+![Body-matrix optimizers on the 60M-parameter decoder. Left: held-out loss after 5k steps against body learning rate (seed 0); stars mark each optimum. Middle: seeds 0–2 at the selected rate, 5k steps. Right: the same at 20k steps (`KronWhiten` at preconditioner lr 0.1, Muon at 0.02).](../assets/images/tpu_rmnp_body.png){fig-alt="Held-out loss against learning rate for KronWhiten, Muon and RMNP at 5k steps, and per-seed losses at 5k and 20k steps for KronWhiten and Muon"}
+
+So the ordering at this scale is the one the price predicts. The diagonal corner is clearly last. The fitted dense-factor whitener and Muon's pinned corner tie once their momentum and per-matrix learning rates are matched, and they are level at 20k on the plain recipe. The step time is the same for all four arms (0.62 s on one chip), so equal steps are equal wall clock. This is one width and one batch size; the paper's GPT-2/LLaMA comparisons use RMNP's own tuned recipe, and this benchmark does not contradict their finding that RMNP matches Muon there.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Model and data.** Qwen3-style decoder: RMSNorm, RoPE, per-head QK-RMSNorm, SwiGLU, no biases; width 512, 8 layers, 8 heads, FFN 1536, context 1024; untied $32000\times512$ embedding and LM head (Llama-2 BPE); 60M parameters. FineWeb-Edu sample-10BT. Batch $256\times1024=262{,}144$ tokens per step; 5,000 steps (1.31B tokens) and 20,000 steps (5.2B tokens). Linear warm-up over 5% of steps, then cosine to zero. Parameters and optimizer state in fp32, matmuls in bf16. No weight decay anywhere.
+
+**Arms.** Only the body matrices (attention $512\times512$, MLP $512\times1536$ and $1536\times512$) change. Muon: Newton–Schulz 5 on an EMA momentum ($\beta=0.95$), no Nesterov, no shape factor. RMNP: the same momentum divided by its per-output-unit norm, with $10^{-8}$ added to the norm (a unit whose momentum decays to zero otherwise gives $0/0$; the first grid hit it and was rerun). `KronWhiten`: `psgd.py`'s `Q0.5EQ1.5` fit on the momentum, preconditioner lr 0.2 at 5k and 0.1 at 20k, damping $10^{-9}$, init scale 1, joint RMS clip 1; `max_skew=1` gives dense $\otimes$ dense on the square attention blocks and diag $\otimes$ dense, dense on the 512 side, on the MLP blocks; `max_skew=inf` makes every factor dense.
+
+**Selection and seeds.** Body learning rates on seed 0, $\times2$ grids extended at every winning edge: Muon $\{0.02,0.04,0.08\}$ at 5k (a four-point check at 1k had picked 0.04) and $\{0.01,0.02,0.04,0.08\}$ at 20k; `KronWhiten` $\{5\times10^{-4},\dots,4\times10^{-3}\}$ at 5k and $\{10^{-3},2\times10^{-3},4\times10^{-3}\}$ at 20k; dense $\otimes$ dense $\{10^{-3},2\times10^{-3},4\times10^{-3}\}$; RMNP $\{6.25\times10^{-4},\dots,0.04\}$. Seeds 1–2 were run only for the best PSGD arm and the best competitor; seeds fix initialisation and data order, so differences are paired. Seed-0 grids at 5k (lr: loss): `KronWhiten` default dial $5\times10^{-4}$: 2.9524, $10^{-3}$: 2.9512, $2\times10^{-3}$: 2.9484, $4\times10^{-3}$: 2.9588; dense $\otimes$ dense $10^{-3}$: 2.9547, $2\times10^{-3}$: 2.9497, $4\times10^{-3}$: 2.9521; Muon 0.02: 2.9556, 0.04: 2.9553, 0.08: 2.9602; RMNP $6.25\times10^{-4}$: 3.2188, $1.25\times10^{-3}$: 3.1148, $2.5\times10^{-3}$: 3.0439, $5\times10^{-3}$: 3.0389, $10^{-2}$: 3.1157, $2\times10^{-2}$: 3.2015, 0.04: 3.2515. Seeds 0–2 at 5k: `KronWhiten` 2.9484, 2.9494, 2.9510; Muon 2.9553, 2.9570, 2.9591.
+
+**Hardware and code.** One TPU v5p chip per run. Harness `tpu_bench/lm.py`; JAX port of `KronWhiten` in `tpu_bench/jpsgd.py`, checked against `psgd.py` by `test_parity.py`. Every run is summarised in [`tpu_body_arms.json`](../assets/images/tpu_body_arms.json), written with the figure by `plot_bodyArms.py`.
+:::
+
+### 6.2 The earlier small-scale run
+
+Before the TPU runs, I trained a character-level GPT (2 layers, $d=128$, 4 heads, block 128) on tiny-shakespeare on CPU with the same decoupled protocol. Its momentum buffers are the ones priced below and in Section 8, and its head-to-head is the baseline of the $\mathcal O(mn)$ variants in Section 7 and the unpinned corner in Section 8, which have not been rerun at 60M parameters.
+
+As a code sanity check, I evaluated each RMNP update along one run both as the paper writes it and as $\operatorname{diag}(a^\star)V/\sqrt n$. The two are the same algebra reordered, so agreement at fp32 rounding (maximum relative difference $6.2\times10^{-8}$, [`rmnp_lm_containment.json`](../assets/images/rmnp_lm_containment.json)) only confirms the implementation is consistent.
+
+![Left: the RMNP training run (val loss). Right: relative difference between RMNP's update and the recomputed corner at every step (an implementation sanity check; the expressions are algebraically identical).](../assets/images/rmnp_lm_containment.png){fig-alt="RMNP validation loss and relative update difference from its recomputed PSGD corner over training"}
+
+**Proxy versus price on live buffers.** On this run's momentum buffers, the paper's dominance metric reads $\bar r_{\text{avg}} \approx 6.1$ at the end of training (per matrix 4.8–7.4; the 8-matrix average stays between 6.1 and 6.9 from step 500 on), inside the range their §3.2 and Appendix B report for GPT-2/LLaMA. The exact criterion price on the same buffers is 46–171% per matrix (mean about 99%). The tracker and the per-matrix values are in [`exp_rmnp_lm.py`](../src/implementations/exp_rmnp_lm.py) `prices` and [`rmnp_lm_prices.json`](../assets/images/rmnp_lm_prices.json).
+
+The same comparison on the 84 Muon momentum buffers of a 134M-parameter model (12 layers, width 768, FineWeb-Edu, 2000 Muon steps; the run behind the [Procrustes post](procrustes-preconditioning.qmd)'s §10) agrees. At the end of training the proxy averages $\bar r_{\text{avg}}\approx8.3$ (1.7–25.4) while the one-sided price averages 100% (16–255%); at the midpoint the figures are 9.1 and 92%. By kind, every projection except the MLP down projection sits at $\bar r_{\text{avg}}\approx3$–9, "diagonally dominant" by the paper's reading, at prices of 69–165%; the down projection reads 17.5 at 24%. Across matrices the proxy does order the prices (Spearman −0.72), but its dominant range does not mean a cheap diagonal. These are Muon-trained buffers, not RMNP's own.
+
+In Section 8's $2\times2$ table on the same buffers, Muon's cheaper pin costs 20% over the two-sided dense optimum, the fixed left pin 30%, and the two diagonal corners 143% (two-sided) and 154% (RMNP); removing the pin recovers about 10%. Script `tpu_bench/rmnp_price_bufs.py` (the pricing functions are copied verbatim from `exp_rmnp_lm.py`), numbers in [`tpu_rmnp_prices_d768.json`](../assets/images/tpu_rmnp_prices_d768.json).
+
+**Tuned head-to-head, small scale.** Same inits, same data streams, every hyperparameter selected per optimizer in two stages on seeds disjoint from the reported ones: each optimizer's grid at seed 0 (extended at whichever edge won), then its top seed-0 configurations (four for the dense-factor methods, three otherwise) rerun on seeds 6–8 and the best four-seed mean selected. Reported: 5 fresh seeds (1–5), mean $\pm$ sample standard deviation, and the paired difference against Muon with a 95% $t$ interval.
+
+| optimizer | selected | final val loss (seeds 1–5) | paired minus Muon [95% CI] |
+|---|---|---|---|
+| PSGD KronWhiten, default dial (diag $\otimes$ dense on rectangular blocks) | lr $10^{-3}$, preconditioner lr 1 | 1.610 ± 0.014 | −0.010 [−0.028, +0.007] |
+| PSGD KronWhiten, `max_skew=inf` (dense $\otimes$ dense) | lr $3\times10^{-3}$, preconditioner lr 0.5 | 1.617 ± 0.013 | −0.004 [−0.013, +0.006] |
+| Muon (NS5), the dense one-sided corner | lr 0.03 | 1.621 ± 0.007 | |
+| AdamW | lr $6\times10^{-3}$ | 1.644 ± 0.014 | +0.023 [+0.004, +0.042] |
+| RMNP, the diagonal corner | lr 0.01 | 1.654 ± 0.011 | +0.034 [+0.016, +0.052] |
+
+The three methods carrying a dense factor are statistically indistinguishable from one another on five seeds; AdamW and RMNP are behind Muon, RMNP by 0.034 nats with an interval that excludes zero. This is one small model; Section 6.1 repeats the comparison at 60M parameters, where the dense-factor fit ties a recipe-matched Muon and RMNP is again last.
+
+With its preconditioner learning rate fixed at 0.2, my first setting, KronWhiten finished about 0.01 behind Muon. Its default-dial family contains Muon's cheaper-pin corner, so I diagnosed that gap rather than report it, and the cause was the preconditioner learning rate. On the four selection seeds, KronWhiten's best configuration at preconditioner lr 0.2 averages 1.616, against 1.605 at preconditioner lr 1 and 1.607 for Muon's best. Damping ($10^{-9}$, $10^{-6}$, $10^{-4}$, $10^{-3}$) did not help: $10^{-4}$ and above made it worse at seed 0 (1.648 and 2.03 against 1.598 at the selected setting), so the selected value is psgd.py's default $10^{-9}$, effectively zero. Removing the update clip and initialising the preconditioner on the fly changed little. A single selection seed was also part of the problem: the seed-0 winner (lr $3\times10^{-3}$, preconditioner lr 0.2, 1.587) averaged 1.616 over the four selection seeds, so seed-0 differences of 0.01–0.02 are within noise.
+
+Small-scale protocol ([`exp_rmnp_lm.py`](../src/implementations/exp_rmnp_lm.py)): 95/5 split, batch 32, 2,500 steps, warmup 100 plus cosine to zero; EMA $\beta = 0.95$ for RMNP, Muon and KronWhiten; AdamW side group at $3\times10^{-3}$. Grids at seed 0: lr$_{\text{Matrix}}$ $\{0.005, \dots, 0.1\}$ for Muon (then $\beta\in\{0.9,0.98\}$ and Nesterov at its best lr), $\{0.003,\dots,0.02\}$ for RMNP (which diverges at 0.02), $\{10^{-3},\dots,2\times10^{-2}\}$ for AdamW; for both KronWhiten dials, lr $\{5\times10^{-4},10^{-3},2\times10^{-3},3\times10^{-3}\}\times$ preconditioner lr $\{0.2,0.5,1\}$, then damping $\{10^{-9},10^{-6},10^{-4},10^{-3}\}\times$ update clip $\{1,\infty\}$, then on-the-fly initialisation, each extended at a winning edge. KronWhiten uses `dQ="Q0.5EQ1.5"` and whitens the momentum (`whiten_grad=False`). Every selected lr and preconditioner lr is interior to the values tried.
+
+The default `preconditioner_max_skew=1` makes a factor diagonal whenever that dimension's square exceeds the block's element count: dense $\otimes$ dense on the square $128\times128$ projection, and diagonal $\otimes$ dense on the $384\times128$, $512\times128$ and $128\times512$ blocks, with the dense factor on the shorter side, where Muon's polar factor also lives. This is the hybrid family of the [symmetry-compatible post](symmetry-compatible-is-psgd.qmd), fitted online to its mode-whitening point (`KronWhiten`'s default `dQ="Q0.5EQ1.5"`; on two-sided families this is the forward-KL Kronecker point, not the argmin of Li's criterion).
+
+All runs are on CPU (float32, two threads per run); the runs, every selected hyperparameter and the summary statistics are in [`rmnp_lm_runs.json`](../assets/images/rmnp_lm_runs.json) and [`rmnp_lm_summary.json`](../assets/images/rmnp_lm_summary.json), and the small-scale figures and tables in Sections 6.2–8 are regenerated from them (`exp_rmnp_lm.py figures`).
+
+### 6.3 A tuned recipe on the same harness: ANVIL II
+
+The first four arms of Section 6.1 run with no weight decay and their own plain momentum. To check the comparison under a full tuned recipe, I ported Hyperstition's [ANVIL II](https://github.com/KellerJordan/modded-nanogpt/pull/360) (modded-nanogpt record #360) to the same harness. ANVIL II takes Muon's polar step and adds twin-rail Nesterov momentum, a NorMuon-style lane equalizer, cautious decoupled weight decay and a shape multiplier. It ran on the 60M-parameter config of Section 6.1 with the same body-only protocol; the port matches the reference to a relative error of $4\times10^{-5}$ (`test_parity.py anvil`).
+
+At 5k steps ANVIL II's lead over the Section 6.1 arms is the recipe, not the geometry. With weight decay off, ANVIL II gives 2.9453 on seed 0, 0.004 ahead of plain `KronWhiten`'s 2.9496, about the Nesterov-and-multiplier effect of Section 6.1. Giving `KronWhiten` the same cautious decay ($\lambda=3.6\times10^{-3}$, interior) and shape multiplier ties ANVIL II, 2.9063 against 2.9068 (3 seeds each). Muon with the decay and multiplier but my harness's plain EMA momentum (no Nesterov) gives 2.9104; ANVIL II is in effect Muon's polar step with Nesterov twin-rail momentum and that recipe, so the matched Muon here is ANVIL II itself. ANVIL II's equalizer is worth nothing measurable, with or without `KronWhiten`.
+
+At 20k steps that was not enough: `KronWhiten` with the recipe trailed ANVIL II by 0.0057, about four times the seed spread, at an interior learning rate. I diagnosed it rather than report it. Every `KronWhiten` variant matches the recipe-only run exactly through step 8k, and the lead opens only after ANVIL II's slow momentum rail switches on at 43% of training. From that point, ANVIL II's momentum is a blend of two timescales plus a Nesterov look-ahead:
+$$
+m_t = 0.07\,g_t + 0.93\big(0.4385\,\mathrm{EMA}_{0.85}(g)_t + 0.5615\,\mathrm{EMA}_{0.98}(g)_t\big).
+$$
+Feeding that stream to `KronWhiten` from 43% on, for both the preconditioner fit and the step, closes the gap. Nothing else changes: the whitening fit and the step are untouched.
+
+| body optimizer (with decay recipe) | 5k steps (3 seeds) | 20k steps (3 seeds) |
+|---|---|---|
+| ANVIL II, lr 0.04 | 2.9068 | $\mathbf{2.7826}$ (2.7826, 2.7814, 2.7837) |
+| `KronWhiten`, ANVIL II momentum from 43% | $\mathbf{2.9040}$ (2.9024, 2.9056, 2.9041) | 2.7847 (2.7831, 2.7864, 2.7845) |
+| `KronWhiten`, own EMA momentum | 2.9063 | 2.7883 (2.7864, 2.7896, 2.7889) |
+| Muon, decay recipe, EMA momentum (no Nesterov) | 2.9104 | 2.7892 (seed 0) |
+
+At 20k the paired difference against ANVIL II is +0.0021 ± 0.0025 ($t\approx1.4$), a tie within noise, though seed 1 alone is 0.005 behind, so the residual is not shown to be zero. Against `KronWhiten` with its own momentum it is −0.0036, better on every seed; at 5k it is ahead of both.
+
+What matters is the blend of two timescales, not longer memory. A single late EMA at $\beta=0.98$ gives 2.7858 at 20k (seed 0), no better than the recipe alone. Never switching the slow rail on matches plain `KronWhiten` at 12k. The preconditioner-rate anneal that fixed the divergence study's gap ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd), §5) changes nothing here (2.7833 against 2.7828). Switching ANVIL II's momentum on from step 0 instead ties ANVIL II on two seeds but gives an early loss spike on the third (2.7920). Lowering the learning rate to $7\times10^{-4}$ removes the spike but finishes worse (2.7879), which is why the switch waits until 43%.
+
+So at this scale, with a tuned recipe, `KronWhiten` ties the recipe-matched Muon (ANVIL II) at 5k and 20k, and the only ANVIL II ingredient it lacked was a momentum filter.
+
+The twin rail doubles momentum memory, so the next question is whether one buffer can do the same job. Morwani et al. (2025) trace AdEMAMix's gain to decoupling the weight on the current gradient from the momentum coefficient, and their Simplified-AdEMAMix does that with a single buffer, $m_t=\beta m_{t-1}+g_t$, stepping on $\alpha g_t+m_t$. Normalised to unit DC gain, which `KronWhiten`'s fit needs because it is not scale-invariant, that is exactly quasi-hyperbolic momentum, $(1-\nu)g_t+\nu\,\mathrm{EMA}_\beta(g)_t$ with $\nu = 1/(1+\alpha(1-\beta))$. On paper, QHM at $\beta=0.98$, $\nu=0.5$ matches the engaged twin rail in fast mass (0.51 against 0.48), mean lag (25 against 28 steps) and slow tail. It does not match the twin rail's noise. The rail's fast half is $0.07\,g_t + 0.41\,\mathrm{EMA}_{0.85}$, a roughly 6-step average rather than the raw gradient. QHM at $\nu=0.5$ therefore passes about 7 times more white gradient noise ($\sum w^2 = 0.26$ against 0.039) into the whitening fit, where the twin rail's own unsmoothed early phase already caused spikes. A noise-matched QHM ($\nu\approx0.83$) gives up part of the fast mass.
+
+At 5k (lr $5\times10^{-4}$, switched on at 43% like the rail), Simplified-AdEMAMix at $\beta=0.98$, $\alpha=10$ (the noise-matched QHM) gives 2.9044 ± 0.0016 over three seeds, the twin rail's 2.9040, with one buffer. The fast-mass-matched QHM ($\nu=0.5$) is worse (2.9192, seed 0), as its noise predicted; $\nu=0.7$ gives 2.9090. Full AdEMAMix with the twin rail's timescales gives 2.9016, and at its published defaults ($\beta_3=0.9999$) 3.4078.
+
+At 20k (lr $10^{-3}$) the single buffer gives 2.7845 ± 0.0016: paired with the twin rail −0.0002 ± 0.0003, the same optimizer to within noise, and with ANVIL II +0.0019 ± 0.0023, a tie. At $\beta=0.99$, $\alpha=20$ it gives 2.7831 ± 0.0020: paired with ANVIL II +0.0005 ± 0.0027 (ahead on 2 of 3 seeds), and ahead of the twin rail on 3 of 3 by 0.0016 ± 0.0005. So the twin rail's second buffer is not needed: one Simplified-AdEMAMix buffer, feeding both the whitening fit and the step, does its job.
+
+The 20k learning rate for the switched arm reuses the recipe arm's interior $10^{-3}$, since the two are identical before 43%. ANVIL II's momentum constants are the record's values, untuned. This is one width, one batch size and body matrices only. Every number in this section is in [`tpu_anvil_runs.json`](../assets/images/tpu_anvil_runs.json), with the per-seed values where they were recorded. Flags: `--body_arm kron_tr --tr_late 1 --body_cwd 3.6e-3 --body_shape_mult 1`; ANVIL II port `tpu_bench/janvil.py`.
+
+## 7. What would PSGD do at RMNP's price point?
+
+The experiments in this section are small-scale (the char-GPT of Section 6.2, on CPU) and have not been repeated at 60M parameters.
+
+RMNP sits at the deterministic, one-sided, undamped corner of the diagonal family. Each of those three restrictions can be lifted at RMNP's own $\mathcal O(mn)$ cost:
+
+1. **Restore the expectation.** On the stream, $c(a) = \sum_i (a_i\,\mathbb E[G_{ii}] + n/a_i)$ is minimized at $a_i^\star = \sqrt{n/\mathbb E[G_{ii}]}$: normalize by the EMA row-RMS rather than the instantaneous row norm. RMNP is the $\beta_2 \to 0$ case.
+2. **Restore the damping.** The ridged criterion gives $a_i^\star = \sqrt{n/(G_{ii} + \lambda)}$, so noise-floor rows are suppressed instead of amplified to unit norm. Li's `damping` argument $d$ makes the target second moment $G_{ii}+d^2n$, i.e. $\lambda=d^2n$. A finite pinned-code run comes within about 1.7% of that target, which supports the calculation but is not an exact dynamic identity.
+3. **Remove the pin.** $b \equiv \mathbf 1$ is feasible for the free two-sided diagonal family, so unpinning can only lower the criterion. The two-sided corner solves $a_i^2\sum_j b_j V_{ij}^2 = \sum_j b_j^{-1}$ (and its transpose) by warm-started Sinkhorn-type alternation, still $\mathcal O(mn)$. Li's optimizer at `preconditioner_max_size=0` is the online version of this family, but its flow fixed point is near, not equal to, the criterion argmin (direction cosine 0.9920 on a heterogeneous-row test).
+
+**What the price chain implies.** These tweaks change the estimator, not the family. On the live char-GPT buffers of Section 6.2, the one-sided price is 99% and the free two-sided price is still 95%, so removing the pin recovers only about 6% of the family gap; the price comes from spectral concentration of the momentum, not from row-versus-column scale. So at $\mathcal O(mn)$ in the neuron basis these variants should land near RMNP, and none should approach Muon.
+
+Same small-scale protocol as Section 6.2 (char-GPT on CPU), including the two-stage selection on seeds 0 and 6–8 and the report on seeds 1–5. Grids at seed 0: lr $\{0.005,0.01,0.02\}$ $\times$ $\beta_2\in\{0.9,0.99,0.999\}$ for the expectation variant and $\times$ $\lambda/\overline{G_{ii}}\in\{0.01,0.1,0.3,1\}$ for the damping variant; lr $\{0.005,0.01,0.02,0.05\}$ for the two-sided corner; lr $\{3\times10^{-4},\dots,3\times10^{-3}\}$ and then preconditioner lr (extended down to 0.01) for Li's diagonal dial; all extended at winning edges. Every selected value is interior.
+
+| variant ($\mathcal O(mn)$, all) | selected | final val loss (seeds 1–5) | paired minus RMNP [95% CI] |
+|---|---|---|---|
+| RMNP (baseline) | lr 0.01 | 1.654 ± 0.011 | |
+| $+$ expectation (EMA row-RMS) | lr 0.02, $\beta_2 = 0.999$ | 1.660 ± 0.019 | +0.005 [−0.009, +0.019] |
+| $+$ damping | lr 0.01, $\lambda = 0.3\,\overline{G_{ii}}$ | 1.666 ± 0.014 | +0.011 [+0.002, +0.020] |
+| $-$ pin (two-sided criterion corner) | lr 0.01 | 1.651 ± 0.016 | −0.003 [−0.016, +0.010] |
+| Li's diag dial (`max_size=0`, online, damped) | lr $10^{-3}$, preconditioner lr 0.02 | 1.649 ± 0.014 | −0.006 [−0.031, +0.019] |
+| *reference:* PSGD KronWhiten (default dial; diag $\otimes$ dense on rectangular blocks) | Section 6.2 | 1.610 ± 0.014 | |
+| *reference:* Muon (dense one-sided corner) | Section 6.2 | 1.621 ± 0.007 | |
+
+The five diagonal-family means lie within about 0.017 of each other and none is clearly better than RMNP (the damped variant is slightly worse), while the dense-factor references are 0.03–0.05 lower, as the price chain implies. The two-sided update is rescaled per matrix to $\lVert D\rVert_F=\sqrt m$, RMNP's natural step norm, so the lr grid is shared.
+
+![RMNP variants at RMNP's cost against the dense-factor references (dashed: Muon and KronWhiten at its default dial, diag $\otimes$ dense on the rectangular blocks; five-seed means). The estimator tweaks shuffle positions within the diagonal family. Shaded: $\pm1$ sample standard deviation over seeds 1–5.](../assets/images/rmnp_lm_variants.png){fig-alt="Validation-loss trajectories for RMNP variants compared with dense-family references"}
+
+The repair the criterion points to is a better basis or a bigger family rather than a better estimator: a diagonal in a transported basis (the [QΣQ construction](diagonal-between-the-triangles.qmd), SOAP-style eigenbases) targets the spectral concentration that makes up the price, and the `max_size` dial buys a dense factor where the per-layer price says it pays.
+
+## 8. Unpinning Muon: the two-sided dense corner
+
+The experiments in this section, like Section 7's, are on the small char-GPT of Section 6.2 and have not been repeated at 60M parameters.
+
+The same question applies to the dense family. Muon is the $B \equiv I_n$ pin of the free two-sided dense Kronecker family $P = B \otimes A$: one $A$-step at $B = I$ is exactly the one-sided corner $\sqrt n\,(XX^\top)^{-1/2}$. Unpin it. The criterion
+
+$$
+c(A, B) \;=\; \operatorname{tr}(A\,XBX^\top) + \operatorname{tr}(A^{-1})\operatorname{tr}(B^{-1})
+$$
+
+has, in the square nonsingular case, coupled stationarity $A^\star = \sqrt{\operatorname{tr}(B^{-1})}\,(XBX^\top)^{-1/2}$ and its transpose. The SVD-aligned equations suggest powers $a=b=-2/3$, giving
+
+$$
+D \;=\; A^\star X B^\star \;\propto\; U\,\Sigma^{-1/3}\,V^\top,
+\qquad
+c^\star_{\text{2dense}} \;=\; 2\Big(\sum_k \sigma_k^{2/3}\Big)^{3/2}.
+$$
+
+This is globally optimal, not merely an aligned stationary point. Let
+
+$$
+x=\operatorname{tr}(AXBX^\top)
+=\lVert A^{1/2}XB^{1/2}\rVert_F^2,
+\qquad
+y=\operatorname{tr}(A^{-1})\operatorname{tr}(B^{-1}).
+$$
+
+Schatten Hölder with three $S_2$ factors gives
+
+$$
+\begin{aligned}
+\lVert X\rVert_{S_{2/3}}
+&=\lVert A^{-1/2}(A^{1/2}XB^{1/2})B^{-1/2}\rVert_{S_{2/3}}\\
+&\le
+\lVert A^{-1/2}\rVert_F
+\lVert A^{1/2}XB^{1/2}\rVert_F
+\lVert B^{-1/2}\rVert_F
+=\sqrt{xy}.
+\end{aligned}
+$$
+
+Therefore
+
+$$
+c(A,B)=x+y\ge2\sqrt{xy}\ge2\lVert X\rVert_{S_{2/3}}
+=2\Big(\sum_k\sigma_k^{2/3}\Big)^{3/2}.
+$$
+
+For square nonsingular $X=U\Sigma V^\top$, equality is attained by
+
+$$
+A=a\,U\Sigma^{-2/3}U^\top,\qquad
+B=b\,V\Sigma^{-2/3}V^\top,\qquad
+ab=\Big(\sum_k\sigma_k^{2/3}\Big)^{1/2}.
+$$
+
+Then $AXB\propto U\Sigma^{-1/3}V^\top$, and alternation from random SPD initializations recovers the value and exponent numerically. msign flattens the spectrum to $\Sigma^0$; the free corner inverts its ordering. The value also gives Muon's one-sided pin a price. Because msign is transpose-symmetric, take the cheaper side, whose value is $2\sqrt r\,\lVert\sigma\rVert_1$ for $r=\min(m,n)$:
+
+$$
+\min_{\text{pins}} c^\star_{\text{1dense}} - c^\star_{\text{2dense}}
+= 2\Big[\sqrt r\,\lVert\sigma\rVert_1 - \big(\textstyle\sum_k \sigma_k^{2/3}\big)^{3/2}\Big] \;\ge\; 0
+\quad\text{by Hölder over the } r \text{ singular values,}
+$$
+
+with equality iff the nonzero full-rank spectrum is flat. (A fixed left pin costs an extra $2(\sqrt n - \sqrt r)\lVert\sigma\rVert_1$ on a wide matrix, which the transpose-symmetric update never pays; RMNP is not transpose-symmetric and is priced at its row pin.) RMNP's diagonal restriction is free, relative to the dense corner at the same pin, iff the Gram is diagonal; Muon's cheaper pin is free iff the nonzero spectrum is flat. For rectangular or rank-deficient $X$ some ambient Gram is singular, and the lower bound is an infimum that no full-SPD pair attains.
+
+The completed $2\times2$ family table on the live char-GPT buffers of Section 6.2 (from [`exp_rmnp_lm.py`](../src/implementations/exp_rmnp_lm.py) `prices`, values in [`rmnp_lm_prices.json`](../assets/images/rmnp_lm_prices.json)), measured as excess over the two-sided dense floor:
+
+| family (deterministic corner) | price above $c^\star_{\text{2dense}}$ (mean over the 8 matrices) |
+|---|---|
+| dense two-sided ($U\Sigma^{-1/3}V^\top$) | 0% by definition (an infimum on the rectangular blocks) |
+| dense one-sided (Muon, cheaper pin) | 23%: 9–22% tall, 27–32% square proj, 14–48% wide |
+| diagonal two-sided (argmin corner) | 192% |
+| diagonal one-sided (RMNP) | 200% |
+
+At a fixed left pin, Muon's row would read 56% (128–197% on the wide fc2 blocks), a premium from the pin side rather than the spectrum. Muon's pin has a nonzero 23% price on these buffers; the dense-versus-diagonal gap (about 170 points) is much larger.
+
+The family square:
+
+| | one-sided PSGD-form / Li corner | two-sided Li-criterion argmin | Dynamic PSGD (Li's shipped flow) |
+|---|---|---|---|
+| **diagonal** | RMNP (row-norm) | two-sided alternation corner (Sinkhorn-type; Li's flow equilibration is the nearby SinkGD point) | `max_size=0` dial |
+| **dense** | Muon (msign) | $U\Sigma^{-1/3}V^\top$, criterion only: on a frozen matrix Li's dense flow settles at a flat-spectrum orthogonalizer (cosine 0.985 to msign, 0.943 to the $-1/3$ corner) | `KronWhiten` with `preconditioner_max_skew=inf`; the default dial fits diag $\otimes$ dense on rectangular blocks |
+
+On novelty. The operator family is known: $U\Sigma^{-1/3}V^\top = (MM^\top)^{-1/3}M(M^\top M)^{-1/3}$ is one-shot Shampoo with factor exponent $1/3$, and spectral-power updates $U\Sigma^pV^\top$ are the design space of [Htmuon](https://arxiv.org/abs/2603.10067), which the RMNP paper cites. [@varunneal](https://x.com/varunneal) independently and concurrently derived the $-1/3$ exponent as the steady state of the two-sided Kronecker whitening criterion, by an aligned fixed-point ansatz, together with the power family below. His note calls $-1/3$ PSGD-Kron's steady state; it is the criterion's argmin, and as the table shows, Li's shipped dense flow on a frozen matrix does not reach it. What this section adds is the global Schatten–Hölder optimality proof, the pin-price theorem, and the rectangular infimum qualification. Schatten-$q$ LMOs for $q>1$ have nonnegative singular-value exponent $1/(q-1)$, so the order-inverting $-1/3$ action is not a Schatten-norm steepest-descent direction.
+
+$\Sigma^{-1/3}$ leans hardest on the smallest, noisiest singular directions of the momentum, most of all where its family advantage is largest (concentrated spectra), so damping matters. With tuned damping the unpinned corner should land in the dense-family band (about 1.61–1.62 on the small-scale benchmark of Section 6.2); whether going beyond orthogonalization beats orthogonalization is not something the criterion settles.
+
+Same small-scale protocol as Section 6.2, with damped warm alternation (one iteration per step, $\lambda=\varepsilon$ times the mean eigenvalue of the Gram being inverted). The update is rescaled per matrix to $\lVert D\rVert_F = \sqrt r$, msign's natural norm, so Muon's lr grid transfers. The criterion is invariant under $(A,B)\mapsto(sA,B/s)$ and the warm iteration drifts geometrically along that orbit, so the two factors are rebalanced after every step, which leaves the update unchanged. lr $\{0.01,0.02,0.03\}$ $\times$ $\varepsilon\in\{0.03,0.1,0.3,1\}$ at seed 0, extended at winning edges, then the same four-seed re-selection; seeds 1–5:
+
+| optimizer | selected | final val loss (seeds 1–5) | paired minus Muon [95% CI] |
+|---|---|---|---|
+| Muon (the pinned corner) | lr 0.03 | 1.621 ± 0.007 | |
+| unpinned dense corner ($U\Sigma^{-1/3}V^\top$) | lr 0.05, $\varepsilon = 0.03$ | 1.612 ± 0.020 | −0.009 [−0.041, +0.024] |
+| PSGD KronWhiten (online; default dial, diag $\otimes$ dense on rectangular blocks) | Section 6.2 | 1.610 ± 0.014 | −0.010 [−0.028, +0.007] |
+
+At the selected lr 0.05, the damping sweep over the same five seeds gives 1.612 ± 0.020, 1.619 ± 0.010, 1.613 ± 0.009 and 1.627 ± 0.013 for $\varepsilon = 0.03$, 0.1, 0.3 and 1. The unpinned corner lands in the dense band, 0.03–0.04 below the diagonal-family means, and the three dense entries are within each other's noise, so the finer pin gap is not resolved on this model; heavy damping ($\varepsilon=1$, which pulls the corner toward a plain polar factor) is the worst setting.
+
+Cost: the alternation needs one eigendecomposition of the short-side Gram per factor update. I implement the long-side factor implicitly as a low-rank-plus-scalar operator, so a step costs $\mathcal O(mn\min(m,n) + \min(m,n)^3)$, the same order as Newton–Schulz's $\mathcal O(mn\min(m,n))$, but it runs in float64 on the CPU. Measured on the same shared CPU host, the median wall-clock per 2,500-step run was 422 s against 307 s for Muon, about $1.4\times$; both numbers include the forward and backward passes, and the host was shared with other jobs, so treat the ratio as rough.
+
+**The power family.** Replacing the inverse-trace term by $\operatorname{tr}(P^{-k})$ gives a different criterion, not Li's published balanced one; this generalization and its exponent are @varunneal's. The two-sided dense stationary power becomes
+
+$$
+p = \frac{k-2}{k+2}
+\qquad\text{: } k{=}1: -\tfrac13 \text{ (whitening)}, \quad k{=}2: 0, \quad k{=}3: +\tfrac15, \quad k\to\infty: 1 \text{ (SGD)}.
+$$
+
+Alternation at $k\in\{1,2,3\}$ fits powers −0.33333, 0 and 0.2, and the $k=2$ free corner coincides with msign to machine precision. So Muon appears once as the one-sided pin of Li's $k=1$ criterion and again as the free corner of the $k=2$ generalization. Real $k>0$ spans $p\in(-1,1)$, endpoints only as limits.
+
+## 9. Contributions
+
+**RMNP's.** The diagonal-dominance measurements across GPT-2/LLaMA scales and training time (their §3.2 and Appendix B), the most careful public evidence that Transformer momentum Grams sit near the diagonal family; the 13–44× preconditioning speedup at equal memory (their timing study, §4); end-to-end LLM results that match or slightly beat Muon; the $(\infty,2)$ convergence analysis; and practical hyperparameter guidance. The paper's related work lists seven row/column-normalization precursors (Adam-mini, SRON, SCALE, SWAN, gradient multi-normalization, Mano, MOGA).
+
+**Others'.** Li's criterion and the diagonal Kronecker family in his code; RowNorm as an ARO base rule; the $-1/3$ steady-state exponent and the $\operatorname{tr}(P^{-k})$ power family, derived independently by @varunneal.
+
+**Added here.** The identification of row normalization as the one-sided diagonal Li-criterion corner, with its LMO geometry as the dual chart; the exact price $2\sqrt n(\lVert V\rVert_{1,2}-\lVert V\rVert_\star)$, its equality case and local expansion; the comparison of the $r$ proxy with that price; the global Schatten–Hölder proof for the two-sided dense corner, its pin price and the rectangular infimum qualification; a 60M-parameter benchmark in which RMNP is last by 0.08 nats and the fitted dense-factor whitener ties Muon once momentum and per-matrix learning rates are matched; and small CPU experiments with the same ordering.
+
+## Verification
+
+| claim | checks | artifact |
+|---|---|---|
+| criterion decoupling over the diagonal group; Kronecker-to-trace reduction | R1, R2a | Lean [`rownorm_criterion_decouples`](../lean-proofs/PsgdProofs/RowNorm.lean); suite |
+| coordinatewise optimum $a_i^\star = \sqrt{n/G_{ii}}$, value $2\sqrt{nG_{ii}}$, summed global minimality; uniqueness probed numerically | R2b, R2d | Lean [`rownorm_optimum`](../lean-proofs/PsgdProofs/RowNorm.lean), [`rownorm_sum_optimum`](../lean-proofs/PsgdProofs/RowNorm.lean) |
+| $G_{ii} = \lVert V_{i,:}\rVert^2$ | — | Lean [`gram_diag_eq_row_norm_sq`](../lean-proofs/PsgdProofs/RowNorm.lean) |
+| RMNP step $=$ corner step; $H_{\mathrm{RMNP}} = \sqrt n\,K(P^\star)^{-1}K^\top$ in both vec conventions, $\le 2.8\times10^{-15}$ | R3a–R3d | suite |
+| dense one-sided value $2\sqrt n\lVert V\rVert_\star$; price identity, sign, equality case, majorization | R4–R6 | suite |
+| LMO chart (their Lemmas A.1/A.2), ball nesting, structured adversaries including msign | R7a–e | suite |
+| local second-order flatness (slope 1.999) | R8 | suite |
+| Li's `psgd.py` frozen-matrix fixed points: RN under a one-sided pin ($1.4\times10^{-16}$), Sinkhorn two-sided ($7.6\times10^{-15}$) | R9a–d | suite |
+| EMA buffer as translation-state recurrence | R10 | suite |
+| expectation, ridge ($\lambda=d^2n$, finite code within 1.7%), two-sided $\le$ one-sided, Li flow $\ne$ argmin off the pin (cos 0.9920) | R11a–f | suite |
+| unpinned dense corner: value, exponent, pin price, strictness, rectangular infimum; Li's dense flow $\approx$ msign (cos 0.985) | R12a–g | proof in Section 8; suite |
+| power family $p=(k-2)/(k+2)$; $k=2$ free corner $=$ msign | R13a–b | suite |
+| KronWhiten default-dial factor structure | SC4l | [`verify_symmetry_psgd_identities.py`](../src/implementations/verify_symmetry_psgd_identities.py) |
+| rotation test (Section 5) | — | [`exp_rmnp.py`](../src/implementations/exp_rmnp.py) |
+| 60M-parameter head-to-head (Section 6.1) | — | `tpu_bench/lm.py`, `plot_bodyArms.py`; JSON: `tpu_body_arms.json` |
+| recipe-matched Muon and `KronWhiten` (Section 6.1); ANVIL II, recipe and momentum-filter runs (Section 6.3) | — | `output/echelon_tpu_runs/` (per-run files); JSON: [`tpu_anvil_runs.json`](../assets/images/tpu_anvil_runs.json) |
+| small-scale live-run sanity check, proxy versus price, head-to-head, variants, unpinned corner, $2\times2$ table | — | [`exp_rmnp_lm.py`](../src/implementations/exp_rmnp_lm.py) (`containment`, `prices`, `parallel`, `reselect`, `figures`); JSON: `rmnp_lm_containment.json`, `rmnp_lm_prices.json`, `rmnp_lm_runs.json`, `rmnp_lm_summary.json` |
+| thin-Gram unpinned-corner step equals the dense-eigh reference; gauge rebalancing leaves the update unchanged | — | `exp_rmnp_lm.py selftest` ($4.5\times10^{-13}$) |
+
+"Suite" is [`verify_rmnp_identities.py`](../src/implementations/verify_rmnp_identities.py), 51/51 with a torch-enabled interpreter (R9, R11c and R12g import `psgd.py` and are skipped without torch). Lean: `lake build` succeeds with zero `sorry`. Rotation-test protocol ([`exp_rmnp.py`](../src/implementations/exp_rmnp.py)): $32\times48$, curvature $\text{cond}=100$ with row-coupled noise $s_i = 0.6\,\lambda_i$; rotated instances are exact orthogonal transports of the aligned ones with a shared noise stream; EMA $\beta=0.95$ for all four optimizers; lr tuned per optimizer per problem over a 5-point grid, plus preconditioner lr over $\{0.05, 0.2\}$ for the two online-PSGD variants; 3 seeds; floors averaged over the last 500 of 2500 steps; the online fits are minimal transcriptions of Li's QEQ law (instantaneous Lipschitz bound, no damping or balancing).
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Deng, S., Ouyang, Z., Pang, T., Liu, Z., Jin, R., Yu, S., & Yang, Y. (2026). RMNP: Row-Momentum Normalized Preconditioning for Scalable Matrix-Based Optimization. [arXiv:2603.20527](https://arxiv.org/abs/2603.20527); ICML 2026 (per the arXiv listing).
+
+Morwani, D., Vyas, N., Zhang, H., & Kakade, S. (2025). Connections between Schedule-Free Optimizers, AdEMAMix, and Accelerated SGD Variants. [arXiv:2502.02431](https://arxiv.org/abs/2502.02431).
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); IEEE TNNLS 29(5):1454–1466 (2018).
+
+Li, X. (2022). Black box Lie group preconditioners for SGD. [arXiv:2211.04422](https://arxiv.org/abs/2211.04422). Reference implementation: [`psgd_torch`](https://github.com/lixilinx/psgd_torch).
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Jordan, K., et al. (2024). [Muon: An optimizer for hidden layers in neural networks](https://kellerjordan.github.io/posts/muon/).
+
+Zhang, Y., Chen, C., Ding, T., Li, Z., Sun, R., & Luo, Z.-Q. (2024). Why Transformers Need Adam: A Hessian Perspective. [arXiv:2402.16788](https://arxiv.org/abs/2402.16788); NeurIPS 2024.
+
+Dong, Z., Zhang, Y., Yao, J., & Sun, R. (2025). Towards Quantifying the Hessian Structure of Neural Networks. [arXiv:2505.02809](https://arxiv.org/abs/2505.02809).
+
+Pethick, T., et al. (2025). Training deep learning models with norm-constrained LMOs. ICML 2025. [OpenReview](https://openreview.net/forum?id=2Oqm2IzTy9).
+
+Marshall, A. W., Olkin, I., & Arnold, B. (2011). *Inequalities: Theory of Majorization and Its Applications* (Schur–Horn).
+
+[@varunneal](https://x.com/varunneal) (2026). Steady-state spectral-power analysis of the Kronecker whitening criterion and its $\operatorname{tr}(P^{-k})$ generalization. Unpublished note, derived concurrently with Section 8.
+
+Related posts: [From PSGD whitening to polar directions](procrustes-preconditioning.qmd) · [Muon as a Generalized PSGD Corner](muon-is-psgd.qmd) · [Rotated optimization as a Lie-group coordinate transform (ARO)](aro-is-psgd.qmd) · [A Diagonal Between Kronecker Factors: P = QᵀΣQ](diagonal-between-the-triangles.qmd) · [Generalized PSGD](generalized-psgd.qmd).

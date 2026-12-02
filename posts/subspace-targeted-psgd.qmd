@@ -1,0 +1,197 @@
+---
+title: "Subspace-Targeted PSGD Is Whitening With a Second Slot"
+author: "HessianFree"
+date: "2026-09-25"
+date-modified: "2026-11-28"
+description: "Targeting a desired update covariance A in PSGD is Li's criterion tr(PΣ) + tr(P⁻¹A) with its probe covariance unpinned; its corner is the geometric mean Σ⁻¹ # A and it reduces to ordinary PSGD on transformed gradients. I check my weight-SVD retention optimizer against that reading: its hard limit, a post-projection counterexample, and a comparison with the KLT criterion."
+categories: ["Theory"]
+image: "../assets/images/targeted_psgd_hard_limit.png"
+image-alt: "Convergence of the soft targeted corner to the reduced-coordinate hard map at the square-root rate, and the two-by-two post-projection ascent example"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026subspace"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+In an August 2026 research note (*Subspace-Targeted PSGD: Retention-Aware Kronecker Preconditioning in Weight-SVD Coordinates*) I started from a subspace-tuning observation: fine-tuning should leave the leading singular directions of a pretrained weight matrix alone and move only in their low-energy complement. The note's central result is that this belongs inside PSGD's criterion rather than after it. If $\Sigma=\mathbb E[gg^\top]$ is the gradient second moment and $A\succ0$ the desired second moment of the applied update, then
+
+$$
+C_A(P)=\operatorname{tr}(P\Sigma)+\operatorname{tr}(P^{-1}A),\qquad P\succ0,
+$$
+
+for $\Sigma\succ0$ has the unique minimizer $P^\star=\Sigma^{-1/2}\big(\Sigma^{1/2}A\Sigma^{1/2}\big)^{1/2}\Sigma^{-1/2}=\Sigma^{-1}\#A$, the unique SPD solution of $P\Sigma P=A$.
+
+The note made five further claims. For a weight-SVD target $A=A_R\otimes A_L$, the optimizer is ordinary Kronecker PSGD run on the transformed gradient $A_L^{1/2}GA_R^{1/2}$ and mapped back. The hard projector is the $\varepsilon\to0$ limit and is implemented in reduced free coordinates. The targeted PCA/KLT criterion has the same corner but is "stiff and singular as protection becomes hard". Post-projecting a full-space preconditioner can ascend. And on a held-out digits task the targeted optimizer improved retention by four percentage points over soft-projected AdamW, at no significant cost in plasticity.
+
+Checked against Li's criterion and earlier posts here:
+
+> $C_A$ is Li's (2015/2018) third criterion, $\mathbb E[\delta g^\top P\,\delta g+\delta\theta^\top P^{-1}\delta\theta]$, which I call *criterion 3* throughout: its second slot $\mathbb E[\delta\theta\,\delta\theta^\top]$ is a general covariance by construction, and its stationarity equation is $P\,\mathbb E[\delta g\,\delta g^\top]\,P=\mathbb E[\delta\theta\,\delta\theta^\top]$. Plain whitening pins that slot to $I$ with a standard-normal probe; $C_A$ sets it to $A$. Earlier posts here used the same slot: the [suffix post](suffix-whitening-is-whitening-squared.qmd) with $\Sigma_v=O^2$ (geometric mean $S^{-1}\#O^2$, same reduction), and the [Compositional Muon post](compositional-muon-is-psgd.qmd) with the partner's inverse Gram. What the note adds is the target: a weight-SVD covariance whose hard limit is a reduced fit, not a projection of the full-space fit, plus a two-by-two counterexample showing that project-after can ascend. One claim needs sharpening: the KLT criterion's "stiffness" comes from running it in unreduced coordinates against an unweighted error metric, not from the criterion, which reduces by the same $A^{1/2}$ transform.
+
+On the digits task, under equal-effort tuning the targeted fronts dominate, with +0.023 (soft) and +0.024 (hard) retention at matched plasticity (§6). Each claim's status and check are in the Verification table.
+
+## §1 The criterion's second slot
+
+Li's whitening criterion integrates a standard-normal probe out of $\mathbb E[g^\top Pg+v^\top P^{-1}v]$ to get $\operatorname{tr}(P\Sigma)+\operatorname{tr}(P^{-1})$. Keep the probe but give it covariance $A$: $\mathbb E[v^\top P^{-1}v]=\operatorname{tr}(P^{-1}A)$, and the criterion is $C_A$. Its differential is $\operatorname{tr}\big((\Sigma-P^{-1}AP^{-1})\,dP\big)$, so stationarity is $P\Sigma P=A$. The minimizer is the matrix geometric mean $\Sigma^{-1}\#A$ (its inverse, the induced parameter metric, is $\Sigma\#A^{-1}$), $A=I$ recovers $\Sigma^{-1/2}$, and the minimum is $2\operatorname{tr}\big((\Sigma^{1/2}A\Sigma^{1/2})^{1/2}\big)=2\sum_i\sqrt{\lambda_i(A\Sigma)}$. Three hundred SPD perturbations of the corner all increase the criterion.
+
+When $A$ and $\Sigma$ commute the corner is the naive product $A^{1/2}\Sigma^{-1/2}$. When they do not, that product is nonsymmetric. With the note's protected targets its symmetric part is indefinite in 194–200 of 200 trials once $\kappa(\Sigma)\ge100$ and the protected variance is at most $10^{-2}$, though at mild settings ($\kappa=10$, $\varepsilon=0.1$) it is positive in every trial. The note's "in essentially all trials" holds in its regime only; the geometric mean is symmetric in every regime.
+
+The slot itself is Li's. Li (2015/2018) wrote criterion 3 with a general second-slot covariance; its stationarity equation is the Riccati equation above, and the geometric mean is the classical closed form of its SPD solution (Bhatia). I derive the corner for the targeted setting rather than claim it as new.
+
+Reading $A$ as a third occupant of that slot also settles its coordinate covariance. Under $\theta'=T\theta$ a gradient transforms as $T^{-\top}g$ and an update covariance as $TAT^\top$, and the corner transports as $P'=TPT^\top$ for every invertible $T$ (to $4\times10^{-15}$). Pin $A=I$ and only orthogonal $T$ survive; a general-linear $T$ breaks the pinned corner by 55%. That is the [LoRA post](lora-muon-is-psgd.qmd)'s equivariance dichotomy and the [symmetry post](symmetry-compatible-is-psgd.qmd)'s reason for stopping at orthogonal groups: whitening is orthogonal-only because its second slot is pinned, and the targeted criterion is general-linear because its second slot moves with the coordinates.
+
+## §2 The reduction is nested whitening, and Li's code already runs it
+
+Write $A=S^2$ with $S=A^{1/2}$ and $P=S\tilde{P}S$. Cyclicity of the trace gives $\operatorname{tr}(P\Sigma)=\operatorname{tr}(\tilde{P}\,S\Sigma S)$ and $\operatorname{tr}(P^{-1}A)=\operatorname{tr}(S^{-1}\tilde{P}^{-1}S^{-1}S^2)=\operatorname{tr}(\tilde{P}^{-1})$, so
+
+$$
+C_A(S\tilde{P}S;\Sigma)=\operatorname{tr}(\tilde{P}\,S\Sigma S)+\operatorname{tr}(\tilde{P}^{-1}),
+$$
+
+the plain whitening criterion of $\tilde{P}$ on the transformed covariance $S\Sigma S$ (proved in Lean). The corner is $P^\star=S\,(S\Sigma S)^{-1/2}S$. The suffix post's nested-whitening theorem ($T=O\tilde{P}O$ solves $TST=O^2$ when $\tilde{P}$ whitens $OSO$) is this reduction with $O=S$. Targeted PSGD is therefore ordinary PSGD on the transformed signal $Sg$, mapped back through $S$: no new fitting law, no matrix inverse at runtime, every existing local geometry of `psgd.py` unchanged.
+
+One qualification for Kronecker factors: the same transform reduces the targeted KLT criterion of §4, and on a Kronecker family `psgd.py`'s default charts reach the mode-whitening point of $S\Sigma S$, which is the reduced KLT (forward-KL) Kronecker minimizer. Only `dQ="EQ"` fits $C_A$ itself over the Kronecker family. With dense factors the two coincide.
+
+For a matrix parameter the note takes the anchor SVD $W_{\mathrm{ref}}=U\Sigma V^\top$, protects $k$ singular triples through $H_L=U_kU_k^\top$, $H_R=V_kV_k^\top$, and sets
+
+$$
+A_L=F_L+\varepsilon_LH_L,\qquad A_R=F_R+\varepsilon_RH_R,\qquad A=A_R\otimes A_L,\qquad S_L=F_L+\sqrt{\varepsilon_L}\,H_L,
+$$
+
+with $F=I-H$. The modewise roots square to the factors, the Kronecker target acts as $\operatorname{vec}(S_LGS_R)=(S_R\otimes S_L)\operatorname{vec}(G)$, the four SVD blocks receive target energies $1,\varepsilon_R,\varepsilon_L,\varepsilon_L\varepsilon_R$, and any update of the form $F_LZF_R$ leaves every protected triple exact, $(W+\Delta W)v_i=\sigma_iu_i$ (the note's Proposition 2.1).
+
+A check on Li's shipped code closes the loop in a restricted setting. On a single frozen $6\times40$ signal with a left-only target ($A_R=I$), I feed $S_LG$ to `psgd.py`'s Kron whitening flow at its default `max_skew=1` and map the preconditioned update back through $S_L$. At the fixed point the applied update $X$ satisfies the mode target $XX^\top=\operatorname{tr}(A_R)A_L$ to $1.7\times10^{-15}$. That mode target is the fixed point of `psgd.py`'s default charts; `dQ="EQ"` would fit $C_A$ itself. (The default builds a dense 6-factor and a diagonal 40-factor.) Two-sided targets and sample streams are untested.
+
+## §3 The hard limit is a reduced fit, not a projection
+
+At $\varepsilon=0$ the target is singular and the full-space SPD corner exists only as a limit. The note implements the limit in reduced coordinates: with $B$ an orthonormal basis of the free subspace, $P_0=B(B^\top\Sigma B)^{-1/2}B^\top$, the whitening corner fitted on the reduced signal $B^\top g$ and embedded. Three facts fix its status.
+
+![Figure 1. Left: the soft targeted corner converges to the reduced-coordinate hard map as the protected variance goes to zero, at the square-root rate, for two conditionings of the gradient covariance. Right: the note's two-by-two counterexample. Along the worst direction of the symmetric part of the post-projected preconditioner $\Pi M$, a nominal descent step on $\tfrac12\lVert\theta\rVert^2$ ascends; the sandwich $\Pi M\Pi$ and the constrained-PSGD projection $P_C$ descend.](../assets/images/targeted_psgd_hard_limit.png){fig-alt="Two panels: log-log convergence of the soft corner to the hard map with slope one half, and loss curves for post-projection, sandwich, and constrained-PSGD steps on the two-by-two example"}
+
+**The soft corner converges to $P_0$ at rate $\sqrt\varepsilon$:** relative errors 0.26, 0.027, 0.0027, 0.00027 at $\varepsilon=10^{-2},10^{-4},10^{-6},10^{-8}$, log-log slope 0.497 (Figure 1, left), and $P_0$ annihilates the protected directions exactly. The note's Table 3 reports the same rate on its instance (0.127, 0.0129, 0.00129 at $10^{-4},10^{-6},10^{-8}$).
+
+**$P_0$ is not the projection of the full-space whitener.** The [LoRA post](lora-muon-is-psgd.qmd)'s constrained PSGD keeps an unconstrained fit $P$ and projects the *step* with the Schur form
+
+$$
+P_C=P-PC(C^\top PC)^{-1}C^\top P=B(B^\top P^{-1}B)^{-1}B^\top .
+$$
+
+Applied to the full whitener $\Sigma^{-1/2}$ that gives $B(B^\top\Sigma^{1/2}B)^{-1}B^\top$, which differs from $P_0$ by 11% on the suite's instance; the sandwich $\Pi\Sigma^{-1/2}\Pi$ differs by 72% and the post-projection $\Pi\Sigma^{-1/2}$ by 103%. The first three are all horizontal, but only the reduced fit whitens the reduced signal: the KKT projection leaves a reduced whiteness residual of 0.39. Fitting on the quotient and projecting a full-space fit are different designs; §6 compares them under an identical constraint.
+
+The two designs meet at the [symmetry post](symmetry-compatible-is-psgd.qmd)'s router: its centering $\Pi^\perp$ is the hard target $A=I\otimes\Pi^\perp$, and the reduced fit with the shared-shift direction protected is its centered left-spectral router map to $1.3\times10^{-15}$, because centering the signal before the fit makes the ambient corner block-diagonal.
+
+**Post-projection can ascend.** For the SPD $M=\left(\begin{smallmatrix}1&0.9\\0.9&1\end{smallmatrix}\right)$ and $\Pi=\operatorname{diag}(1,0)$, the symmetric part of $\Pi M$ has $\lambda_{\min}=-0.17268$; along its eigenvector one nominal step of size 0.2 on $\tfrac12\lVert\theta\rVert^2$ raises the loss from 0.5 to 0.53918, while the sandwich lowers it to 0.47690 (both match the note). The quadratic form of $\Pi M$ at $g=(1,-2)$ is $-4/5$, so $-\Pi Mg$ is an ascent direction for a loss with that gradient, whereas the sandwich's form is the square $x_0^2$ (Lean; Figure 1, right, which also shows the constrained-PSGD projection descending). The symmetry post's "project after" for row-norm maps on LM heads and routers is a sandwich because the signal there is centered; on an uncentered signal it would be the ascending case.
+
+## §4 The KLT comparison, reproduced and re-attributed
+
+The note's Section 7 compares $C_A$ with the targeted LogDet criterion $J_A(P)=\operatorname{tr}(A^{-1}P\Sigma P)-2\log\det P$, which has the same corner. It concludes that $J_A$ is "stiff and singular as protection becomes hard" because it "weights mismatch by $1/\varepsilon$" and "requires inverse-target weighting".
+
+Both iterations run in the QUAD chart: $P=Q^2$, $Q$ symmetric positive definite, updated by Li's inverse-free congruence $Q\leftarrow(I-\tfrac{\eta}{2}\hat E)\,Q\,(I-\tfrac{\eta}{2}\hat E)$, where $E$ is the chart's error matrix for the criterion being fitted and $\hat E=E/\lVert E\rVert_F$. The simulation reproduces. With the note's iteration (Frobenius-normalised QUAD steps, the best step of its grid, 600 population updates), the unweighted target error $\lVert P\Sigma P-A\rVert_F/\lVert A\rVert_F$ of the KLT iteration is 4–5 times criterion 3's at $\varepsilon=10^{-4}$: 0.243 against 0.058 at $\kappa(\Sigma)=10^2$, and 0.610 against 0.120 at $10^4$. At $\varepsilon=10^{-2}$ the KLT iteration is as good or better (0.034 against 0.064; 0.193 against 0.165). These are three-seed medians from the check suite; Figure 2 (left) repeats the comparison over five seeds. The effect is specific to hard protection.
+
+![Figure 2. Left: the note's criterion-comparison simulation, reproduced; medians over five seeds with min–max bands. Right: the mechanism at a fixed relative mismatch of the corner in the QUAD chart. Criterion 3's error $P\Sigma P-A$ stays of order one and sits in the free block (annotated share), while the KLT error grows, approaching $\varepsilon^{-1/2}$ scaling (fitted slope −0.40), and moves out of it.](../assets/images/targeted_psgd_criteria.png){fig-alt="Two panels: median unweighted target error of criterion 3 and KLT iterations against the protected variance, and the two error norms with free-block shares annotated"}
+
+The note's explanation of the cause needs sharpening. The cause is not local curvature: in the QUAD chart at the corner both Hessians stiffen as $\varepsilon\to0$, and the KLT Hessian is the better conditioned of the two (9.5 against 21 at $\varepsilon=0.1$, 18 against 54 at $10^{-2}$, 88 against 220 at $10^{-3}$). What differs is what each error measures. At the same relative mismatch of the factor, criterion 3's error $P\Sigma P-A$ keeps norm 1.3–1.5 and puts 86–100% of it in the free block, because the protected block enters weighted by $A$, that is by $\varepsilon$. The KLT error carries $A^{-1}$, grows from 6.3 to 113 as $\varepsilon$ falls from $10^{-1}$ to $10^{-5}$, and its free-block share falls from 21% to 0% (Figure 2, right). A normalised step then spends its budget on directions the target discards, and the free block starves.
+
+That is the note's "$1/\varepsilon$ weighting", and it is a statement about the *unreduced* iteration measured by an *unweighted* error. The criterion itself has no such property: with $P=S\tilde{P}S$,
+
+$$
+J_A(S\tilde{P}S)=\operatorname{tr}(\tilde{P}\,S\Sigma S\,\tilde{P})-2\log\det \tilde{P}-2\log\det A,
+$$
+
+the plain KLT objective on the transformed covariance plus a constant. The same $A^{1/2}$ transform that makes criterion 3 ordinary PSGD on $A^{1/2}g$ makes the KLT criterion ordinary KLT on $A^{1/2}g$, with an equally clean hard limit. The note's "requires inverse-target weighting" is true of the unreduced chart only.
+
+The recommendation survives with a different reason. With dense factors, criterion 3 in reduced coordinates is what `psgd.py` runs; with Kronecker factors the default charts reach the mode-whitening point of $S\Sigma S$, the reduced $J_A$'s Kronecker minimizer, and `dQ="EQ"` fits $C_A$'s. In the dense case its residual $P\Sigma P-A$ needs no inverse in either chart. Because $P\Sigma P\succeq0$, that residual is never below $-A$: an under-fitted direction contributes at most its own target variance, so under-fitting alone cannot dominate the step normalisation. The unreduced KLT residual carries $A^{-1}$, so a weakly targeted direction can. The KLT criterion's different local geometry with the same fixed points is the subject of the [companion post on the KLT objective](klt-objective-is-whitening-reweighted.qmd).
+
+## §5 Mixed targets are one fit, and state belongs in target coordinates
+
+$C_A$ is affine in $A$ (Lean), so a convex mixture of targets is one criterion whose corner is $\Sigma^{-1}\#\big((1-\lambda)A_1+\lambda A_2\big)$, not a mixture of corners; the two differ by 3% on the suite's instance. So any target is one fit; the note's factorised $A_R\otimes A_L$ is chosen over the nonseparable $\Pi_F+\varepsilon(I-\Pi_F)$ for its modewise roots and Kronecker structure, a design choice, not a theorem.
+
+Two consequences carry over to any targeted optimizer. Momentum, damping, and the preconditioner state live in the transformed coordinates, so the fitter spends no capacity on directions the target discards; a post-projected full-space fit cannot avoid that. And ordinary weight decay of $W$ moves the protected singular values and breaks the hard guarantee; the note decays only the reduced free drift $U_f^\top(W-W_{\mathrm{ref}})V_f$ or an anchor-aware term, and it should be reported separately. The [dials post](psgd-with-the-series-dials.qmd) implements the slot, soft and hard, as an option on Li's fitter.
+
+## §6 The digits experiments
+
+The note's experiments are proofs of mechanism on scikit-learn digits: a $64\to64\to10$ tanh MLP pretrained on the original features, then adapted for 300 steps under a fixed orthogonal rotation of the input domain. The note's training code is not in this repository, so every number here comes from a reimplementation, [`exp_subspace_digits.py`](../src/implementations/exp_subspace_digits.py), using the target slot of the dials post's `KronWhitenPlus`, with results in [`subspace_digits.json`](../assets/images/subspace_digits.json). Every arm gets the same tuning budget, and results are on 30 held-out seeds (Protocol box).
+
+| method (soft protection) | selected lr, fraction, $\varepsilon$ | original-domain accuracy | new-domain accuracy |
+|---|---|---|---|
+| AdamW | $10^{-3}$ | 0.891 ± 0.014 | 0.905 ± 0.011 |
+| soft-projected AdamW | $10^{-3}$, 0.0625, 0.4 | 0.906 ± 0.012 | 0.894 ± 0.014 |
+| Kron-PSGD | $10^{-3}$ | 0.898 ± 0.017 | 0.924 ± 0.011 |
+| soft ST-PSGD | $10^{-3}$, 0.25, 0.7 | 0.907 ± 0.014 | 0.923 ± 0.011 |
+
+| method (hard constraint) | selected lr, fraction | original-domain accuracy | new-domain accuracy |
+|---|---|---|---|
+| projected AdamW | $3\times10^{-3}$, 0.125 | 0.864 ± 0.025 | 0.916 ± 0.013 |
+| post-projected Kron-PSGD | $3\times10^{-3}$, 0.125 | 0.883 ± 0.019 | 0.893 ± 0.018 |
+| hard ST-PSGD (reduced coordinates) | $3\times10^{-3}$, 0.125 | 0.892 ± 0.018 | 0.915 ± 0.013 |
+
+At the selected points, soft ST-PSGD matches soft-projected AdamW's retention (+0.001, paired 95% CI $[-0.003,0.005]$) and adapts more (+0.029, $[0.026,0.032]$). Hard ST-PSGD matches projected AdamW's adaptation (−0.001, $[-0.004,0.002]$) and retains more (+0.028, $[0.022,0.034]$). It beats post-projected Kron-PSGD on both axes (+0.009, +0.022) under the same constraint, consistent with §3's third fact. All hard arms hold the constraint to $6\times10^{-12}$ (relative off-subspace update).
+
+Figure 3 compares whole fronts over learning rate and protection, since selected points depend on the selection score. The targeted front dominates across plasticity at or above 0.85. At matched plasticity, soft ST-PSGD retains +0.023 more than soft-projected AdamW on average (never less than +0.007; per seed +0.015 $[0.009,0.021]$). Hard ST-PSGD retains +0.024 more than projected AdamW (per seed +0.022 $[0.016,0.028]$) and +0.036 more than post-projection.
+
+Nominal $\varepsilon$ is not matched protection: in free-block-relative update energy, ST-PSGD's cross blocks sit near its target (0.06–0.11 at $\varepsilon=0.1$, 0.35–0.44 at 0.4), while soft-projected AdamW's sit 1.3–$7\times$ higher, because Adam's raw step is not isotropic in the anchor's SVD basis. That is why the comparison is drawn between fronts.
+
+![Figure 3. Digits: held-out retention against plasticity (means over 30 seeds). Lines are Pareto fronts over learning rate and protection at each arm's tuned fitter settings; dots are the selected points; faint points are the swept configurations. Matched-plasticity comparisons use the unshaded region.](../assets/images/subspace_digits.png){fig-alt="Two panels of retention versus plasticity Pareto fronts: soft ST-PSGD above soft-projected AdamW and AdamW, and hard ST-PSGD above projected AdamW and post-projected Kron-PSGD, on the rotated digits task"}
+
+**The fitter settings matter more than the target.** With preconditioner step 0.5 and `psgd.py`'s default `max_skew=1` for every arm, the $10\times64$ output layer gets a diagonal 64-side factor, which cannot undo the dense target root $S_R$, so the fit never reaches $P\Sigma P=A$; on the same 30 seeds that setting gives a trade-off instead, +0.044 retention and −0.057 plasticity against soft-projected AdamW. Dense factors move ST-PSGD's selection score from 0.879 to 0.897, and the tuned preconditioner step (0.03 soft, 0.1 hard) moves it to 0.905. With $A=I$, soft ST-PSGD reproduces Kron-PSGD bit for bit. The same tuning lifts plain Kron-PSGD close to soft ST-PSGD (which leads it by +0.009 retention at equal plasticity), so on this task most of the gain over AdamW comes from a properly fitted Kronecker preconditioner, and the target adds a smaller increment.
+
+None of this is language-model evidence; matched fine-tuning protocols, long-context curricula, and target ablations remain open.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Data and model.** Each seed draws its own 60/40 split and rotation. The tanh MLP (no biases) is pretrained with AdamW to 0.970 original-domain accuracy (0.065 on the rotated domain), then adapted for 300 steps.
+
+**Tuning.** Every arm gets the same budget on seeds 0–2, selected by the harmonic mean of retention and plasticity. The joint grid covers the learning rate ($10^{-4}$–$3\times10^{-2}$, half-decades) and the protection (fraction 0.0625–0.75; for soft methods, $\varepsilon\in\{0.1,0.4,0.7,0.85\}$). PSGD arms also tune preconditioner step, damping, init scale, and momentum/whitened signal, all with dense Kronecker factors on both sides. AdamW arms tune $\beta_1\times\beta_2$. Selections on a grid edge were extended. Soft-projected AdamW maps each step through the target's roots, $\Delta W\mapsto S_L\,\Delta W\,S_R$.
+
+**Evaluation.** Held-out seeds 3–32; paired intervals use $t_{29}$. Fronts take each arm's tuned fitter settings and sweep the learning rate (eighth-decades over $10^{-3}$–$10^{-2}$) and every protection setting ($\varepsilon$ down to 0.03), using held-out means.
+:::
+
+## Prior work
+
+Li's criterion 3 with a general second-slot covariance, its Riccati optimum, its damping, and the Kronecker fitter are Li (2015/2018, 2019, 2024) and `psgd.py`; the geometric-mean closed form is classical (Bhatia). Constrained PSGD, the equivariance dichotomy, and the centered router corner come from earlier posts here. My note contributed the weight-SVD target, the reduced-coordinate hard limit, the post-projection counterexample, state in target coordinates, the criterion comparison, and the digits experiments. This post adds the checks in the Verification table, the re-attribution of the KLT stiffness, and a reimplementation of the experiments.
+
+## Verification
+
+| claim | status | checks |
+|---|---|---|
+| $C_A$ has the unique SPD minimizer $\Sigma^{-1}\#A$, the solution of $P\Sigma P=A$, with value $2\operatorname{tr}\big((\Sigma^{1/2}A\Sigma^{1/2})^{1/2}\big)$; $A=I$ recovery; 300 perturbations | exact | TP1a–TP4c |
+| commuting and noncommuting compositions | exact | TP5a–b |
+| $C_A$ is Li's criterion with probe covariance $A$; GL-equivariant when $A$ transports as an update covariance, orthogonal-only when $A=I$ is pinned | exact | TP6a–c |
+| reduction $C_A(S\tilde{P}S)=\operatorname{tr}(\tilde{P}\,S\Sigma S)+\operatorname{tr}(\tilde{P}^{-1})$ for $S=A^{1/2}$; corner in reduced form; suffix post's nested whitening as the case $O=S$ | theorem | Lean [`targeted_criterion_reduces`](../lean-proofs/PsgdProofs/TargetedCriterion.lean); TP7a–c; Lean `nested_whitening_riccati` (suffix post) |
+| weight-SVD target: modewise roots, Kronecker action, anchor-triplet preservation under any free–free update, four-block energies | exact | TP8a–d |
+| $\sqrt\varepsilon$ approach to the hard map; projector constraint; quotient-corner identity | exact | TP9a–c |
+| reduced fit $\ne$ KKT projection $\ne$ sandwich $\ne$ post-projection (gaps measured); KKT closed form; only the reduced fit whitens the reduced signal | exact | TP10a–c |
+| post-projection $\Pi M$ can ascend; the sandwich cannot | theorem | TP10d; Lean [`post_projection_indefinite`](../lean-proofs/PsgdProofs/TargetedCriterion.lean), [`sandwich_psd`](../lean-proofs/PsgdProofs/TargetedCriterion.lean) |
+| KLT: same corner; "stiff and singular" simulation reproduced (three seeds) and re-attributed to chart and metric, not local curvature; KLT reduction identity | reproduced; re-attributed | TP11a–e |
+| `psgd.py` Kron whitening on $S_LG$ (left-only target), mapped back, reaches $XX^\top=\operatorname{tr}(A_R)A_L$ on one frozen $6\times40$ signal ($1.7\times10^{-15}$); default-setting factor structure | exact at the fixed point | TP12a–b |
+| affinity in $A$; corner of a mixture | exact | Lean `targeted_criterion_add_target`; TP13a–c |
+| router centering of the symmetry post is the hard target $A=I\otimes\Pi^\perp$ | exact | TP14a |
+| digits retention experiments | reimplemented | [`exp_subspace_digits.py`](../src/implementations/exp_subspace_digits.py) → [`subspace_digits.json`](../assets/images/subspace_digits.json) |
+
+Suite: [`verify_targeted_psgd_identities.py`](../src/implementations/verify_targeted_psgd_identities.py), 40/40 in double precision (TP12 needs torch, `opt_einsum`, and `psgd.py`). Lean: [`TargetedCriterion.lean`](../lean-proofs/PsgdProofs/TargetedCriterion.lean) formalises the criterion's reduction and affinity and the two-by-two counterexample. The reduction (the note's Theorem 5.1) is therefore machine-checked; the closed-form geometric-mean minimizer (the note's Theorem 3.1), the hard limit, and the fitting flows are checked numerically only. Figures: [`exp_targeted_psgd_figures.py`](../src/implementations/exp_targeted_psgd_figures.py). The note's Table 3 checks (closed-form residual $1.5\times10^{-13}$, stationarity $1.1\times10^{-13}$, covariance $1.4\times10^{-11}$, 7/7 unit tests) are the note's numbers; its Tables 4–5 are superseded by §6. The criterion-comparison simulation and the two-by-two example reproduce here.
+
+## References
+
+Pooladzandi, O. (2026). Subspace-Targeted PSGD: Retention-Aware Kronecker Preconditioning in Weight-SVD Coordinates. Research note, August 2026.
+
+Li, X.-L. (2015/2018). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); *IEEE Transactions on Neural Networks and Learning Systems*, 29(5), 1454–1466, 2018.
+
+Li, X.-L. (2019). Preconditioner on matrix Lie group for SGD. ICLR 2019. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232).
+
+Li, X. (2024). Stochastic Hessian fittings with Lie groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Pooladzandi, O., & Li, X.-L. (2024). Curvature-informed SGD via general purpose Lie-group preconditioners. [arXiv:2402.04553](https://arxiv.org/abs/2402.04553). Appendix H.3 for the PCA/KLT objective.
+
+Bhatia, R. (2007). *Positive Definite Matrices*. Princeton University Press. The matrix geometric mean.
+
+Related posts: [suffix whitening](suffix-whitening-is-whitening-squared.qmd), [Compositional Muon](compositional-muon-is-psgd.qmd), [LoRA-Muon](lora-muon-is-psgd.qmd), [symmetry-compatible optimizers](symmetry-compatible-is-psgd.qmd), [generalized PSGD](generalized-psgd.qmd).

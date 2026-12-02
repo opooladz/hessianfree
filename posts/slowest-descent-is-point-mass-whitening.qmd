@@ -1,0 +1,312 @@
+---
+title: "Orthogonal Slowest Descent Is Point-Mass Whitening"
+author: "HessianFree"
+date: "2026-09-29"
+date-modified: "2026-11-30"
+description: "Su Jianlin's 'Shampoo's limit is Muon?' rotates a preconditioner into each gradient's singular bases and concludes that Kronecker preconditioners wash out to Muon. I check the derivation: the per-step rotation makes the bound's other term grow linearly, the per-step objective is Li's whitening criterion at a single sample, and keeping the memory is what separates PSGD from that one-sample corner."
+categories: ["Muon", "Benchmarks"]
+image: "../assets/images/slowest_descent_lambda.png"
+image-alt: "Λ_T growing linearly under per-step rotation, the rotated certificate's bound crossing the unrotated one, and the 2×2 condition-number law of the rotated update"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026slowest"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+On 28 September 2026 Su Jianlin published [慢即是快：1. Shampoo的尽头是Muon？](https://kexue.fm/archives/11917) ("Slow is fast, 1: Shampoo's limit is Muon?"). Its stated aim is to "pour a bucket of cold water" ("泼一盆冷水") on Kronecker-product preconditioners, which it introduces as the Shampoo family and its variants, "KL-Shampoo, OKLS, PSGD, SOAP", all of which report better results than Muon. (PSGD in fact predates Shampoo; I return to the chronology in §7.) The argument starts from the convex average-iterate bound of the preceding post in his series ([11885](https://kexue.fm/archives/11885)) for the update $\theta_{t+1}=\theta_t-\eta_tH_t^{-1}g_t$,
+
+$$
+\frac{\sum_t\eta_t\,\mathbb E[\mathcal L(\theta_t)-\mathcal L(\theta^\star)]}{\sum_t\eta_t}
+\;\le\;
+\mathbb E\!\left[\frac{R^2\Lambda_T}{2\sum_t\eta_t}+\frac{\sum_t\eta_t^2\lVert g_t\rVert^2_{H_t^{-1}}}{2\sum_t\eta_t}\right],
+\qquad
+\Lambda_T=\lambda_{\max}(H_1)+\sum_{t\ge2}\big[\lambda_{\max}(H_t-H_{t-1})\big]_+ ,
+$$
+
+where $R$ bounds the distance of the iterates from $\theta^\star$. Given a preconditioner sequence $H_t$, conjugate it by orthogonal matrices, $H_t\mapsto O_t^\top H_tO_t$. Since conjugation preserves eigenvalues, and *assuming $O_t$ varies slowly in $t$* ("假设$O_t$随$t$是缓变的"), Su takes $\Lambda_T$ to be approximately unchanged, so only the second term depends on the rotation, and it can be minimised one step at a time:
+
+$$
+\min_{O_t^\top O_t=I}\ \big\langle g_t,(O_t^\top H_tO_t)^{-1}g_t\big\rangle .
+$$
+
+Because $\langle g_t,\varphi_t\rangle$ is the first-order loss decrease of the step $\varphi_t=(O_t^\top H_tO_t)^{-1}g_t$, he calls this *orthogonal slowest descent*. For a matrix parameter with a Kronecker preconditioner, $H^{-1}g=\operatorname{vec}(PGQ)$, the rotated update is $X^\top PX\,G\,Y^\top QY$ and the problem is $\min_{X,Y}\operatorname{tr}(G^\top X^\top PXGY^\top QY)$. With $Q=I$, von Neumann's trace inequality gives $X_\star^\top PX_\star=U\Lambda_P^{\uparrow}U^\top$ and the update $U(\Lambda_P^{\uparrow}\Sigma)V^\top$ in the SVD $G=U\Sigma V^\top$, where $\Lambda_P^{\uparrow}$ holds $P$'s eigenvalues in ascending order and $\Sigma$ holds $G$'s singular values in descending order. The preconditioner "keeps at most its eigenvalues; the eigenmatrix disappears entirely" ("至多可以保留特征值，特征矩阵完全消失").
+
+In the general case the update is $UDV^\top$ with $D$ diagonal; Su argues, heuristically as he says, that $D$ "tends to balance" between $\Sigma$ and $\Sigma^{-1}$, whose geometric mean is $I$, and concludes that the ideal limit of every Kronecker preconditioner "may all be Muon." He closes with candid caveats: the bound is worst-case, the slow-variation assumption and the first-order approximations are rough, and greedy bound minimisation is not strictly well posed, since later gradients depend on earlier steps.
+
+Those caveats are right, and made quantitative they change the conclusion in four ways.
+
+1. The invariance fails. The rotation is chosen per step to align with $g_t$, so $O_t$ varies as much as the gradient direction, and the term dropped from $\Lambda_T$ is first order in the rotation angle. For a constant $H$, $\Lambda_T$ grows linearly, and the tuned bound of Su's rotated certificate overtakes the unrotated one after 36 to 791 steps, depending on how fast the gradient direction moves (§2–§3).
+2. This bound prefers a scalar. In the vector case the rotated step is plain SGD, and the $\lambda_{\max}$-form bound with a tuned constant step is minimised over all constant preconditioners by a multiple of the identity. The eigenbasis content lives in the trace form of the bound, whose minimiser $\Sigma_T^{1/2}$ Su's own [11882](https://kexue.fm/archives/11882) derives and calls "essentially PSGD's objective" (§1, §3).
+3. The per-step objective is the data term of Li's whitening criterion at the single sample $g_tg_t^\top$, restricted to an orbit of fixed spectrum. With a constant rotation the same trace inequality selects the eigenbasis of the accumulated second moment; replacing that moment by one sample is what washes the basis out, and the resulting memoryless corner is Muon (§4, §7).
+4. The spectrum does not balance. For wide preconditioner spectra, the Newton and Shampoo regime, the coupled optimum inverts the gradient's singular values; $D\approx I$ is the narrow-spectrum case (§5).
+
+The [Verification](#verification) section maps each claim to its numerical and Lean checks.
+
+## §1 The vector case: the rotation deletes the preconditioner
+
+Su's principle is stated for a general parameter vector and an arbitrary orthogonal $O_t$; the Kronecker orbit is a special case. Write $P_t=H_t^{-1}$. Conjugation commutes with inversion for orthogonal $O$, $(O^\top HO)^{-1}=O^\top H^{-1}O$, so the per-step objective is
+
+$$
+\langle g,(O^\top HO)^{-1}g\rangle=g^\top O^\top H^{-1}Og=\lVert g\rVert^2\,u^\top H^{-1}u,\qquad u=\frac{Og}{\lVert g\rVert},
+$$
+
+and as $O$ ranges over the orthogonal group, $u$ ranges over the unit sphere. The minimum is the Rayleigh bound $\lVert g\rVert^2/\lambda_{\max}(H)$, attained exactly when $Og$ is a top eigenvector of $H$. At any such $O$ the rotated preconditioner acts on $g$ as a scalar: if $H^{-1}(Og)=\mu\,(Og)$ then
+
+$$
+(O^\top HO)^{-1}g=O^\top H^{-1}Og=\mu\,O^\top Og=\mu\,g .
+$$
+
+So on the full orthogonal group, orthogonal slowest descent is SGD with step $\eta_t/\lambda_{\max}(H_t)$. Su's phrase "keeps at most the eigenvalues" is exact and understated: a gradient of rank $r$ keeps the $r$ smallest eigenvalues of the preconditioner, and a vector has rank one. The Kronecker case keeps a diagonal $D$ of survivors because the orbit $\{Y\otimes X\}$ is a small subgroup of $O(nm)$, not because the principle preserves structure.
+
+## §2 $\Lambda_T$ is not invariant
+
+The approximation at the heart of the derivation replaces $O_{t-1}$ by $O_t$ inside the increment:
+
+$$
+O_t^\top H_tO_t-O_{t-1}^\top H_{t-1}O_{t-1}
+=O_t^\top(H_t-H_{t-1})O_t+\big(O_t^\top H_{t-1}O_t-O_{t-1}^\top H_{t-1}O_{t-1}\big).
+$$
+
+The dropped matrix is the increment produced by rotating the previous preconditioner. For a constant $H$ it is the entire increment, and for a rotation inside an eigenplane it has a closed form. Rotate by an angle $\theta$ in the plane of the eigenvectors of $\lambda_i\le\lambda_j$: the difference $H-R_\theta^\top HR_\theta$ is $(\lambda_j-\lambda_i)\sin\theta$ times a reflection in that plane, with eigenvalues $\pm(\lambda_j-\lambda_i)\lvert\sin\theta\rvert$, so
+
+$$
+\big[\lambda_{\max}(O_t^\top HO_t-O_{t-1}^\top HO_{t-1})\big]_+=(\lambda_j-\lambda_i)\,\lvert\sin\theta_t\rvert .
+$$
+
+This is *first* order in the rotation angle, not second. The rotations the principle produces are not eigenplane rotations, but no choice of $O_t$ escapes a lower bound: the top eigenvector of $O_t^\top HO_t$ is the current gradient direction $\hat g_t$, so the increment's Rayleigh quotient there is $\lambda_{\max}-\hat g_t^\top O_{t-1}^\top HO_{t-1}\hat g_t\ge(\lambda_{\max}-\lambda_2)\sin^2\varphi_t$, with $\varphi_t$ the angle between consecutive gradient directions. That bound is second order in $\varphi_t$, but the increment itself is first order for every choice in the fibre.
+
+Write $O_t=e^{K}O_{t-1}$ with $K$ skew. Mapping $O_{t-1}\hat g_t=\cos\varphi_t\,e_1+\sin\varphi_t\,w$ ($w\perp e_1$) to the top eigenvector $e_1$ forces $Ke_1=-\varphi_tw+O(\varphi_t^2)$, and the increment is $O_{t-1}^\top[H,K]O_{t-1}+O(\varphi_t^2)$. The off-diagonal block of $[H,K]$ between $e_1$ and $e_1^\perp$ is $\varphi_t(\lambda_{\max}I-H')w$, with $H'$ the compression of $H$ to $e_1^\perp$; it is nonzero when $\lambda_{\max}$ is simple, and the remaining freedom of $K$ inside $e_1^\perp$ cannot cancel it. The smallest-angle, canonical and random choices in the optimal fibre all give the same slope. More generally, a nonzero increment at constant spectrum is traceless and symmetric, so it has a positive eigenvalue.[^witness]
+
+[^witness]: The $2\times2$ case is checked in Lean: $H=\operatorname{diag}(2,1)$ rotated by a quarter turn gives $O^\top HO-H=\operatorname{diag}(-1,1)$, traceless, with eigenvalue $+1=\lambda_{\max}-\lambda_{\min}$ on $e_2$.
+
+The "slowly varying $O_t$" assumption is therefore an assumption about the gradient stream, not the optimizer. On a constant $H$ with eigenvalues log-spaced over two decades, i.i.d. Gaussian gradient directions add $0.82\,(\lambda_{\max}-\lambda_{\min})$ per step, so $\Lambda_T$ reaches $325\,\lambda_{\max}$ after 400 steps while the unrotated $\Lambda_T$ stays at $\lambda_{\max}$. Slowly varying directions (AR(1) with correlation 0.99 and 0.999, closer to the momentum-aligned rotation Su has in mind) lower the slope to 0.11 and 0.035 of the gap, and $\Lambda_T$ still grows linearly (Figure 1a). A constant $H$, Su's "existing, fixed" preconditioner ("现成的、固定的矩阵$H_t$"), is the case most favourable to the argument, since its unrotated $\Lambda_T$ does not grow at all. With AdaGrad's time-varying certificate $H_t=(\varepsilon I+\sum_{s\le t}g_sg_s^\top)^{1/2}$, whose own $\Lambda_T$ grows like $\sqrt T$, the rotation still adds linearly: doubling the horizon doubles the rotated $\Lambda_T$ and multiplies the unrotated one by $\sqrt2$.
+
+![Figure 1. (a) $\Lambda_T/\lambda_{\max}(H)$ for a constant $H$: unrotated (flat), and under per-step slowest-descent rotation on i.i.d. and on slowly varying gradient directions. (b) The tuned bound $R\sqrt{\Lambda_TS_T}/T$ of Su's rotated certificate divided by the unrotated one, on a 3000-step horizon: it crosses 1 at step 36, 51 and 791 and never returns; the dashed line is the same ratio for the rotated iterates' own scalar certificate $H_t=\lambda_{\max}I$ on the i.i.d. stream. (c) The $2\times2$, $Q=I$ condition-number law $\operatorname{cond}(\Phi)/\operatorname{cond}(G)=\max(\kappa_G/\kappa_P,\kappa_P/\kappa_G)/\kappa_G$; dots mark $\kappa_P=\kappa_G^2$, beyond which the update is worse conditioned than the gradient.](../assets/images/slowest_descent_lambda.png){fig-alt="Three panels: linear growth of Lambda_T under per-step rotation, the ratio of the rotated certificate's bound to the unrotated one crossing one, and the condition-number law"}
+
+## §3 The bound belongs to the certificate, and this bound wants a scalar
+
+Su's bound is a statement about a *certificate*: any positive-definite sequence $H_t$ with $\theta_{t+1}=\theta_t-\eta_tH_t^{-1}g_t$ certifies the iterates, and the bound is a function of the certificate. I compare certificates on a fixed gradient stream; in a real run the gradients would differ between methods, the same caveat Su raises about greedy minimisation.
+
+With $\eta_t=\eta_0/\sqrt T$ the two-term bound minimised over $\eta_0$ is $R\sqrt{\Lambda_TS_T}/T$ with $S_T=\sum_t\lVert g_t\rVert^2_{H_t^{-1}}$. For Su's certificate, $H_t=O_t^\top HO_t$, the rotation shrinks $S_T$ to 4% of its unrotated value on the i.i.d. stream, the only quantity the derivation tracks, and multiplies $\Lambda_T$ by a factor growing linearly in $T$. The product favours the rotation for 35 steps and the unrotated preconditioner thereafter; at $T=400$ the rotated bound is $3.6\times$ the unrotated one and has stopped decreasing, while the unrotated bound falls as $1/\sqrt T$. The slowly varying streams cross later, at steps 51 and 791, and then behave the same way (Figure 1b). As Su's 11885 notes, a bound that plateaus guarantees nothing.
+
+The iterates are another matter. In the vector case the rotated iterates are exactly SGD with step $\eta_t/\lambda_{\max}$, and SGD has its own certificate, $H_t=\lambda_{\max}I$, for which $\Lambda_T=\lambda_{\max}$ and $S_T=\operatorname{tr}(\Sigma_T)/\lambda_{\max}$ with $\Sigma_T=\sum_tg_tg_t^\top$. Its tuned bound is $R\sqrt{\operatorname{tr}\Sigma_T}/T$, which on the same stream is five times below the unrotated preconditioner's bound (the dashed line in Figure 1b). So the rotated method is not worse than the unrotated one by this bound; Su's certificate of it is. The reason the scalar wins is general. For any constant preconditioner,
+
+$$
+\lambda_{\max}(H)\,\operatorname{tr}(H^{-1}\Sigma_T)\;\ge\;\operatorname{tr}(\Sigma_T),
+$$
+
+with equality exactly when $H\Sigma_T=\lambda_{\max}(H)\,\Sigma_T$, that is, when the range of $\Sigma_T$ lies in $H$'s top eigenspace, because $H^{-1}\succeq I/\lambda_{\max}(H)$ (Lean: [`scalar_certificate`](../lean-proofs/PsgdProofs/ScalarCertificate.lean)). The $\lambda_{\max}$-form bound with a tuned constant step is therefore minimised over all constant preconditioners by SGD, and the same holds for any fixed step-size schedule with the $\eta$-weighted second moment in place of $\Sigma_T$. This bound cannot select a preconditioner, and orthogonal slowest descent is a roundabout route to the scalar it prefers. The eigenbasis content lives in the trace form of the bound in 11882, with $\Lambda_T\le\operatorname{tr}(H_T)$, whose constant-preconditioner minimiser is $H^\star=\Sigma_T^{1/2}$: AdaGrad's matrix and the inverse of Li's whitening corner.
+
+## §4 Where the invariance is exact: a constant rotation
+
+There is a version of the argument in which the invariance holds: a *constant* rotation. Conjugating every $H_t$ by the same $O$ conjugates every difference, so $\Lambda_T$ is unchanged for any sequence. The second term is then a single trace,
+
+$$
+\sum_t\eta^2\,g_t^\top O^\top H^{-1}Og_t=\eta^2\operatorname{tr}\!\big(O^\top H^{-1}O\,\Sigma_T\big),
+$$
+
+and von Neumann's inequality, the tool Su uses, says the minimiser over the orbit of $H$'s spectrum puts the largest eigenvalues of $H$ on the top eigenvectors of $\Sigma_T$: the rotated $H$ commutes with $\Sigma_T$ and shares its ordering. That is the eigenbasis and ordering of $H^\star=\Sigma_T^{1/2}$, whose inverse is Li's whitening corner. The spectrum is fixed on the orbit, which keeps the scalar of §3 out of reach and makes the basis matter. The Kronecker version says the same thing one factor at a time: for fixed $Y$ the optimal $X$ aligns $X^\top PX$ with the eigenbasis of $B=\sum_tG_tY^\top QYG_t^\top$, which is Shampoo's $L$ statistic when $Q=I$ and in general the coupled statistic of the [KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd).
+
+The eigenvectors therefore carry information: the accumulated second moment of the stream. What the per-step version does is replace $\Sigma_T$ by the rank-one $g_tg_t^\top$. The two objectives are the same functional at two sample sizes, because Su's summand is Li's data term:
+
+$$
+\lVert g_t\rVert^2_{H_t^{-1}}=\langle g_t,P_tg_t\rangle=\operatorname{tr}\!\big(P_t\,g_tg_t^\top\big).
+$$
+
+For a fixed $P$, summing along a stream gives $\operatorname{tr}(P\Sigma_T)$; adding the term that keeps $P$ from collapsing, $\operatorname{tr}(P^{-1})$ in Li's criterion, gives a whitening criterion with memory whose minimiser has $\Sigma_T$'s eigenbasis. On an orbit of fixed spectrum $\operatorname{tr}(P^{-1})$ is constant, so Su's per-step problem is the whole point-mass criterion restricted to the orbit. That is the sense of the title: orthogonal slowest descent is point-mass whitening on an orbit, and dropping the memory turns whitening into Muon.
+
+## §5 The spectrum: "tends to balance" is not what happens
+
+The $Q=I$ closed form is right and I reproduce it: the minimum over $X$ equals $\sum_i\lambda_i(GG^\top)\lambda_{n+1-i}(P)$, Riemannian descent from random starts never goes below it, and the closed-form alignment attains it. The update is $U(\Lambda_P^{\uparrow}\Sigma)V^\top$, with singular values $\lambda_i^{\uparrow}(P)\,\sigma_i^{\downarrow}(G)$: the smallest eigenvalue of the preconditioner on the largest singular value of the gradient. In $2\times2$ this is a one-line law,
+
+$$
+\operatorname{cond}(\Phi)=\max\!\left(\frac{\kappa_G}{\kappa_P},\frac{\kappa_P}{\kappa_G}\right).
+$$
+
+The rotated update is better conditioned than the raw gradient only when $\kappa_P<\kappa_G^2$: a preconditioner with condition number $10^4$ on a gradient with singular-value ratio 10 gives an update with condition number $10^3$ (Figure 1c). In $6\times5$, $\kappa_P=10$ brings the update's condition number from 24 to 3.8 and $\kappa_P=10^5$ sends it to 413. The update is a multiple of $UV^\top$ exactly when $P$ already has the polar corner's spectrum on the gradient's range (its $m$ smallest eigenvalues are the reversed inverse singular values of $G$); for a generic spectrum it is 43% away from the polar factor.
+
+In the coupled case the alternating stationary conditions decrease the objective monotonically, converge to $\Phi=UDV^\top$ with $D$ diagonal and $G^\top\Phi$, $\Phi G^\top$ symmetric, and reach the same objective from twenty random restarts. Su's derivation assumes $G^\top\Phi$ has distinct eigenvalues and sets the degenerate case aside; for wide spectra the degenerate case is the typical one. The objective has an AM–GM lower bound,
+
+$$
+\operatorname{tr}\!\big(G^\top X^\top PXG\,Y^\top QY\big)\;\ge\;m\Big(\det\Sigma^2\prod_{i\le m}\lambda_i^{\uparrow}(P)\,\det Q\Big)^{1/m},
+$$
+
+from Cauchy interlacing for the determinant of the sandwiched Gram and then AM–GM. It is attained only if $D\propto\Sigma^{-1}$ and, in addition, the compression of $X^\top PX$ to the range of $G$ carries $P$'s $m$ smallest eigenvalues; whether both can hold depends on the spectra. Numerically they do for wide ones. With $\kappa_P=\kappa_Q=10^3$ and $\kappa_G=10$ the optimum attains the bound to $10^{-15}$: $D_i\sigma_i$ is constant, $G^\top\Phi$ is a multiple of the identity, and the update is $\Phi\propto G(G^\top G)^{-1}$, the pseudo-inverse transpose. Across a sweep at $\kappa_G=10$, spectra with condition number 10 or wider attain the bound, and only $\kappa_P=\kappa_Q=3$ gives $D$ near $I$ (condition number 1.11); a $6\times5$ instance with $\kappa_P=100$, $\kappa_Q\approx16$, $\kappa_G=24$ attains it too.
+
+So for wide-spectrum preconditioners, Newton-type and Shampoo-type, coupled slowest descent inverts the gradient's singular values rather than flattening them. Su lists $D\propto\Sigma^{-1}$ as the "best case" of his pairing argument and $I$ as the geometric mean between best and worst; in this regime the optimum is the best case itself, the GL-equivariant inverse-transpose of the [symmetry post](symmetry-compatible-is-psgd.qmd), not a normalisation. Muon's flat spectrum has to be put in by hand.
+
+## §6 The eigenvectors are where the curvature lives
+
+Take the quadratic $f(W)=\tfrac12\operatorname{tr}\big((W-W_\star)^\top A(W-W_\star)B\big)$ with Kronecker Hessian $B\otimes A$, $\operatorname{cond}(A)=100$, $\operatorname{cond}(B)=10$. Newton's step $A^{-1}GB^{-1}$ reaches the minimiser in one step (loss ratio $10^{-30}$). Su does not propose orthogonal slowest descent as an algorithm, but running it as one prices the principle: rotate $(A^{-1},B^{-1})$ at every step into the current gradient's singular bases by the alternating conditions. At $\eta=1$ one rotated step leaves 35% of the loss; at its best constant step, thirty rotated steps leave $1.5\times10^{-5}$ where Newton leaves none.
+
+That is still ahead of exact-polar Muon and gradient descent at their best constant steps (Figure 2a, a second instance with seed 7: one rotated step at $\eta=1$ leaves 28%, forty leave $2.6\times10^{-7}$). Muon's fixed-norm step stalls at a step-size-dependent floor on this noiseless quadratic. Gradient descent does not stall; it converges linearly, but at rate about $(\kappa-1)/(\kappa+1)$ with $\kappa=1000$ for $B\otimes A$, which is slow over forty steps. Along the rotated trajectory the increments of $\Lambda_T$ are of the order of the spectral gap at most steps, and $\Lambda_{40}\approx32\,\lambda_{\max}$ on both instances (Figure 2b), so the non-invariance of §2 shows up along an actual run.
+
+![Figure 2. (a) The Kronecker quadratic (seed 7): Newton at $\eta=1$, Su's rotated Newton, exact-polar Muon, and gradient descent at their best constant rates. (b) $\Lambda_T/\lambda_{\max}(B\otimes A)$ along the rotated-Newton trajectory against the constant Newton preconditioner.](../assets/images/slowest_descent_quadratic.png){fig-alt="Loss curves on a Kronecker quadratic for Newton, rotated Newton, Muon and GD, and the linear growth of Lambda_T along the rotated trajectory"}
+
+A curvature preconditioner's eigenvectors are the directions in which it knows the curvature differs. A rotation that aligns them to the gradient's bases discards that knowledge.
+
+## §7 PSGD is not a Shampoo variant, and its criterion pins the eigenbasis
+
+The kexue post lists PSGD among the variants that evolved from Shampoo, and 11882 calls PSGD a structured approximation of $\Sigma^{-1/2}$. The chronology runs the other way. Li's preconditioned SGD, with Kronecker-product preconditioners fitted to a stochastic criterion, is from December 2015 ([arXiv:1512.04202](https://arxiv.org/abs/1512.04202), §V.B, eqs. 45–46, used in its experiments with $53\times53\otimes50\times50$ factors); Shampoo is from February 2018 ([arXiv:1802.09568](https://arxiv.org/abs/1802.09568)); PSGD's Lie-group formulation is from September 2018 ([arXiv:1809.10232](https://arxiv.org/abs/1809.10232)); SOAP is from 2024 and KL-Shampoo from 2025. The second description is right for PSGD's whitening corner, as §4 says. What differs is the mechanism. Shampoo's factors are running Grams of gradients; Li's PSGD fits $P=Q^\top Q$ on a Lie group by minimising the criterion
+
+$$
+c(P)=\mathbb E\!\left[h^\top Ph+v^\top P^{-1}v\right],
+$$
+
+with $(v,h)$ either Hessian-vector pairs (the Newton-type fit, whose corner is $\lvert H\rvert^{-1}$) or a gradient against an isotropic probe (the whitening-type fit, whose corner is $\Sigma^{-1/2}$) ([Li 2015](https://arxiv.org/abs/1512.04202) §IV.B; [Li 2024](https://arxiv.org/abs/2402.11858) Table I). The Kronecker structure is a choice of group, not a choice of statistic ([Li 2018](https://arxiv.org/abs/1809.10232)).
+
+One qualification for two-sided Kronecker groups: psgd.py's Kronecker whitening fitter (`KronWhiten`, default `dQ="Q0.5EQ1.5"`) has mode whitening as its fixed point on a two-sided Kronecker family, i.e. the forward-KL (KL-Shampoo) Kronecker point; `dQ="EQ"` instead minimises Li's criterion over the Kronecker family. The two coincide for dense or one-sided families and for Kronecker $C$. Two facts about the criterion settle the eigenbasis question.
+
+First, rotating $P$ alone increases the criterion. Every one of 500 random rotations of $P^\star=\Sigma^{-1/2}$ raises $\operatorname{tr}(P\Sigma)+\operatorname{tr}(P^{-1})$, by at least 29% and typically 78%; rotations of $\lvert H\rvert^{-1}$ under the Newton criterion raise it by at least 230%. This is von Neumann's inequality read the other way: on the orbit of a fixed spectrum the data term is minimised at $P^\star$. The joint transport $(P,\Sigma)\mapsto(TPT^\top,T\Sigma T^\top)$ with orthogonal $T$ leaves the criterion invariant (the basis of the [symmetry post](symmetry-compatible-is-psgd.qmd)'s equivariance principle), but rotating $P$ alone does not: aligning the population corner to each incoming sample, Su's rule applied to a fitted PSGD state, raises the population criterion at every step, by 57% on average.
+
+Second, the Newton-type criterion is equivariant under the full general-linear group ([LoRA post](lora-muon-is-psgd.qmd), [symmetry post](symmetry-compatible-is-psgd.qmd) §2). Its eigenvectors are the Hessian's, and noise enters through the pairs: with $h=Hv+\varepsilon$ the corner is $(H^2+\mathbb E[\varepsilon\varepsilon^\top])^{-1/2}$ ([Li 2022](https://arxiv.org/abs/2211.04422) §2.2; [Li 2024](https://arxiv.org/abs/2402.11858) eq. 5; [Pooladzandi & Li 2024](https://arxiv.org/abs/2402.04553) Appendix A), a damping with no tuning knob. Su reads the second term of his bound as a noise term, rightly; left free, that term picks a scalar (§3), whereas Li's criterion damps the noise direction by direction.
+
+What is true is that the memoryless corner of the one-sided Kronecker whitening family is the polar factor, $\sqrt n(XX^\top)^{-1/2}X=\sqrt n\,UV^\top$ ([Muon post](muon-is-psgd.qmd)), and that one step of Shampoo on a single gradient is the same map, $(GG^\top)^{-1/4}G(G^\top G)^{-1/4}=UV^\top$ (with pseudo-inverse roots for rectangular $G$). At $T=1$ the accumulated one-sided whitener applied to its one sample is exactly $\sqrt n\operatorname{polar}(G_1)$; at $T=50$ the whitener with memory, one-sided or two-sided, applied to the current sample is at least 55% and typically 65% away from that sample's polar factor. That is the "ideal limit" the kexue post arrives at: the one-sample corner, reached by discarding the memory. It is the degenerate end of the family rather than its ideal.
+
+## §8 Two benchmarks: memory against the memoryless corner
+
+The claim under test is that Muon is the ideal limit of the Kronecker family, so that a fitted Kronecker preconditioner cannot beat it. I test it on a controlled least-squares problem where the curvature is known, at two budgets, and on a 60M-parameter language model where it is not.
+
+### A least-squares problem with known curvature
+
+The problem is matrix least squares, $W\in\mathbb R^{32\times16}$, per-sample loss $\tfrac12\lVert L(W-W_\star)x+\varepsilon\rVert^2$ with inputs $x=B^{1/2}\xi$, $\xi\sim\mathcal N(0,I)$, noise $\varepsilon\sim\mathcal N(0,0.3^2I)$, $A=L^\top L$, and $A,B$ with condition number $\kappa\in\{10,100\}$ (unit top eigenvalue, log-spaced spectra, random eigenbases). The population excess risk is the Kronecker quadratic of §6; minibatch gradients ($b=8$) and the minibatch Hessian-vector products Li's Newton-type fitter consumes are both noisy.
+
+Seven optimizers run on the same minibatch stream per seed: SGD with heavy-ball momentum; Adam; Muon with Nesterov-style momentum and the exact polar factor (SVD); Newton $A^{-1}GB^{-1}$ with the true curvature, an oracle; Su's rotated Newton, the alternating conditions of 11917 applied to that oracle at every step (Su does not propose it as an algorithm; I run it to price the principle); and Li's `KronWhiten` and `KronNewton` from `psgd.py` with dense factors on both sides, the `Q0.5EQ1.5` chart, and preconditioner rate 0.3 chosen on a short pilot. The oracle and rotated Newton run without momentum; `KronNewton` keeps momentum 0.9.
+
+Every method gets five seeds, and its learning rate is selected by the best mean excess risk over the last 100 steps, at 800 and 4000 steps, under two schedules: a constant rate, and cosine decay to zero from a selected peak (no warm-up). Each budget and schedule is tuned separately.
+
+The rate grids are half-octave ($\times\sqrt2$) for SGD, Adam, Muon and `KronWhiten` and octave for the Newton-type methods. Every method with a momentum parameter (SGD, Muon, `KronWhiten`, and Adam's $\beta_1$) has it swept jointly with the rate, from $\{0.8,0.9,0.95,0.99\}$. Whenever a selected rate or momentum lands on the edge of its grid, the grid is extended by one step in that direction and rerun, so every selection in the tables is interior; the one exception is Adam at 4000 steps with cosine decay and $\kappa=10$, which selects $\beta_1=0$, the end of its range. At 4000 steps the rotated Newton, which costs about thirty alternating sweeps per step, starts from its 800-step rate times $\{1/8,1/4,1/2,1,2\}$ and is extended by the same rule; every other method gets its full grid. Errors are sample standard deviations over five seeds; ratios are paired by seed.
+
+Script: [`exp_slowest_descent_bench.py`](../src/implementations/exp_slowest_descent_bench.py), which writes [`slowest_descent_bench.json`](../assets/images/slowest_descent_bench.json), [`slowest_descent_bench_long.json`](../assets/images/slowest_descent_bench_long.json), [`slowest_descent_bench_cosine.json`](../assets/images/slowest_descent_bench_cosine.json) and [`slowest_descent_bench_long_cosine.json`](../assets/images/slowest_descent_bench_long_cosine.json) with every grid point, and prints these tables with `--table`.
+
+| constant rate | 800, $\kappa=10$ | 800, $\kappa=100$ | 4000, $\kappa=10$ | 4000, $\kappa=100$ |
+|---|---|---|---|---|
+| Newton $A^{-1}GB^{-1}$, oracle curvature | 0.0118 ± 0.0002 | 0.0116 ± 0.0003 | 0.00290 ± 0.00009 | 0.00289 ± 0.00009 |
+| **PSGD KronNewton** (Li, noisy minibatch Hvp) | $\mathbf{0.0129\pm0.0002}$ | $\mathbf{0.0170\pm0.0012}$ | $\mathbf{0.00298\pm0.00008}$ | $\mathbf{0.00453\pm0.00007}$ |
+| **PSGD KronWhiten** (Li) | 0.0383 ± 0.0032 | 0.0248 ± 0.0010 | 0.00835 ± 0.00031 | 0.00578 ± 0.00050 |
+| rotated Newton (Su's rotation of the oracle) | 0.0407 ± 0.0014 | 0.0626 ± 0.0019 | 0.0103 ± 0.0007 | 0.0198 ± 0.0010 |
+| Muon (exact polar, Nesterov) | 0.0403 ± 0.0010 | 0.0390 ± 0.0017 | 0.0098 ± 0.0009 | 0.0111 ± 0.0007 |
+| SGD + momentum | 0.0454 ± 0.0025 | 0.0780 ± 0.0022 | 0.0115 ± 0.0012 | 0.0270 ± 0.0020 |
+| Adam | 0.0644 ± 0.0015 | 0.0849 ± 0.0069 | 0.0154 ± 0.0011 | 0.0299 ± 0.0035 |
+
+| cosine decay | 800, $\kappa=10$ | 800, $\kappa=100$ | 4000, $\kappa=10$ | 4000, $\kappa=100$ |
+|---|---|---|---|---|
+| Newton $A^{-1}GB^{-1}$, oracle curvature | 0.00604 ± 0.00025 | 0.00595 ± 0.00027 | 0.00140 ± 0.00011 | 0.00139 ± 0.00011 |
+| **PSGD KronNewton** (Li, noisy minibatch Hvp) | $\mathbf{0.00744\pm0.00046}$ | $\mathbf{0.00745\pm0.00034}$ | $\mathbf{0.00166\pm0.00013}$ | $\mathbf{0.00173\pm0.00013}$ |
+| **PSGD KronWhiten** (Li) | 0.0104 ± 0.0005 | 0.0093 ± 0.0007 | 0.00219 ± 0.00015 | 0.00212 ± 0.00011 |
+| rotated Newton (Su's rotation of the oracle) | 0.0129 ± 0.0014 | 0.0194 ± 0.0012 | 0.00277 ± 0.00018 | 0.00487 ± 0.00024 |
+| Muon (exact polar, Nesterov) | 0.0113 ± 0.0006 | 0.0112 ± 0.0007 | 0.00243 ± 0.00014 | 0.00256 ± 0.00022 |
+| SGD + momentum | 0.0112 ± 0.0010 | 0.0176 ± 0.0010 | 0.00242 ± 0.00022 | 0.00358 ± 0.00031 |
+| Adam | 0.0137 ± 0.0002 | 0.0197 ± 0.0010 | 0.00276 ± 0.00020 | 0.00381 ± 0.00024 |
+
+The selected rates and momenta are in the JSON. Two selections are worth stating: Muon's momentum lands well below the usual 0.95 (at 0.5 to 0.9; 0.5 at 800 constant-rate steps and $\kappa=10$), and with constant rates `KronWhiten` selects momentum 0.9 to 0.995.
+
+![Figure 3. Population excess risk (median and interquartile range over five seeds) at each method's selected peak rate for the 4000-step budget with cosine decay, at condition numbers 10 (top) and 100 (bottom).](../assets/images/slowest_descent_bench_long_cosine.png){fig-alt="Loss curves of seven optimizers on the stochastic least-squares problem at two condition numbers over 4000 steps with cosine decay"}
+
+Four readings.
+
+The memoryless corner loses to the same family with memory, but by less once both are tuned. Li's Kronecker whitener, the family whose one-sample corner Muon is, ends below Muon in all eight cells. Paired by seed, Muon's final excess risk is 1.06 ± 0.09 and 1.57 ± 0.05 times the whitener's at 800 constant-rate steps ($\kappa=10$, 100), 1.18 ± 0.07 and 1.93 ± 0.11 at 4000, and 1.09 ± 0.02, 1.22 ± 0.02, 1.11 ± 0.03 and 1.20 ± 0.06 with cosine decay. The one cell without a clear winner is 800 constant-rate steps at $\kappa=10$, where the whitener is ahead on three seeds of five; everywhere else it is ahead on every seed. Untuned momentum and a missing schedule inflate the gap: with Muon's momentum swept only from 0.9 upward and no decay, the margins are 1.4 to $2.2\times$. With decay the gap is 9 to 22%.
+
+Li's fitted Newton is the best online method in every cell, and it is not the oracle. `KronNewton`, fitting $\lvert H\rvert^{-1}$ from noisy minibatch pairs, ends 3 to 57% above the oracle at constant rates and 19 to 25% above it with decay, and 1.5 to $3.3\times$ below Muon. The gap to the oracle is consistent with the noise damping of §7 on a finite stream; I have not measured the fitted preconditioner's distance to $(H^2+\Sigma_\varepsilon)^{-1/2}$ directly.
+
+The rotation has a price. Handed the exact curvature, Su's construction ends 2.0 to $6.8\times$ above the oracle and 1.7 to $4.4\times$ above Li's fitted Newton in every cell. Keeping the curvature's spectrum, it ties Muon or trails it by up to 14% at $\kappa=10$ and is 1.6 to $1.9\times$ behind it at $\kappa=100$. Its selected rates are 11 to 94 times the oracle's, because on the rank-8 minibatch gradient the rotation uses only the eight smallest eigenvalues of each factor: a small step pointing closer to the raw gradient than to Newton's, as §1 predicts.
+
+Mild curvature is SGD's regime; strong curvature is not. At $\kappa=10$ tuned SGD with momentum ties Muon with decay (0.0112 against 0.0113 at 800 steps, 0.00242 against 0.00243 at 4000) and is 1.1 to $1.4\times$ behind the whitener, as expected when curvature-proportional noise makes the flat directions cheap to ignore. At $\kappa=100$ the whitener is 1.7 to $4.7\times$ ahead of SGD and 1.8 to $5.2\times$ ahead of Adam.
+
+The scope: a Kronecker quadratic and population excess risk. The momentum-free oracle is best in every column, so momentum does not decide the ordering. The tables support one narrow claim: with every method's rate, momentum and schedule tuned, a Kronecker preconditioner fitted with memory beats the memoryless polar map on a problem where theory says it should, by 6 to 93% (by 9 to 22% with decay), and the slowest-descent rotation of the best possible preconditioner costs a factor of 2 to 7 against that preconditioner.
+
+### A 60M-parameter language model with unknown curvature
+
+The second benchmark has no oracle. It is the decoder of the [RMNP post](rmnp-is-psgd.qmd)'s Section 6: a Qwen3-style transformer with width 512, 8 layers and an untied 32k vocabulary (60M parameters), trained on FineWeb-Edu with 262k tokens per step. Only the body matrices change optimizer; the embedding and LM head use AdamW at 0.02 and the vector parameters AdamW at $3\times10^{-3}$. Li's `KronNewton` runs from the `psgd.py` port with dense factors on both sides of every body matrix, the `Q0.5EQ1.5` chart, preconditioner rate 0.1, damping $10^{-5}$, momentum 0.95 and a Gaussian probe drawn every step. The Hessian-vector product is either exact (forward-mode differentiation of the gradient, fused with the gradient pass) or a finite difference of two gradients on the same batch. Each method's learning rate was swept on seed 0 until the optimum was interior, then run on seeds 1 and 2; the score is held-out loss on 512 sequences from a shard never trained on.
+
+| body optimizer | lr | 5k steps (3 seeds) | 20k steps | step time |
+|---|---|---|---|---|
+| **PSGD KronNewton**, exact Hessian-vector products | 0.8 | $\mathbf{2.9495\pm0.0004}$ | $\mathbf{2.8149\pm0.0007}$ (3 seeds) | 1.78 s |
+| PSGD KronNewton, finite-difference Hessian-vector products | 0.4 | 2.9601 ± 0.0044 | | 1.18 s |
+| PSGD KronWhiten, default dial ([RMNP post](rmnp-is-psgd.qmd) §6; preconditioner lr 0.2 at 5k, 0.1 at 20k) | $2\times10^{-3}$ | 2.9496 ± 0.0013 | 2.8258 ± 0.0015 (3 seeds) | 0.62 s |
+| Muon (Newton–Schulz 5, EMA momentum 0.95, no Nesterov, no per-matrix multiplier) | 0.04; 0.02 at 20k | 2.9571 ± 0.0019 | 2.8271 ± 0.0015 (3 seeds) | 0.62 s |
+
+Mean $\pm$ sample standard deviation over seeds 0–2; step time on one TPU v5p chip. Learning-rate grids on seed 0 at 5k steps: exact 0.05: 3.1917, 0.1: 3.0716, 0.2: 2.9905, 0.4: 2.9532, 0.8: 2.9499, 1.6: 3.0361; finite difference 0.1: 3.0824, 0.2: 2.9962, 0.4: 2.9553, 0.8: 2.9569; Muon 0.02: 2.9556, 0.04: 2.9553, 0.08: 2.9602.
+
+![Figure 4. Body-matrix optimizers on the 60M-parameter decoder. Left: held-out loss after 5k steps against body learning rate (seed 0); stars mark each optimum. Middle: seeds 0–2 at the selected rate, 5k steps. Right: 20k steps, three seeds each (Muon at 0.02).](../assets/images/tpu_slowest_body.png){fig-alt="Held-out loss against learning rate for exact and finite-difference KronNewton, KronWhiten and Muon at 5k steps, and per-seed losses at 5k and 20k steps"}
+
+Three readings.
+
+First, the Muon in this table is a weak one, and the comparison has to be read with that in mind. It uses plain EMA momentum, no Nesterov mix and no per-matrix learning-rate multiplier. Against it, `KronNewton` with exact products is ahead on every seed at 5k steps: the paired differences are −0.0054, −0.0078 and −0.0096 (mean −0.0076 ± 0.0021). At 20k steps, with the rate selected at 5k, it reaches 2.8149 ± 0.0007 over three seeds against this Muon's 2.8271 ± 0.0015.
+
+Muon on a matched recipe closes the gap. On the same protocol and seeds, Muon with Nesterov momentum and Echelon's $\sqrt{\max(1,\text{rows}/\text{cols})}$ factor gives 2.9484 ± 0.0022, level with `KronNewton` (2.9495 ± 0.0004) and `KronWhiten` (2.9496), and with the per-matrix multiplier of [ANVIL II](https://github.com/KellerJordan/modded-nanogpt/pull/360) (Hyperstition, modded-nanogpt record #360) it gives 2.9427 ± 0.0019 ([Echelon post](echelon-is-psgd.qmd) §7.2). The multiplier is a learning-rate ratio between matrices, and it helps PSGD as much as Muon: `KronWhiten` with the same multiplier and momentum ties that Muon (2.9431 ± 0.0018).
+
+With the multiplier, `KronNewton`'s seed-0 grid is 2.9607, 2.9468, 2.9594 and 3.0771 at rates 0.2, 0.4, 0.8 and 1.6. Its best, 2.9468, is 0.006 behind the matched Muon on that seed (2.9406). So at 5k steps the matched Muon is level with or ahead of the fitted preconditioners in this table. At 20k it is level: the matched Muon gives 2.8158 ± 0.0015 over three seeds, and `KronNewton` is ahead by 0.0009 ± 0.0008 paired, on every seed but by less than the 5k seed spread.
+
+Second, the finite-difference products cost accuracy here. At its interior rate the finite-difference variant is 0.0106 behind the exact one and within noise of Muon (+0.0030 ± 0.0037, paired, level on seed 0). Its two gradient passes see the same batch, so batch noise cancels ([where the pairs come from](where-do-the-pairs-come-from.qmd)).
+
+Most of the three-seed gap comes from seeds 1 and 2 (2.9641, 2.9609). On seed 0 at rate 0.4 the finite-difference variant gives 2.9553 against the exact variant's 2.9532 at the same rate. Running its matmuls in fp32 narrows that to 2.9542. Changing the probe scale from the default $\sqrt{\epsilon_{32}}\approx3.5\times10^{-4}$ to $10^{-4}$, $10^{-3}$ or $3\times10^{-3}$ makes it worse (2.9704, 2.9568, 2.9706). So precision explains about half the seed-0 gap, the default probe scale is already the best of those tried, and the seed-to-seed spread is the larger effect. The exact variant is the one the comparison rests on.
+
+Third, the win is per step, not per hour. The exact product makes a step $2.9\times$ as long as Muon's in this harness, which computes it at every step. A 5k-step `KronNewton` run takes about as long as a 14k-step Muon run, and Muon's 20k-step loss (2.8271) is far below `KronNewton`'s 5k loss. `psgd.py` can refit the preconditioner on a fraction of steps; I did not test that here.
+
+The fitted whitener ties the fitted Newton preconditioner at 5k steps (2.9496 against 2.9495) at Muon's step time. Against the weak Muon both fitted members of the family are ahead per step at 5k; against Muon on a matched recipe, the whitener with the same multiplier is level (2.9431 against 2.9427), and `KronNewton` is behind at 5k (by 0.004 even with the multiplier, seed 0) and level at 20k. The scope is one width, one batch size and one data set.
+
+**Earlier small-scale runs.** Before these runs I compared whole-model optimizers on the [symmetry post](symmetry-compatible-is-psgd.qmd)'s word-level GPT on tiny-shakespeare ($d=64$, two layers, 1500 CPU steps) and on a character-level version up to 6000 steps ([`exp_slowest_descent_lm.py`](../src/implementations/exp_slowest_descent_lm.py), [`exp_slowest_descent_lm_diag.py`](../src/implementations/exp_slowest_descent_lm_diag.py); every configuration in [`slowest_descent_lm.json`](../assets/images/slowest_descent_lm.json), [`slowest_descent_lm_char_s1500.json`](../assets/images/slowest_descent_lm_char_s1500.json) and [`slowest_descent_lm_char_s6000.json`](../assets/images/slowest_descent_lm_char_s6000.json)). There, `KronNewton` finished behind the whitening fits and behind Muon everywhere (exact products 5.057 ± 0.005 against 4.928 ± 0.010, three seeds), even after its preconditioner rate and damping were retuned. That model overfits beyond about 1500 steps and its whole-model comparison mixes in the per-group learning rates of the vocabulary and vector parameters; the 60M-parameter result above, with only the body matrices varied, replaces it. One finding from the small runs is not covered by the TPU benchmark: with the same per-group rates on both sides, `KronWhitenPlus` (one-sided vocabulary factor, three rate groups) tied Muon everywhere, 4.914 ± 0.032 against 4.928 ± 0.010, so on that model the per-group rates mattered more than the preconditioner.
+
+## §9 What the kexue post gets right
+
+The trace-inequality mechanism is real, and it is the one PSGD uses: on an orbit of fixed spectrum, minimising $\operatorname{tr}(P\,gg^\top)$ aligns the preconditioner's small eigenvalues with the gradient's large directions, which is what Li's data term does with memory. The memoryless Kronecker whitening corner is exactly Muon, proved for the one-sided family in an earlier post ([Muon post](muon-is-psgd.qmd)) and here also in the two-sided Shampoo form. The engineering cost of a fitted Kronecker state is real.
+
+Su's experience, that no Shampoo variant he tried beat Muon, matched my first small-scale runs, where `psgd.py`'s default Kronecker configuration lost to the polar map on a word-level model's vocabulary matrices. At scale the picture is closer to a tie: on the 60M-parameter decoder of §8 the fitted Kronecker preconditioners match Muon on the body matrices once both get the same momentum and per-matrix learning rates, and on the same model's vocabulary matrices the tuned fit ties AdamW ([symmetry post](symmetry-compatible-is-psgd.qmd)). They do not lose to the polar map, which is what the "ideal limit" reading would predict, but at this scale they do not beat a well-configured Muon either. Su also writes that he has no intention of promoting Muon at Shampoo's expense ("笔者无意捧Muon踩Shampoo") and flags his own heuristics; this post is an attempt to make those caveats quantitative.
+
+## Verification
+
+Suite: [`verify_slowest_descent_identities.py`](../src/implementations/verify_slowest_descent_identities.py), 79/79 in double precision with numpy only (66 falsifiable checks and 13 bookkeeping identities tagged `[id]`). Figures: [`exp_slowest_descent_figures.py`](../src/implementations/exp_slowest_descent_figures.py). Lean: [`SlowestDescent.lean`](../lean-proofs/PsgdProofs/SlowestDescent.lean).
+
+| claim | checks | where |
+|---|---|---|
+| §1 rotated inverse, Rayleigh minimum, scalar step; per-step objective is the point-mass data term | SD1a–f, SD4a | Lean `inv_rotated`, `objective_is_pointmass_data_term`, `rotated_action_is_scalar`, `slowest_descent_step_is_scalar` |
+| §2 eigenplane law, fibre lower bound, linear growth of $\Lambda_T$ (three streams, AdaGrad) | SD1g–i, SD2a–i | suite; Lean `rotated_H2`, `increment_trace_zero`, `increment_has_positive_eigenvalue` ($2\times2$ instance only) |
+| §3 tuned bound, crossings, scalar certificate, scalar optimum of the $\lambda_{\max}$ form, $\Sigma_T^{1/2}$ for the trace form | SD3a–i (incl. g′–g″, h′–h″) | suite |
+| §4 constant rotation, alignment with $\Sigma_T$, Kronecker statistic | SD4b–g, SD9c | suite |
+| §5 $Q=I$ closed form, $2\times2$ law, polar condition; coupled stationary structure and AM–GM point | SD5a–g, SD6a–g | suite |
+| §6 Newton against rotated Newton, Muon, GD; $\Lambda_T$ on the trajectory | SD7a–e | suite; `exp_slowest_descent_figures.py` |
+| §7 criterion ascent under rotation, joint-transport invariance, instantaneous Shampoo is polar, memory against point mass | SD8a–d, SD9a–b″ | suite; Lean [`whitening_criterion_orthogonal_invariant`](../lean-proofs/PsgdProofs/SymmetryFamily.lean), `svd_root_sandwich_is_polar` |
+| §8 benchmarks | — | [`exp_slowest_descent_bench.py`](../src/implementations/exp_slowest_descent_bench.py) (`--table` prints the tables), `tpu_bench/lm.py` and `plot_bodyArms.py` (60M-parameter LM; [`tpu_body_arms.json`](../assets/images/tpu_body_arms.json)); small-scale: [`exp_slowest_descent_lm.py`](../src/implementations/exp_slowest_descent_lm.py), [`exp_slowest_descent_lm_diag.py`](../src/implementations/exp_slowest_descent_lm_diag.py), JSON linked in §8 |
+
+The Lean file has no `sorry` or `axiom`, and its theorems are small algebraic facts. It does not formalise von Neumann's inequality, $\lambda_{\max}$, the convergence bound, the AM–GM bound, the coupled stationary conditions, or anything about trajectories; the scalar-step theorem takes the eigenvector condition as a hypothesis, and the SVD-root lemma is stated for square factors with $DSD=I$ as a hypothesis. Everything else is checked numerically only.
+
+Prior work. The convergence bound, the AdaGrad derivation, the orthogonal slowest-descent construction, the $Q=I$ closed form and the coupled stationary conditions are Su's ([11882](https://kexue.fm/archives/11882), [11885](https://kexue.fm/archives/11885), [11917](https://kexue.fm/archives/11917)). Von Neumann's trace inequality is classical (Mirsky 1975). Li's criterion, its noise damping, the Lie-group families and the whitening/Newton dichotomy are Li 2015–2024. The one-sided polar corner, joint-transport invariance, inverse-transpose map and mode-whitening fixed point are from the [Muon](muon-is-psgd.qmd), [symmetry](symmetry-compatible-is-psgd.qmd), [LoRA](lora-muon-is-psgd.qmd) and [KL-Shampoo](kl-shampoo-is-psgd-mode-whitening.qmd) posts. New here: the eigenplane law and fibre lower bound, the certificate reading and scalar optimum of the $\lambda_{\max}$-form bound, the $2\times2$ condition law, the AM–GM analysis of the coupled case, the constant-rotation reading, the two-sided Shampoo lemma, and the point-mass identification.
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Su, J. (2026). 慢即是快：1. Shampoo的尽头是Muon？ (Slow is fast, 1: Shampoo's limit is Muon?). [kexue.fm/archives/11917](https://kexue.fm/archives/11917), 28 September 2026.
+
+Su, J. (2026). 让炼丹更科学一些（十）：单调性假设的拆与补 (Making alchemy more scientific, 10: removing and repairing the monotonicity assumption). [kexue.fm/archives/11885](https://kexue.fm/archives/11885), 14 September 2026.
+
+Su, J. (2026). 让炼丹更科学一些（九）：经典自适应梯度算法 (Making alchemy more scientific, 9: the classical adaptive gradient algorithm). [kexue.fm/archives/11882](https://kexue.fm/archives/11882), 5 September 2026.
+
+Li, X.-L. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202).
+
+Li, X.-L. (2018). Preconditioner on matrix Lie group for SGD. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232).
+
+Li, X.-L. (2022). Black box Lie group preconditioners for SGD. [arXiv:2211.04422](https://arxiv.org/abs/2211.04422).
+
+Li, X.-L. (2024). Stochastic Hessian fittings with Lie groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Li, X.-L. psgd_torch. [github.com/lixilinx/psgd_torch](https://github.com/lixilinx/psgd_torch); the pinned copy is [`psgd.py`](../src/implementations/psgd.py).
+
+Gupta, V., Koren, T., & Singer, Y. (2018). Shampoo: Preconditioned stochastic tensor optimization. [arXiv:1802.09568](https://arxiv.org/abs/1802.09568).
+
+Pooladzandi, O., & Li, X.-L. (2024). Curvature-informed SGD via general purpose Lie-group preconditioners. [arXiv:2402.04553](https://arxiv.org/abs/2402.04553).
+
+Mirsky, L. (1975). A trace inequality of John von Neumann. Monatshefte für Mathematik 79, 303–306.
+
+Duchi, J., Hazan, E., & Singer, Y. (2011). Adaptive subgradient methods for online learning and stochastic optimization. JMLR 12.
