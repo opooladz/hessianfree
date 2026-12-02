@@ -1,0 +1,353 @@
+---
+title: "Muon as a Generalized PSGD Corner"
+author: "HessianFree"
+date: "2026-06-11"
+date-modified: "2026-11-28"
+description: "Four distinct claims: the polar direction is a point-mass whitening optimum under full-rank assumptions, while momentum is a new translation-state extension and practical Muon remains an approximation."
+categories: ["Muon", "Theory"]
+image: "../assets/images/procrustes.png"
+image-alt: "Lie-group preconditioning diagram with a matrix factor Q mapping gradient samples to transformed directions"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+    mermaid:
+      theme: neutral
+citation:
+  id: "pooladzandi2026muon"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## Four claims
+
+The core Muon recurrence is commonly written
+
+$$
+V_t=\beta V_{t-1}+G_t,
+\qquad
+D_t=G_t+\beta V_t,
+\qquad
+W_{t+1}=W_t-\eta_t\,\operatorname{msign}(D_t),
+$$
+
+where optimizer authors use $\operatorname{msign}(X)$ for the rectangular
+polar factor $UV^\top$ of a thin SVD $X=U\Sigma V^\top$.  The released code
+writes the same recurrence with a normalized buffer,
+$m_t=\beta m_{t-1}+(1-\beta)G_t$ and $D_t=(1-\beta)G_t+\beta m_t$; with
+$m_t=(1-\beta)V_t$ this is $(1-\beta)$ times the $D_t$ above, and
+$\operatorname{msign}$ ignores positive scale.
+
+There is a real PSGD connection, but "Muon is PSGD" compresses four
+statements:
+
+| Claim | Verdict |
+|---|---|
+| The exact polar factor is a one-sample, one-sided whitening optimum. | **Yes**, for the full-rank side; rank deficiency needs a limit or range restriction. |
+| Classical Newton--Schulz is related to Li's direct-$P$ fitting update. | **Yes**: Li 2024 derives inverse-square-root Newton--Schulz as a Newton step for the deterministic criterion, assuming commutation. |
+| The finite tuned quintic used by practical Muon equals the exact polar factor. | **No**; it is an approximation. |
+| Nesterov-style momentum is in Li's published balanced-criterion core. | **No.** It is not in Li's papers; the squared-error translation fit used below is my extension. |
+
+So the precise statement is:
+
+> Idealized Muon is a composition of a translation-state EMA extension and an
+> exact point-mass whitening action.  This composition belongs to the
+> generalized-PSGD framework defined on this blog, but it is not a
+> trajectory-equivalence theorem for Li's published PSGD algorithm.
+
+The vocabulary behind that sentence is developed in
+[Generalized PSGD](generalized-psgd.qmd).
+
+Being "of PSGD form" by itself says little: any direction with positive inner product with the gradient is $Pg$
+for some SPD $P$ (see [what the PSGD-form label does not
+say](generalized-psgd.qmd#psgd-form)).  The content of the identification is
+structural.  Muon's
+polar step is the optimum of Li's whitening criterion over a specific family
+(one-sided Kronecker factors $I_n\otimes P$) for a specific target (a point
+mass at the current matrix rather than the gradient distribution).  That
+second choice is what separates Muon from online PSGD, and it predicts where
+the two should differ: when per-step gradient noise is large, the point-mass
+optimum whitens noise that a population-targeted preconditioner would average
+out.
+
+On a two-layer, $d=128$
+character-level GPT trained with Muon for 2500 steps (three seeds per batch
+size), the population whitener $P_{\mathrm{pop}}=(\mathbb E[GG^\top])^{-1/2}$,
+estimated by an EMA of $GG^\top$ over the previous steps, applied to the
+current gradient has cosine 0.72 with that gradient's polar factor at batch
+8 and 0.76 to 0.77 at batches 32 and 128 (EMA $\beta\in\{0.9,0.99\}$,
+mean over the eight matrices; the raw gradient's cosine is 0.61 to 0.65).
+The two maps are far apart, and they get closer as the batch grows, though
+only slightly.  A control at fixed weights shows why: a whitener built from
+16 fresh minibatches at the current weights, with no drift, gives the same
+cosines as the EMA (0.72 to 0.78), while two independent minibatch
+gradients at the same weights have polar factors with cosine only 0.02 to
+0.07.  The gap is the point-mass target whitening minibatch noise, and that
+noise dominates at all three batch sizes. Details, per-layer ranges and the
+scripts are in [§10 of the Procrustes post](procrustes-preconditioning.qmd).
+
+On a 134M-parameter Qwen3-style language model (12 layers, width 768,
+FineWeb-Edu, 2000 Muon steps, three seeds per batch size) the picture is the
+same, with tighter error bars: cosine 0.764 ± 0.002, 0.788 ± 0.001 and
+0.794 ± 0.001 at batches of 64, 256 and 1024 sequences of 1024 tokens
+($\beta=0.99$, mean over the 84 matrices and the second half of training),
+against 0.54 to 0.57 for the raw gradient. Over a $16\times$ batch range the
+population whitener moves only 0.03 closer to the polar factor.
+
+## 1. The point-mass whitening calculation
+
+Let $X\in\mathbb R^{m\times n}$ and suppose first that $m\le n$ and $X$ has
+full row rank.  Restrict a vector-space preconditioner to the one-sided
+Kronecker form $I_n\otimes P$, with $P\in\mathbb S_{++}^m$ (with column-stacking
+$\operatorname{vec}$, so that $\operatorname{vec}(PX)=(I_n\otimes P)\operatorname{vec}X$).  Replacing the
+gradient distribution by a point mass at $X$ reduces Li's balanced criterion
+to
+
+$$
+c_X(P)=\operatorname{tr}(PXX^\top)+n\operatorname{tr}(P^{-1}).
+$$
+
+The factor $n$ comes from
+$\operatorname{tr}((I_n\otimes P)^{-1})=n\operatorname{tr}(P^{-1})$.
+
+For a symmetric perturbation $\Delta$,
+
+$$
+Dc_X(P)[\Delta]
+=\operatorname{tr}\!\left[\Delta
+  \left(XX^\top-nP^{-2}\right)\right].
+$$
+
+Thus stationarity gives
+
+$$
+XX^\top=nP^{-2},
+\qquad
+P_X^\star=\sqrt n\,(XX^\top)^{-1/2}.
+$$
+
+Because $XX^\top\succ0$, the linear term is coercive and
+$\operatorname{tr}(P^{-1})$ is strictly convex on the SPD cone; this is the
+unique minimizer.  Applying it to $X=U\Sigma V^\top$ yields
+
+$$
+P_X^\star X
+=\sqrt n\,U\Sigma^{-1}U^\top U\Sigma V^\top
+=\sqrt n\,UV^\top.
+$$
+
+The learning rate absorbs $\sqrt n$.  For $n<m$, the mirrored right-sided
+criterion gives $XP_X^\star=\sqrt m\,UV^\top$ under full column rank.
+
+### What this does and does not prove
+
+The population optimum is
+
+$$
+P_{\mathrm{pop}}=\sqrt n\,
+  \bigl(\mathbb E[GG^\top]\bigr)^{-1/2}.
+$$
+
+Its realized action $P_{\mathrm{pop}}G_t$ is generally **not** the per-sample
+polar factor $(G_tG_t^\top)^{-1/2}G_t$.  The two coincide only for specially
+restricted streams.  Muon recomputes a function of the current matrix;
+dynamic PSGD carries state aimed at a population target.  Equality of their
+point-mass fixed points is not equality of their online trajectories.
+
+### Rank deficiency
+
+If $X$ is row-rank deficient, the original SPD problem has no minimizer.  On a
+null direction of $XX^\top$, increasing the corresponding eigenvalue of $P$
+leaves the data term unchanged and drives its inverse-trace contribution toward
+zero.  The frequently written pseudoinverse action
+
+$$
+\bigl((XX^\top)^+\bigr)^{1/2}X=U_rV_r^\top
+$$
+
+is the range-restricted polar factor.  It can be obtained from
+$(XX^\top+\varepsilon I)^{-1/2}X$ as $\varepsilon\downarrow0$, but it is not an
+SPD minimizer of the unregularized criterion.  This distinction matters for
+typical rectangular minibatch gradients, which need not have maximal rank.
+
+## 2. Newton--Schulz: exact recurrence versus practical kernel
+
+Classical polar Newton--Schulz uses the cubic map
+
+$$
+X_{k+1}=\frac32X_k-\frac12X_kX_k^\top X_k,
+$$
+
+or its transposed version, after scaling the singular values into a convergence
+domain.  Iterating this map to convergence produces the polar factor under the
+usual spectral assumptions.
+
+Li 2024 (appendix, eqs. 35--38) derives a Newton step for the deterministic
+criterion with SPD $H$, assuming the direct preconditioner $P$ and its
+increment commute.  Eq. 38 is
+
+$$
+P_{k+1}=\frac32P_k-\frac12P_kH^2P_k^2,
+$$
+
+which Li notes is essentially the inverse-square-root Newton--Schulz
+iteration; his Proposition 2 gives quadratic convergence when $P_0$ commutes
+with $H$ and $0<\lambda(HP_0)<(\sqrt{17}-1)/2$.  Embedding that step in the
+relative-gradient family
+
+$$
+P_{k+1}=P_k-\alpha(P_kH^2P_k-I)P_k
+$$
+
+recovers it at $\alpha=1/2$; the $\alpha$-family is my framing, not Li's.  This
+is an algebraic bridge to the PSGD fitting family.  It does not extend to
+every chart, stochastic trajectory, or noncommuting initialization.
+
+Practical Muon uses a different kernel, typically five applications of
+
+$$
+X\leftarrow aX+bX(X^\top X)+cX(X^\top X)^2,
+\qquad
+(a,b,c)=(3.4445,-4.7750,2.0315),
+$$
+
+with normalization and often bfloat16 arithmetic.  These coefficients were
+tuned to move singular values toward one quickly; they are not the classical
+cubic coefficients.  Five tuned steps are neither an exact SVD nor an exact
+polar map: in exact arithmetic they send normalized singular values in
+$[0.01,1]$ to roughly $[0.68,1.13]$, and values in $[0.001,1]$ to roughly
+$[0.47,1.20]$.  Throughout this post, any equality involving
+$\operatorname{msign}$ refers to the **idealized exact** direction.
+
+## 3. Momentum as a translation-state extension
+
+Li 2018 optimizes preconditioners on user-designated matrix Lie groups.  Its
+scaling-and-normalization example uses an augmented feature coordinate and a
+sparse last column, and its batch-normalization discussion identifies a feature
+normalization Lie subgroup.  The paper also notes that momentum and a
+preconditioner may be combined.
+
+That makes affine translation state natural in Li's broader language.  It does
+not make the following new fitting criterion part of Li's published balanced
+criterion.
+
+Let $\mu$ be a translation state and fit it to the current gradient with
+
+$$
+c(\mu;g)=\lVert \mu-g\rVert_2^2.
+$$
+
+A gradient step of size $(1-\beta)/2$ gives
+
+$$
+\mu_t
+=\mu_{t-1}-\frac{1-\beta}{2}\,2(\mu_{t-1}-g_t)
+=\beta \mu_{t-1}+(1-\beta)g_t.
+$$
+
+Assume $0\le\beta<1$. If $V_t=\beta V_{t-1}+g_t$ and $\mu_0=(1-\beta)V_0$, then
+$\mu_t=(1-\beta)V_t$.  The Muon direction is therefore
+
+$$
+D_t=g_t+\beta V_t
+=g_t+\frac{\beta}{1-\beta}\mu_t.
+$$
+
+In homogeneous coordinates,
+
+$$
+T(b)=\begin{bmatrix}I&b\\0&1\end{bmatrix},
+\qquad
+T(b)\begin{bmatrix}g\\1\end{bmatrix}
+=\begin{bmatrix}g+b\\1\end{bmatrix}.
+$$
+
+Choosing the application state $b_t=\beta V_t$ recovers $D_t$ exactly.  The
+fit and application are coherent but distinct:
+
+- **criterion:** squared-error tracking of a first moment;
+- **relative/projected update:** ordinary additive gradient descent in the
+  standard Euclidean chart; the translation Lie algebra is all of
+  $\mathbb R^d$;
+- **application chart:** add $\beta V_t$ to the fresh gradient;
+- **ordering:** update the buffer with $g_t$, then apply it to $g_t$.
+
+Other momentum conventions use different normalization or stale/fresh
+ordering.  They require their own application chart; "momentum" alone does not
+specify a unique recurrence.
+
+## 4. The idealized composition theorem
+
+Let $D_t=G_t+\beta V_t$ be produced by the translation component above, and
+assume $D_t\in\mathbb R^{m\times n}$ has full row rank.  Apply the exact
+point-mass left-whitening optimum to $D_t$.  Then
+
+$$
+\sqrt n(D_tD_t^\top)^{-1/2}D_t
+=\sqrt n\,\operatorname{msign}(D_t).
+$$
+
+After absorbing $\sqrt n$ into the learning rate, the generalized fitting-plus-
+application pipeline produces the idealized Muon direction.  This is an exact
+algebraic representation under the stated assumptions.
+
+It does not say that Li's balanced criterion learns momentum, that a
+population PSGD state equals a per-sample polar map, or that five tuned
+polynomial steps equal the exact polar factor, and it does not cover
+rank-deficient matrices, layerwise scaling, weight decay, auxiliary AdamW
+parameter groups, or reduced precision.
+
+## 5. Implementation comparison
+
+| Property | Dynamic PSGD whitening | Idealized Muon polar step | Practical Muon |
+|---|---|---|---|
+| Target | Population/stream criterion | Current matrix point mass | Approximate current momentum-adjusted matrix |
+| State carried | Preconditioner state | Momentum only | Momentum only |
+| Inner solve | One online fitting step | Exact polar operation | Fixed tuned polynomial budget |
+| Exact equality to $UV^\top$ | Only at the relevant fixed point/action assumptions | Yes | Generally no |
+| Rank deficiency | Needs damping/identified subspace | Partial polar factor can be defined | Polynomial remains defined, quality is numerical |
+
+## Formal verification
+
+The Lean project checks several algebraic ingredients, a narrower scope than
+the prose claims:
+
+- [`WhiteningCriterion.lean`](../lean-proofs/PsgdProofs/WhiteningCriterion.lean)
+  proves the scalar whitening optimum $p^2=n/\sigma$ and the Riccati rewriting
+  $\Sigma P^2=I\iff P^2=\Sigma^{-1}$.
+- [`WhiteningFramework.lean`](../lean-proofs/PsgdProofs/WhiteningFramework.lean)
+  proves that a symmetric inverse square root of the Gram matrix orthogonalizes
+  ($P^2=(M^\top M)^{-1}\Rightarrow (MP)^\top MP=I$), and
+  [`SPDSquareRoot.lean`](../lean-proofs/PsgdProofs/SPDSquareRoot.lean) proves
+  existence and uniqueness of the SPD square root.
+- [`MatrixNSFrobenius.lean`](../lean-proofs/PsgdProofs/MatrixNSFrobenius.lean)
+  proves a Newton--Schulz error recurrence and Frobenius-norm bounds for the
+  recurrence it defines.
+- [`GeneralizedPSGD.lean`](../lean-proofs/PsgdProofs/GeneralizedPSGD.lean)
+  proves the one-step squared-tracking/EMA, buffer-normalization, and
+  affine-translation identities used above.  The corresponding sequence-level
+  buffer equivalence follows by induction from matching initialization but is
+  not separately mechanized.
+
+Lean does not certify the point-mass Li-criterion identification, the practical
+tuned Muon kernel, a rank-deficient SVD theorem, or equality of dynamic PSGD and
+Muon trajectories.
+
+## Bottom line
+
+Idealized Muon is a translation-state EMA composed with exact point-mass
+whitening over a one-sided Kronecker family.  Practical Muon departs from it in
+the oracle (a five-step tuned quintic), rank handling, and precision.  Both
+differ from dynamic PSGD in the target: a point mass at the current matrix
+rather than a population.
+
+## References
+
+- Xi-Lin Li. [*Preconditioned Stochastic Gradient Descent*](https://arxiv.org/abs/1512.04202). 2015.
+- Xi-Lin Li. [*Preconditioner on Matrix Lie Group for SGD*](https://arxiv.org/abs/1809.10232). 2018.
+- Xi-Lin Li. [*Stochastic Hessian Fittings with Lie Groups*](https://arxiv.org/abs/2402.11858v5). 2024.
+- Keller Jordan et al. [*Muon: An optimizer for hidden layers in neural networks*](https://kellerjordan.github.io/posts/muon/). 2024.

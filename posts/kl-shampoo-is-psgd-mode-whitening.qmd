@@ -1,0 +1,237 @@
+---
+title: "What Idealized KL-Shampoo Converges To: PSGD's Kronecker Mode Whitening"
+author: "HessianFree"
+date: "2026-09-25"
+date-modified: "2026-11-30"
+description: "Idealized KL-Shampoo's coupled covariance equations are exactly the fixed-point conditions of psgd.py's Kronecker whitening flow in its QEQ-family charts, for any gradient covariance; an inverse-root tracker I proposed turns out to be psgd.py's QEQ and QUAD4P updates."
+categories: ["Shampoo & SOAP", "Benchmarks"]
+image: "../assets/images/kl_root_trackers.png"
+image-alt: "Six inverse-root trackers converging to the same Kronecker mode-whitening fixed point on one sample stream, and the mode-versus-full residual gap under misspecification"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026klshampoo"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The claim
+
+KL-Shampoo (Lin et al., 2025) fits a Kronecker-factored gradient covariance $S=S_a\otimes S_b$ by minimizing a Gaussian KL divergence and preconditions with $S^{-1/2}$. Li's `psgd.py` fits a Kronecker preconditioner $P=P_b\otimes P_a$ by driving a whitening residual to zero. This post shows that the two have the same target, and that a tracker I proposed for that target is already in `psgd.py`.
+
+That tracker came from an August 2026 design note of mine proposing a "KL-Root-Kron" optimizer: track the Kronecker inverse root $P\approx C^{-1/2}$ of the gradient covariance $C=\mathbb E[gg^\top]$ by descending the Gaussian KL divergence under the affine-invariant metric of the SPD cone, with a mode-wise "Gram minus identity" residual and a multiplicative factor update. It is not new (Pooladzandi, 2026). The objective is the KLT cost of Pooladzandi and Li (2024, Appendix H.3) up to a positive scalar. The factor update is `psgd.py`'s QEQ update, and its direct-$P$ form is QUAD4P, once the step-size normalisation is matched.
+
+The results:
+
+- The Gaussian-KL objective's affine-invariant (AIRM) gradient is the whitening residual $R=PCP-I$. One congruence step $P\leftarrow(I-\tfrac\eta2R)P(I-\tfrac\eta2R)$ is one QEQ step in the square-root factor, or one QUAD4P step in $P$, to $10^{-16}$ on the shipped code.
+- KL-Shampoo's coupled equations for the optimal Kronecker covariance (its Claim 2) are, after the substitution $P_k=S_k^{-1/2}$, exactly the mode-whitening conditions that define the fixed point of `psgd.py`'s Kronecker whitening flow in the charts `dQ` = QEQ, QUAD, Q0.5EQ1.5 (the default), QEP and QUAD4P, for any covariance $C$. The EQ chart has a different fixed point, so "`psgd.py`'s fixed point" has to name the chart: on a two-sided Kronecker family the default charts reach mode whitening, the forward-KL point, and only `dQ="EQ"` minimises Li's criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$. The two coincide for dense or one-sided families and for Kronecker $C$.
+- Short-sided KL-Shampoo on one sample is $\sqrt{d_b}\operatorname{polar}(G)$, the point-mass corner of the [Muon post](muon-is-psgd.qmd).
+
+Three things are not identities. Mode whitening is not full whitening, and it is not the minimizer of Li's criterion over the Kronecker family, unless the covariance is Kronecker. KL-Shampoo's damping $\kappa$ corresponds to `psgd.py`'s $\delta^2$, not $\delta$. And practical KL-Shampoo's EMA-and-eigenbasis trajectory is a different estimator from any of PSGD's.
+
+Throughout, $G$ is the $d_a\times d_b$ gradient matrix, $g=\operatorname{vec}G$, and $Y=P_aGP_b$ is the preconditioned gradient.
+
+## §1 Two objectives, one population target
+
+Six layers need to be kept apart: the population target, the scalar objective, the structure (Kronecker, diagonal, dense), the state parameterisation ($P$ or a factor $Q$ with $P=Q^\top Q$), the update geometry, and the online estimator. Most confusion between "PSGD", "KLT", "KL-Root", and "KL-Shampoo" comes from not saying which layer a claim is about.
+
+On the objective layer, Li's whitening criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$ and the Gaussian KL
+
+$$
+F_{KL}(P)=D_{KL}\big(\mathcal N(0,C)\,\|\,\mathcal N(0,P^{-2})\big)=\tfrac12\operatorname{tr}(P^2C)-\log\det P-\tfrac12\log\det C-\tfrac N2
+$$
+
+have the same unconstrained minimizer $C^{-1/2}$ and are otherwise different functions. KL-Shampoo's objective, $\tfrac12[\log\det S+\operatorname{tr}((C+\kappa I)S^{-1})]$ in its covariance variable $S$, is $F_{KL}$ at $S=P^{-2}$ with the damping appearing as $\tfrac\kappa2\lVert P\rVert_F^2$. With $P=Q^\top Q$ and one sample, $2F_{KL}=\lVert Q^\top Qg\rVert^2-4\log\lvert\det Q\rvert$ up to a constant, which is equation (21) of Pooladzandi and Li's Appendix H.3 with the Hessian-vector product $h$ replaced by $g$. The only step is $\log\det(Q^\top Q)=2\log\lvert\det Q\rvert$. So the objective in my design note already appeared in a 2024 paper I coauthored. (The [KLT post](klt-objective-is-whitening-reweighted.qmd) shows that in Li's QUAD chart its gradient is the whitening residual reweighted by a coefficient $a(r)\ge1$: same fixed points, different local geometry.)
+
+## §2 The AIRM gradient is the residual, and the retraction is QEQ
+
+The Euclidean gradient of $F_{KL}$ is $\tfrac12(PC+CP)-P^{-1}$, and its AIRM gradient $P\nabla P$ is $\tfrac12(RP+PR)$ with $R=PCP-I$. That residual is what every inverse-free PSGD geometry moves along. The congruence retraction $A=I-\tfrac\eta2R$, $P^+=APA$ expands exactly as
+
+$$
+APA-P=-\tfrac\eta2(RP+PR)+\tfrac{\eta^2}{4}RPR=-\eta\,P\nabla P+\tfrac{\eta^2}{4}RPR,
+$$
+
+so it is AIRM descent to first order.
+
+**Matching scalars.** For a $5\times7$ gradient with two dense factors, one call of `update_precond_kron_whiten_qeq` at learning rate 0.1 with no damping produces the factors $q_i\,(I-\tfrac{\mathrm{lr}}{L_i}(T_i-b_iI))$, where $T_i$ is the mode-$i$ Gram of $Pg$, $b_i=\mathrm{numel}/n_i$ the code's multiplicity (`term2 = numel/size`), and $L_i$ its spectral bound. That is my note's update $q_i\leftarrow q_iA_i$ with per-mode step $\eta_i/2=\mathrm{lr}\cdot D_{-i}/L_i$ ($D_{-i}$ the product of the other modes' dimensions); compared through the preconditioned gradient, which factor balancing leaves invariant, the two agree to $3\times10^{-16}$. One call of `update_precond_kron_whiten_quad4p` produces $A_iP_iA_i$ with the same $A_i$, to $4\times10^{-16}$.
+
+**QEQ and QUAD4P are the same $P$-trajectory.** QEQ stores a square root $Q$ of $P$, which at the optimum is an inverse *fourth* root of $C$ up to an orthogonal gauge, so calling it "the inverse square root" confuses which state is tracked. Its induced $P$-trajectory is QUAD4P's: $Q^{+\top}Q^+=A\,Q^\top Q\,A$ with the same $A$ and the same $L$. The two selectors differ only in roundoff, which Figure 1 shows to the printed digits.
+
+**Precision.** `psgd.py` calls QUAD4P "vulnerable to numerical errors", and `KronWhiten` refuses it below single precision. I ran both shipped selectors for $10^4$ steps at `psgd.py`'s default rate in float64, float32 and bfloat16 on the same samples. In float32 the two trajectories stay within $5.5\times10^{-7}$ of each other (relative Frobenius norm of $P$), the same size as either one's distance from its own float64 trajectory. In bfloat16 each drifts 2.6–3.5% from its float64 trajectory, neither loses definiteness, and the population residual stays at the stochastic floor (0.303 ± 0.010 in float64 against 0.303 for QEQ and 0.306 for QUAD4P in bfloat16). The only early difference is at $64\times256$, where QUAD4P is 10% from its float64 trajectory in the first hundred steps against QEQ's 2.2% (one seed). Within $10^4$ steps neither selector fails in any precision, and bfloat16 costs both a percent or two of trajectory error. Setup and the remaining numbers are in the Protocol note.
+
+![Precision: relative distance of QEQ's and QUAD4P's $P$ from their own float64 trajectories, and from each other, in float32 and bfloat16 at `psgd.py`'s default rate (mean over seeds; five seeds at $8\times12$, one at $64\times256$).](../assets/images/kl_root_precision.png){fig-alt="Float32 distances near one in a million and bfloat16 distances near one percent, flat over ten thousand steps, for both selectors at both sizes"}
+
+## §3 Idealized KL-Shampoo is the mode-whitening fixed point
+
+KL-Shampoo's Claim 2 states that the KL-optimal Kronecker covariance satisfies the coupled equations
+
+$$
+S_a=\mathbb E[GS_b^{-1}G^\top]/d_b,\qquad S_b=\mathbb E[G^\top S_a^{-1}G]/d_a .
+$$
+
+Substitute $P_k=S_k^{-1/2}$ and conjugate the first equation by $P_a$:
+
+$$
+P_a\,\mathbb E[GP_b^2G^\top]\,P_a=d_b\,P_aS_aP_a=d_b\,I_a,
+\qquad\text{i.e.}\qquad \mathbb E[YY^\top]=d_b\,I_a,
+$$
+
+and likewise $\mathbb E[Y^\top Y]=d_a\,I_b$. These are the population form of `psgd.py`'s residuals $T_i-b_iI=0$, the conditions the [symmetry post](symmetry-compatible-is-psgd.qmd) wrote as the fixed point of Li's Kronecker whitening flow. They are the fixed point of the QEQ, QUAD, Q0.5EQ1.5 and QEP updates (and QUAD4P). The EQ update is not one of these: it converges to the minimizer of Li's criterion over the Kronecker family, the other point in §4. On a rank-one-perturbed $3\times4$ population where the two points are 19.6% apart, the shipped updates put the default Q0.5EQ1.5 1.5% from the mode-whitening point and 18.6% from Li's, EQ 1.0% from Li's point and 19.2% from the mode-whitening one, and QEQ, QUAD and QEP within 3% of the mode-whitening point ([`exp_divergence_family_theory.py`](../src/implementations/exp_divergence_family_theory.py), numbers in [`divergence_family_theory.json`](../assets/images/divergence_family_theory.json)).
+
+The residual offsets of a few percent are estimator bias, not a different fixed point: the shipped step normaliser $L_t=\max(\beta L_{t-1}+(1-\beta)\ell_t,\ell_t)$ is correlated with the current sample, and the step is finite. Freezing the normaliser after the first third of the run cuts the Q0.5EQ1.5 offset from 1.4% to 0.5% (six seeds, lower on every seed; Protocol note).
+
+The substitution is one line and uses nothing about $C$, so Claim 2 and the mode-whitening fixed-point conditions are equivalent for every gradient covariance. Numerically, on a non-Kronecker $4\times6$ population, the flip-flop solution of Claim 2 has mode residuals of $10^{-15}$ and the minimiser of the Gaussian KL over the Kronecker family agrees with it to $5\times10^{-8}$.
+
+On a matrix-normal population $G=\Sigma_a^{1/2}Z\Sigma_b^{1/2}$ the expectations are $\Sigma_a\operatorname{tr}(S_b^{-1}\Sigma_b)$ and $\Sigma_b\operatorname{tr}(S_a^{-1}\Sigma_a)$, the alternating iteration converges, and the solution's Kronecker product agrees with $\Sigma_b^{-1/2}\otimes\Sigma_a^{-1/2}=C^{-1/2}$ up to the scalar gauge every Kronecker factorisation carries. This comparison with $C^{-1/2}$ is the only place the matrix-normal assumption is needed.
+
+KL-Shampoo's paper also states that short-sided KL-Shampoo without momentum recovers a scaled version of Muon, $\sqrt{d_b}\,UV^\top=(S^\star)^{-1/2}g$ for $d_a<d_b$. On one sample that is $\sqrt{d_b}\operatorname{polar}(G)$: the [Muon post](muon-is-psgd.qmd)'s point-mass whitening corner, with the scale the symmetry post wrote as the one-sided corner's $\sqrt v$ gauge.
+
+![Figure 1. Left: six trackers of the Kronecker inverse root on one matrix-normal sample stream from the same isotropic start (an $8\times12$ gradient with factor condition numbers $10^3$ and $10^2$, seed 0). Four `psgd.py` selectors and the KLT post's exact KLT-QUAD run at nominal step $0.1/(1+t/300)$ with no damping; a KL-Shampoo-style covariance EMA (Lin et al.'s covariance-factor update) runs at $0.05/(1+t/300)$ with an eigendecomposition every step. Step sizes are not matched. All six approach the same fixed point; QEQ and QUAD4P coincide. Right: on a non-Kronecker population QEQ's mode residuals still fall while the full whitening residual $\lVert PCP-I\rVert$ plateaus; on the Kronecker population both fall to the stochastic floor.](../assets/images/kl_root_trackers.png){fig-alt="Left: six residual curves on log axes converging together. Right: mode residuals falling to zero for both populations while the full residual plateaus only for the non-Kronecker one"}
+
+From an isotropic start whose residual is $9.2\times10^3$, every tracker is below 0.2 by step 500 and between 0.06 and 0.08 at step 3000. QEQ and QUAD4P print the same residual at every checkpoint (0.157, 0.119, 0.081 at steps 500, 1500, 3000). This one-seed run supports the shared fixed point and nothing more: the ordering of the transients (covariance EMA lowest, `psgd.py` selectors highest) reflects the unmatched schedules. Curves in [`kl_root_trackers.json`](../assets/images/kl_root_trackers.json).
+
+To compare the transients fairly, I matched the trackers' noise instead of their nominal rates ([`exp_kl_root_trackers.py`](../src/implementations/exp_kl_root_trackers.py) `calib`, `boost`, `track`). Each tracker's constant rate is set so that its stationary residual on a $64\times256$ matrix-normal stream is 0.1, on calibration seeds disjoint from the 20 reported ones. The KL-Shampoo arms include Lin et al.'s practical estimator with a QR refresh every 1 to 100 steps. Both sides get the same shift handling: one residual-jump detector, a rate-boost profile selected per tracker, and an optional re-initialisation.
+
+Under slow rotation of both eigenbases, `psgd.py`'s trackers track better: mean residual 0.42 for QEQ and 0.39 for exact KLT-QUAD against 0.59 for the best KL-Shampoo arm (QR every 10 steps). After an abrupt rotation without shift handling, the covariance EMAs recover first (about 930 steps against 1050–1140), and the gap in mean post-shift residual is large: 0.33 for the EMAs against 5.6–6.1 for `psgd.py`'s selectors, whose normalised steps bound how fast $P$ can move.
+
+With equal shift handling, QEQ with boost and re-initialisation is back below twice the floor after 165 ± 5 steps, KL-Shampoo with exact roots and the same treatment after 120 (post-shift residual 0.128 against 0.119). The gap is in the restart, not the fixed point. After a reset the EMA rebuilds the covariance as a sample average and takes its root exactly, at an eigendecomposition per step ($3\times$ QEQ's step time here), while QEQ re-fits the root from a scaled identity through step-normalised updates.
+
+The same restart and boost close QEQ's lag gap. On detection QEQ keeps KL-Shampoo's re-init EMA for 30 steps, sets each factor once to $S^{-1/4}$, and resumes QEQ. It recovers in 120 steps on every seed, costing about 7 KL-Shampoo steps. Its residual, 0.1197 against 0.1188, is higher on all 20 seeds, half of it from the 30 steps before the set.
+
+The same protocol at $256\times1024$, recalibrated to the same floor, gives the same picture. Under slow rotation QEQ tracks at 0.42 and exact KLT-QUAD at 0.38 against 0.59 for KL-Shampoo with QR every 10 steps. After an abrupt rotation with equal shift handling, QEQ is back below twice the floor after 160 steps and KL-Shampoo with exact roots after 120 (post-shift residual 0.128 against 0.119, KL-Shampoo lower on all 20 paired seeds). The closed-form restart again gives 120 steps (residual 0.1197, higher on every seed). Numbers in [`kl_root_tracking.json`](../assets/images/kl_root_tracking.json).
+
+![Figure 2. Mode residual (median over 20 seeds) of trackers matched to a stationary floor of 0.1, at $64\times256$ (top) and $256\times1024$ (bottom). Left: stationary. Middle: both factor covariances rotated at step 500, with and without shift handling, and QEQ's closed-form restart (inset). Right: both eigenbases rotating at $10^{-3}$ rad/step.](../assets/images/kl_root_tracking.png){fig-alt="Six panels of residual curves on log axes: flat matched floors, a spike at step 500 followed by recovery with boosted arms recovering first, and steady tracking residuals with psgd.py trackers below the KL-Shampoo arms"}
+
+## §4 Three boundaries
+
+**Mode whitening is not full whitening, and not Li's Kronecker minimizer.** The conditions $\mathbb E[YY^\top]=d_bI$, $\mathbb E[Y^\top Y]=d_aI$ whiten each Kronecker mode marginal. When $C$ is not a Kronecker product they can hold while $PCP\ne I$. Figure 1 (right) shows QEQ's mode residual falling to the same floor on a rank-one-perturbed population as on the Kronecker one, with the full residual stuck near 4. The [suffix post](suffix-whitening-is-whitening-squared.qmd) and the [diagonal-between-Kronecker-factors post](diagonal-between-the-triangles.qmd) meet this boundary from other directions. On a non-Kronecker population the mode-whitening point is also not the minimizer of Li's criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$ over the Kronecker family. Stationarity of that criterion in $P_a$ reads $P_a\mathbb E[GP_bG^\top]P_a=\operatorname{tr}(P_b^{-1})\,I$, linear in $P_b$, while mode whitening has $P_b^2$ in the same slot. The two agree when $C=\Sigma_b\otimes\Sigma_a$, so idealized KL-Shampoo's target is a Li-criterion corner only on matrix-normal populations.
+
+To see whether the gap matters, I compared three Kronecker points on rank-one-perturbed populations $C=\Sigma_b\otimes\Sigma_a+\varepsilon\,\tfrac{\operatorname{tr}C_0}{N}vv^\top$ (setup in the Protocol note): the mode-whitening point (Claim 2 solved by alternation), the minimizer of Li's criterion over the Kronecker family, and the Kronecker $P$ that minimises $\lVert PCP-I\rVert_F$. After scale normalisation the mode-whitening and Li points differ by a median 3.5%, 7.0%, and 18% in relative Frobenius norm at $\varepsilon=0.5$, 2, 10. As preconditioners of the quadratic with Hessian $H=C^{1/2}$, whose ideal preconditioner is $C^{-1/2}=H^{-1}$, the two are close: the median condition numbers of $P^{1/2}HP^{1/2}$ are 1.76 against 1.81, 3.06 against 3.20, and 7.20 against 7.44 (mode-whitening first), and the mode-whitening point is the better one in 10, 5, and 4 of the ten draws.
+
+The full-residual minimiser is the outlier. It lowers the residual (median $\lVert PCP-I\rVert_F/\sqrt N$ of 0.65 against 0.81 at $\varepsilon=10$) by shrinking directions it cannot whiten, and its median condition number at $\varepsilon=10$ is $5\times10^5$. On Figure 1's $8\times12$ population the mode-whitening and Li points are 41% apart but give condition numbers 62.7 and 64.9 (identity: 308), and the full-residual minimiser gives $10^{11}$. On these populations the choice between the fixed point of Li's flow and the minimiser of Li's criterion matters little for preconditioning, and $\lVert PCP-I\rVert$ is the wrong quantity to minimise inside the Kronecker family. Script: [`exp_kl_root_trackers.py`](../src/implementations/exp_kl_root_trackers.py) `misspec`; numbers: [`kl_root_misspec.json`](../assets/images/kl_root_misspec.json).
+
+**Damping knobs do not share a scale.** KL-Shampoo's $\kappa$ is an isotropic addition to the full covariance. For a Kronecker $P$ the $a$-mode score then carries $(\kappa/d_b)\operatorname{tr}(P_b^2)\,P_a^2$, which couples the modes (Monte Carlo agrees to 0.4%). `psgd.py` realises exactly that estimator by adding $\delta\,\xi$ to the signal before preconditioning, so its damping amplitude $\delta$ is an isotropic covariance addition $\delta^2I$. KL-Shampoo's $\kappa$ therefore corresponds to `psgd.py`'s $\delta^2$, not $\delta$, and neither is a constant added to the mode Grams. Equating the knobs by name, as my design note did, changes the coupled equations.
+
+**Practical KL-Shampoo is a different estimator.** The paper tracks the covariance factors with an EMA, which it interprets as a stochastic proximal-gradient step on the KL objective (its Claim 3), and applies the inverse root through a periodically refreshed eigenbasis with QR. None of that is a QEQ, QUAD, or Procrustes trajectory. Figure 1's covariance-EMA stand-in shares the fixed point, but it is not the paper's EMA/QR schedule; the matched-noise comparison in §3 runs that schedule.
+
+## §5 What to keep
+
+In the vocabulary of the [framework post](generalized-psgd.qmd), the structural content is this. Idealized KL-Shampoo's target is the fixed point of Li's Kronecker whitening flow in the QEQ-family charts, including the default Q0.5EQ1.5. Its practical estimator, a covariance EMA with a periodically refreshed eigenbasis, is not one of Li's fitting laws. My proposed KL-Root-Kron tracker is one of them: QEQ or QUAD4P with a renamed normaliser. That KL-Shampoo's step $S^{-1/2}g$ has the form $Pg$ with $P\succ0$ says little by itself, since any direction with positive inner product with $g$ can be written that way; the Kronecker structure and the shared fixed point are what carry information.
+
+The practical difference is the estimator. I ran both estimators of the shared target on the body matrices of a 60M-parameter decoder: 8 layers, width 512, FineWeb-Edu, 262k tokens per step, 5000 steps, with the vocabulary on AdamW (Protocol note). Every Kronecker arm is dense$\otimes$dense and preconditions the momentum. Each arm's learning rate was swept on seed 0 until the best value was interior, then run on seeds 1 and 2. In the table, "Q0.5EQ1.5" is `psgd.py`'s default chart, whose fixed point is the forward-KL (mode-whitening) point; "EQ" fits Li's criterion.
+
+| body optimizer | lr | 5k steps, seeds 0–2 | minus debiased KL-Shampoo, paired | 20k steps | step time |
+|---|---|---|---|---|---|
+| KL-Shampoo EMA ($\beta_2=0.01$), debiased start | $10^{-3}$ | 2.9414 ± 0.0053 | — | 2.8122 ± 0.0010 | 0.94 s |
+| the same at its second-best rate | $2\times10^{-3}$ | 2.9467 ± 0.0050 | | | |
+| KL-Shampoo EMA, $vI$ start (not debiased) | $2\times10^{-3}$ | 2.9591 (seed 0) | | | 0.94 s |
+| `psgd.py` Q0.5EQ1.5 as shipped (preconditioner rate 0.3) | $2\times10^{-3}$ | 2.9522 ± 0.0004 | +0.0108 ± 0.0053 | | 0.63 s |
+| `psgd.py` Q0.5EQ1.5, rate annealed $0.3\to0.03$ | $2\times10^{-3}$ | 2.9480 ± 0.0023 | +0.0066 ± 0.0055 | 2.8262 (seed 1) | 0.63 s |
+| `psgd.py` Q0.5EQ1.5, rate annealed $0.3\to0.01$ | $2\times10^{-3}$ | 2.9468 ± 0.0010 | +0.0054 ± 0.0059 | | 0.63 s |
+| `psgd.py` Q0.5EQ1.5, rate $\min(0.3,\max(0.01,1/(t+3)))$ | $10^{-3}$ | 2.9440 ± 0.0019 | +0.0026 ± 0.0072 | 2.8175 (seed 1) | 0.63 s |
+| `psgd.py` EQ, rate 0.3, Nesterov momentum[^nest] | $4\times10^{-3}$ | $\mathbf{2.9333\pm0.0029}$ | −0.0081 ± 0.0078 | $\mathbf{2.8112\pm0.0020}$ | 0.63 s |
+| `psgd.py` EQ (Li's criterion, gradient fit, rate 0.3) | $4\times10^{-3}$ | 2.9382 ± 0.0010 | −0.0032 ± 0.0053 | 2.8146 ± 0.0007 | 0.63 s |
+| `psgd.py` EQ (Li's criterion, gradient fit, rate 0.1) | $4\times10^{-3}$ | 2.9436 ± 0.0026 | +0.0021 ± 0.0079 | 2.8185 ± 0.0030 | 0.63 s |
+| KL-SOAP (Khona et al. 2026), QR basis step every step | $4\times10^{-3}$ | 2.9383 ± 0.0019 | −0.0031 ± 0.0067 | 2.8152 ± 0.0010 | 0.70 s |
+| Muon (RMNP-post recipe)[^muon] | 0.04 | 2.9571 ± 0.0019 | +0.0157 ± 0.0061 | 2.8292 (seed 1) | 0.62 s |
+| AdamW | $2\times10^{-3}$ | 2.9853 (seed 0) | | | 0.62 s |
+
+[^nest]: Every other arm in this table steps on the EMA momentum. This one steps on $0.95\,m_t+0.05\,g_t$ (Nesterov), with the preconditioner still fitted on the raw gradient. KL-Shampoo with the same Nesterov step is worse than with its EMA: 2.9486 ± 0.0053 at 5k (2.9464 / 2.9448 / 2.9546; $2\times10^{-3}$ gives 2.9490 on seed 0) and 2.8152 ± 0.0023 at 20k (2.8179 / 2.8136 / 2.8142). Momentum-matched, this row is ahead of KL-Shampoo by 0.0153 ± 0.0049 at 5k and 0.0040 ± 0.0019 at 20k, on every seed.
+
+[^muon]: This Muon uses the RMNP post's recipe: EMA momentum, no Nesterov, no per-matrix shape multiplier. On Echelon's recipe the same harness gives Muon 2.9484 ± 0.0022 over three seeds, and with matched Nesterov momentum and per-matrix multiplier Muon and `KronWhiten` tie, 2.9427 against 2.9431 ([Echelon post](echelon-is-psgd.qmd), §7), so this table ranks the Kronecker estimators against each other, not against Muon. Its 20k entry is at the 5k-selected rate; on seed 0 at 20k, 0.02 gives 2.8255 against 2.8292 at 0.04 ([RMNP post](rmnp-is-psgd.qmd)), so the optimum moves down with the horizon.
+
+All numbers in this section are in [`tpu_div_summary.json`](../assets/images/tpu_div_summary.json), each with its source.
+
+Two parts of the small-model story below reverse here. The isotropic start now hurts KL-Shampoo: undebiased, its EMA finishes 0.0119 behind the debiased one at the same rate on seed 0, and at step 1500 it is 0.16 behind `psgd.py`. The same decaying ridge also hurts `psgd.py`. Added through its damping on top of the anneal, it gives 2.9546 against 2.9466 without the ridge (seed 0), and 2.9560 against 2.9504 with the anneal to 0.1. This harness already warms up the learning rate over the first 5% of steps, so a second spectral warm-up only delays whitening. The [symmetry post](symmetry-compatible-is-psgd.qmd)'s vocabulary-matrix runs found the same.
+
+The estimator effect survives the change of scale, and the lever is the preconditioner rate. On seed 0 at $2\times10^{-3}$, constant rates of 0.1, 0.3 and 1.0 give 2.9555, 2.9519 and 2.9670. Annealing from 0.3, which `psgd.py`'s documentation recommends for convergence, gives 2.9504 when it ends at 0.1, 2.9466 at 0.03 and 2.9457 at 0.01. Fitting on the gradient at rate 0.1 gives 2.9507 and damping $10^{-7}$ gives 2.9538.
+
+A preconditioner rate shaped like the debiased EMA's weight closes most of the remaining gap. The debiased EMA is a running mean early (weight $1/t$) and settles at $\beta_2=0.01$ after about 100 steps. The same schedule for `psgd.py`'s Lie step, $\mu_t=\min(0.3,\max(0.01,1/(t+3)))$ (`--dv_lrp_harm_c 1 --dv_lrp_harm_t0 3 --dv_lrp_end 0.01`), with KL-Shampoo's learning rate of $10^{-3}$, gives 2.9426, 2.9462 and 2.9432 on seeds 0–2. Paired against debiased KL-Shampoo that is −0.0036, +0.0105 and +0.0009, a mean of +0.0026 ± 0.0072 ($t\approx0.6$): a tie at three seeds. The geometric anneals that end at the same floor were 0.005–0.007 behind on average, so what matters is the early running-mean phase, not the endpoint. Other floors: 0.03 gives 2.9451 (seed 0), 0.003 gives 2.9432 and 2.9438 on seeds 0 and 1 (paired −0.0030, +0.0081), and 0.001 gives 2.9518 and 2.9543 (too low).
+
+The comparison at 5k is a tie, not a win, and two single-seed results bound it from either side. The schedule's own learning-rate optimum sits at or below the bottom of its grid: on seed 0, $5\times10^{-4}$ gives 2.9411, $10^{-3}$ gives 2.9426 and $2\times10^{-3}$ gives 2.9542. The table pairs it at $10^{-3}$, KL-Shampoo's rate. The EQ chart with a faster preconditioner rate (0.3 instead of 0.1) has an interior learning-rate optimum on seed 0 (2.9421, 2.9376 and 2.9466 at 2, 4 and $8\times10^{-3}$) and gives 2.9382 ± 0.0010 over three seeds, the best mean at 5k. Paired against KL-Shampoo it is −0.0032 ± 0.0053, not resolved.
+
+The order flips at 20k. Over three seeds, KL-Shampoo reaches 2.8122 ± 0.0010, and EQ at rate 0.3 reaches 2.8146 ± 0.0007, behind on every seed (paired +0.0024 ± 0.0017). On seed 1 the running-mean schedule is 0.0059 behind KL-Shampoo (2.8175 against 2.8116), less than half the geometric anneal's 0.0146 (2.8262). With EMA momentum, then, the exact eigendecomposition of the forward-KL point is the best Kronecker estimator at the longer horizon, by a few thousandths. Nesterov momentum changes that. Stepping EQ on $0.95\,m_t+0.05\,g_t$ gives 2.9333 ± 0.0029 at 5k (2.9299 / 2.9349 / 2.9351) and 2.8112 ± 0.0020 at 20k (2.8124 / 2.8089 / 2.8123), the best mean at both horizons. At 20k it is 0.0034 ± 0.0022 ahead of EQ with EMA momentum on every seed and −0.0010 ± 0.0017 against KL-Shampoo, ahead on two seeds of three: a tie. KL-Shampoo does not gain from the same change: with Nesterov momentum it reaches 2.8152 ± 0.0023 at 20k, so momentum-matched, EQ is ahead by 0.0040 ± 0.0019 on every seed, and each estimator's best configuration (EQ with Nesterov, KL-Shampoo with its EMA) is a tie. EQ's learning rate was gridded at 20k only at 4 and $8\times10^{-3}$ (2.8147 and 2.8186, seed 1). Each KL-Shampoo step costs $1.5\times$ a `psgd.py` step here (an eigendecomposition every ten steps), and no equal-wall-clock run was made.
+
+**KL-SOAP.** Khona et al. ([arXiv:2607.20548](https://arxiv.org/abs/2607.20548), NVIDIA's [Emerging-Optimizers](https://github.com/NVIDIA-NeMo/Emerging-Optimizers)) make SOAP practical at pretraining scale by keeping KL-Shampoo's factors instead of Shampoo's. With $\hat b_t$ the bias-corrected EMA weight, the factors are
+$$
+L_t=\hat b_tL_{t-1}+\tfrac{1-\hat b_t}{n}\,G_tR_{t-1}^{-1}G_t^\top,\qquad
+R_t=\hat b_tR_{t-1}+\tfrac{1-\hat b_t}{m}\,G_t^\top L_{t-1}^{-1}G_t,
+$$
+with each inverse applied through the current basis and its clamped eigenvalue estimates. After the current gradient enters the factors, one QR power-iteration step $U\leftarrow\operatorname{qr}(LU)$ refreshes each basis on every step, and Adam runs in the rotated coordinates as in SOAP. The factor recursion is the KL-Shampoo EMA above, so its fixed point is the same Kronecker mode-whitening point. What KL-SOAP adds is a diagonal Adam scale inside that point's eigenbasis, the $Q^\top\Sigma Q$ shape of the [diagonal-between-Kronecker-factors post](diagonal-between-the-triangles.qmd). I ported the reference code to the benchmark harness (arm `div_klsoap` in `jdiv.py`); in float64 on a full-rank square case it matches the reference to $4\times10^{-8}$ in every mode. With the paper's betas (0.9, 0.95), $\epsilon=10^{-8}$, no weight decay and no update clip, its learning-rate grid on seed 0 is interior ($10^{-3}$: 2.9619, $2\times10^{-3}$: 2.9415, $4\times10^{-3}$: 2.9382, $8\times10^{-3}$: 2.9415). Over three seeds at $4\times10^{-3}$ it reaches 2.9383 ± 0.0019, level with EQ (paired +0.0001 ± 0.0028) and ahead of the KL-Shampoo EMA (paired −0.0031 ± 0.0067, not resolved), at $1.13\times$ Muon's step time, against KL-Shampoo's $1.5\times$ (0.70 and 0.94 s/step, Muon 0.62). Its 20k runs are in progress. The [SOAP post](soap-qeq-comparison.qmd) tests the paper's design choices and finds that the reference code's zero start stalls the tracked basis on square matrices; starting the eigenvalue estimates at the gradient's RMS gains 0.005.
+
+One motivating claim in the paper does not survive the averaging. It argues (its Eq. 13) that the KL factor's condition number is the square root of Shampoo's. That is exact for a single gradient $G=USV^\top$: Shampoo's $GG^\top=US^2U^\top$, while the KL factor with $R=(G^\top G)^{1/2}$ (pseudo-inverse $R^+$ when $G$ lacks full column rank) is $GR^{+}G^\top=USU^\top$. For an average over many gradients it can fail. On a matrix-normal population $G=A^{1/2}ZB^{1/2}$, Shampoo's left factor is $\mathbb E[GG^\top]=\operatorname{tr}(B)\,A$, and at the fixed point $R\propto B$ the KL factor is $\mathbb E[GB^{-1}G^\top]\propto n\,A$. Both are proportional to $A$, with the same condition number.
+
+**The earlier small-scale run.** On the symmetry post's word-level GPT (tiny-shakespeare, $d=64$, 1500 CPU steps, three seeds), the undebiased KL-Shampoo EMA reached 5.192 ± 0.016 against 5.239 ± 0.029 for `psgd.py`'s Q0.5EQ1.5 fit as shipped. There the EMA's $vI$ start, a ridge $v^2(1-\beta_2)^{2t}I$ that decays over a few hundred steps, was KL-Shampoo's edge, because that run had no learning-rate warm-up. Debiasing it gave 5.228 ± 0.008. `psgd.py` with the same ridge and the $0.3\to0.03$ anneal gave 5.208 ± 0.009 ([`exp_divergence_family_lm.py`](../src/implementations/exp_divergence_family_lm.py), [`divergence_family_lm_runs.json`](../assets/images/divergence_family_lm_runs.json)). The 60M-parameter runs keep the anneal and drop the ridge. The transferable part is the estimator: at the same target, a constant-rate Lie step needs its rate annealed late in training, and an isotropically started EMA is a warm-up that a run with its own warm-up does not need.
+
+The AIRM reading explains why the residual is the right object under the KL objective and puts the KL, KLT, and inverse-free PSGD views in one geometry (the SPD-cone metric, which is not PSGD's Lie-group preconditioner, though both are called affine). For implementations: use `KronWhiten(..., dQ="QEQ")` rather than a new `KL_ROOT` selector, QUAD4P only when the direct-$P$ form is wanted, and exact definitions for any different damping or normaliser. A JAX port should port the selector taxonomy.[^lineage]
+
+[^lineage]: Lineage. The inverse-root gradient-covariance target is explicit in Li (2015/2018) and Li (2019); the KLT form of the KL objective is Pooladzandi and Li's Appendix H.3 (arXiv, February 2024). Of the arXiv versions of *Stochastic Hessian Fittings with Lie Groups* (v4 December 2024, v5 May 2025, v6 October 2025, v7 November 2025), the inverse-free geometries QEQ, $Q^{0.5}EQ^{1.5}$, QEP and their Kronecker forms first appear, by my reading, at [v5](https://arxiv.org/abs/2402.11858v5), and Procrustes stabilisation, direct-$P$ updates and the Newton–Schulz relations by [v7](https://arxiv.org/abs/2402.11858v7). My unverified reading of the `psgd_torch` history places a right-multiplicative precursor of QEQ around April 2025, QUAD around May, QUAD4P around June, $Q^{0.5}EQ^{1.5}$ around September and PRO4P around October 2025. KL-Shampoo's [v1](https://arxiv.org/abs/2509.03378v1) is September 2025. A review based on v4 of the theory paper, or on the older JAX port of PSGD, misses every geometry at issue here.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Precision (§2).** Shipped `psgd.py` functions, constant rate 0.1, no damping, isotropic start, matrix-normal streams; five seeds at $8\times12$, one at $64\times256$. Distances are maxima over the run and the seeds. Residuals are averaged over steps 5000–10000 and reported as mean $\pm$ sample standard deviation over seeds. At $8\times12$ in bfloat16 the two selectors sit 3.0% apart on average (3.5% at most), and the smallest eigenvalue ratio of a factor is 0.024 for QUAD4P and 0.027 for QEQ, against 0.027 in float64. At $64\times256$ the residuals agree to 0.3% across all six runs, float32 keeps the two selectors within $7\times10^{-7}$, and bfloat16 puts both about 1.5% from their float64 trajectories. Script: [`exp_kl_root_trackers.py`](../src/implementations/exp_kl_root_trackers.py) `precision`; numbers in [`kl_root_precision.json`](../assets/images/kl_root_precision.json).
+
+**Chart fixed points (§3).** $6\times10^4$ one-sample steps of each shipped update on the rank-one-perturbed $3\times4$ population, three seeds, Polyak-averaged. Normaliser check: the same Q0.5EQ1.5 run on six seeds lands 1.39% from the mode-whitening point (range 1.1–1.6%) with the shipped normaliser and 0.49% (0.37–0.70%) when $L$ is held fixed from step $2\times10^4$ on ([`exp_divergence_family_d4_normaliser.py`](../src/implementations/exp_divergence_family_d4_normaliser.py), [`divergence_family_d4_normaliser.json`](../assets/images/divergence_family_d4_normaliser.json)).
+
+**Misspecification (§4).** $3\times4$ gradients, factor condition numbers 10, a random unit $v$, ten draws per $\varepsilon$. The Li-criterion minimiser is found by exact block minimisation (stationarity to $10^{-14}$).
+
+**Language-model benchmark (§5).** Qwen3-style decoder: width 512, 8 layers, 8 heads, FFN 1536, context 1024, untied $32000\times512$ embedding and LM head (60M parameters). FineWeb-Edu sample-10BT, $256\times1024=262{,}144$ tokens per step, 5000 steps (1.31B tokens) and 20,000 steps. Linear warm-up over 5% of steps, then cosine to zero; fp32 parameters and optimizer state, bf16 matmuls; no weight decay. Only the body matrices change optimizer. The embedding and LM head use AdamW at 0.02, the vectors AdamW at $3\times10^{-3}$. Every Kronecker arm is dense$\otimes$dense, preconditions an EMA momentum (0.95), clips the joint update RMS at 1 and starts from `psgd.py`'s on-the-fly scale. `psgd.py` arms: `Q0.5EQ1.5` (fixed point at the forward-KL point) or `EQ` (Li's criterion), damping $10^{-9}$, the preconditioner rate annealed geometrically over the run, or set by the running-mean schedule $\min(0.3,\max(\text{floor},1/(t+3)))$, where stated. KL-Shampoo: covariance-factor EMA with $\beta_2=0.01$, eigendecomposition every 10 steps, $\kappa=10^{-12}$, with or without bias correction of the $vI$ start.
+
+Learning rates were swept on seed 0 by factors of two until interior: debiased KL-Shampoo $5\times10^{-4}$: 2.9492, $10^{-3}$: 2.9462, $2\times10^{-3}$: 2.9472, $4\times10^{-3}$: 2.9489; undebiased $10^{-3}$: 2.9614, $2\times10^{-3}$: 2.9591, $4\times10^{-3}$: 3.0701; Q0.5EQ1.5 as shipped $10^{-3}$: 2.9538, $2\times10^{-3}$: 2.9519, $4\times10^{-3}$: 2.9589; annealed to 0.03, $10^{-3}$: 2.9496, $2\times10^{-3}$: 2.9466, $4\times10^{-3}$: 2.9564; EQ $10^{-3}$: 2.9755, $2\times10^{-3}$: 2.9500, $4\times10^{-3}$: 2.9411, $8\times10^{-3}$: 2.9554; Muon 0.02: 2.9556, 0.04: 2.9553, 0.08: 2.9602; AdamW $10^{-3}$: 3.0082, $2\times10^{-3}$: 2.9853, $4\times10^{-3}$: 3.0095.
+
+Side runs not in the table: undebiased KL-Shampoo with a relative damping of $10^{-4}$ times each factor's mean eigenvalue ($2\times10^{-3}$: 2.9603, no better than without); EQ at preconditioner rate 0.3 ($2\times10^{-3}$: 2.9421, $4\times10^{-3}$: 2.9376, seed 0, high edge of the grid); and a Tyler-normalised Q0.5EQ1.5 fit ($5\times10^{-4}$: 2.9463, $10^{-3}$: 2.9440, $2\times10^{-3}$: 2.9504, $4\times10^{-3}$: 2.9585; at $10^{-3}$ over seeds 0–2, 2.9478 ± 0.0033).
+
+Mean $\pm$ sample standard deviation over seeds 0–2; paired differences use the same seeds. The 20k column uses each arm's 5k-selected rate (Muon at 0.04). Entries with a $\pm$ are over seeds 0–2; the others are seed 1 only. Learning rates were re-swept at 20k only for EQ. All values, with their sources, are in [`tpu_div_summary.json`](../assets/images/tpu_div_summary.json). One TPU v5p chip per run. Harness `tpu_bench/lm.py`; the Kronecker arms are ports of the small-scale script's arms in `tpu_bench/jdiv.py`, checked against it by `test_parity.py` (section F).
+
+The small-scale run: the symmetry post's word-level GPT, $d=64$, 2 layers, 1500 CPU steps, three seeds, each arm at its best learning rate.
+:::
+
+## Verification
+
+| claim | check | artifact |
+|---|---|---|
+| Gaussian KL in $P$; KL-Shampoo's damped objective; Appendix H.3's form; $\log\det$ of a Gram | R1a–d | suite; Lean [`logdet_gram`](../lean-proofs/PsgdProofs/KLRootIdentities.lean) |
+| AIRM gradient; congruence retraction as AIRM descent; shared corner $C^{-1/2}$ | R2a–d | suite; Lean [`airm_gradient_identity`](../lean-proofs/PsgdProofs/KLRootIdentities.lean) |
+| one QEQ and one QUAD4P step of `psgd.py` equal the note's updates | R3a–c | suite (calls `psgd.py`) |
+| Claim 2 on a matrix-normal population; agreement with $C^{-1/2}$ up to gauge; scaled polar corner | R4a–d | suite |
+| damping's mode contribution; noise-injection damping | R5a–b | suite |
+| six trackers on one stream; mode versus full residual | — | [`exp_kl_root_figures.py`](../src/implementations/exp_kl_root_figures.py); [`kl_root_trackers.json`](../assets/images/kl_root_trackers.json) |
+| QEQ versus QUAD4P across precisions | — | [`exp_kl_root_trackers.py`](../src/implementations/exp_kl_root_trackers.py) `precision`; [`kl_root_precision.json`](../assets/images/kl_root_precision.json) |
+| three Kronecker points under misspecification | — | [`exp_kl_root_trackers.py`](../src/implementations/exp_kl_root_trackers.py) `misspec`; [`kl_root_misspec.json`](../assets/images/kl_root_misspec.json) |
+| fixed point of each shipped chart | divergence suite D4 | [`exp_divergence_family_theory.py`](../src/implementations/exp_divergence_family_theory.py); [`divergence_family_theory.json`](../assets/images/divergence_family_theory.json) |
+| matched-noise tracking and restart, 20 seeds | — | [`exp_kl_root_trackers.py`](../src/implementations/exp_kl_root_trackers.py) `calib`, `boost`, `track`, `restart_timing`; [`kl_root_tracking.json`](../assets/images/kl_root_tracking.json) |
+| estimators of the shared target on a 60M-parameter decoder | — | `tpu_bench/lm.py`, `tpu_bench/jdiv.py`; every number with its source in [`tpu_div_summary.json`](../assets/images/tpu_div_summary.json); seed-0 grids in [`tpu_div_lr.json`](../assets/images/tpu_div_lr.json) |
+| EMA start as a decaying ridge (small-scale run) | — | [`exp_divergence_family_lm.py`](../src/implementations/exp_divergence_family_lm.py); [`divergence_family_lm_runs.json`](../assets/images/divergence_family_lm_runs.json) |
+
+Suite: [`verify_kl_root_identities.py`](../src/implementations/verify_kl_root_identities.py), 18/18 in double precision (torch required for R3). The suite's R4 checks cover the matrix-normal case only; the general-$C$ equivalence in §3 is the one-line substitution shown there. Lean: [`KLRootIdentities.lean`](../lean-proofs/PsgdProofs/KLRootIdentities.lean) formalises the two algebraic steps named above and nothing about coupled equations, update rules, or convergence. Not verified here: the repository commit dates in the lineage footnote.
+
+**Attribution.** The whitening criterion, damping, Kronecker structure, and every geometry selector are Li's (2015–2025, `psgd.py`); the KLT cost is Pooladzandi and Li (2024); KL-Shampoo's objective, Claims 1–3, and its EMA/QR estimator are Lin et al. (2025); KL-SOAP and its reference code are Khona et al. (2026); the AIRM derivation is from my August 2026 design note. New here: the checks on shipped code, the Lean steps, the general-$C$ equivalence, the misspecification scope, the polar-corner reading, and the tracker experiments.
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Pooladzandi, O. (2026). PSGD, KL-Shampoo, and Direct Inverse-Root Kronecker Tracking: Corrected taxonomy, objective equivalence, implementation audit, and version-aware paper lineage. Research note, 26 August 2026, replacing the KL-Root-Kron design note of the same month. [PDF](https://drive.google.com/file/d/1KY08NKNds66-Tyl9jiGLaKVXMHXG-QJ-/view?usp=sharing).
+
+Lin, W., Lowe, S. C., Dangel, F., Eschenhagen, R., Xu, Z., & Grosse, R. B. (2025). Understanding and improving Shampoo and SOAP via Kullback–Leibler minimization. [arXiv:2509.03378](https://arxiv.org/abs/2509.03378) (v10, June 2026).
+
+Khona, M., et al. (2026). SOAP, Muon, and beyond: Pushing LLM pretraining scales. [arXiv:2607.20548](https://arxiv.org/abs/2607.20548). Code: [NVIDIA-NeMo/Emerging-Optimizers](https://github.com/NVIDIA-NeMo/Emerging-Optimizers).
+
+Pooladzandi, O., & Li, X.-L. (2024). Curvature-informed SGD via general purpose Lie-group preconditioners. [arXiv:2402.04553](https://arxiv.org/abs/2402.04553). Appendix H.3, equation (21).
+
+Li, X.-L. (2015/2018). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); *IEEE Transactions on Neural Networks and Learning Systems*, 29(5), 1454–1466, 2018.
+
+Li, X.-L. (2019). Preconditioner on matrix Lie group for SGD. ICLR 2019. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232).
+
+Li, X. (2024–2025). Stochastic Hessian fittings with Lie groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858), v1–v7.
+
+Li, X. psgd_torch. [github.com/lixilinx/psgd_torch](https://github.com/lixilinx/psgd_torch).
+
+Related posts: [the KLT objective](klt-objective-is-whitening-reweighted.qmd), [symmetry-compatible optimizers](symmetry-compatible-is-psgd.qmd), [Muon as a corner](muon-is-psgd.qmd), [suffix whitening](suffix-whitening-is-whitening-squared.qmd), [a diagonal between Kronecker factors](diagonal-between-the-triangles.qmd), [generalized PSGD](generalized-psgd.qmd).

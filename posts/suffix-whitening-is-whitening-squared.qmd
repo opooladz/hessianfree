@@ -1,0 +1,247 @@
+---
+title: "Suffix Whitening is Whitening Squared"
+author: "HessianFree"
+date: "2026-07-03"
+date-modified: "2026-11-29"
+description: "Steepest descent under a damped network-suffix metric has a closed-form linear minimization oracle. Under full-rank Kronecker-separable statistics, functional whiteness moves each factor from inverse-square-root to inverse-Gram scaling, up to the Kronecker scalar gauge."
+categories: ["Shampoo & SOAP", "Theory", "Benchmarks"]
+image: "../assets/images/suffix_spread_ladder.png"
+image-alt: "Functional-whiteness ladder comparing suffix-weighted step spread under five update rules"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026suffix"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Claim
+
+Spectral-norm control of weight updates (Muon's geometry) is a worst-case discipline. It bounds the effect of $\Delta W$ over every input direction, including directions the rest of the network immediately kills. Some of each layer's output lands in the kernel or near-kernel of everything downstream, and controlling those directions spends trust-region budget for nothing. A collaborator's proposal replaces the spectral norm in the steepest-descent oracle by the **suffix seminorm**: the spectral norm composed with the Jacobian of the network suffix, meaning everything downstream of the layer. Dually, it weights the input side by the Gram of the activations actually arriving.
+
+This post does three things. First, the linear minimization oracle (LMO, the steepest-descent step under a norm constraint) under the suffix seminorm has a closed form: *precondition, polarize, inverse-precondition*. It is the same sandwich as LoRA-Muon's gauge fixing from the [previous post](lora-muon-is-psgd.qmd); there the metric was the other factor's Gram, here it is the suffix's. Second, using the one-sided point-mass-to-population-whitening correspondence under the full-rank and structural assumptions made below, the construction translates into PSGD. Demanding **functional whiteness**, meaning steps that are white after suffix weighting, forces the per-factor fixed point
+$$
+P \;=\; \sqrt{c}\; S^{-1}
+$$
+where $S\succ0$ is a normalized Kronecker covariance factor. Under the separability assumptions below, suffix whitening is whitening squared and gives the Kronecker inverse empirical-Fisher factor up to scalar gauge. Operationally it reuses the fitted state but applies the factor twice. This exponent is not Shampoo's.
+
+Shampoo's $L^{-1/4}GR^{-1/4}$ (Gupta et al., 2018) applies $S^{-1/4}$ per factor. Its square, which Morwani et al. (2024) show is the better Kronecker approximation of full-matrix Adagrad, applies $S^{-1/2}$, which is exactly PSGD's whitening fixed point ($p=1$). The $p=2$ endpoint $S^{-1}$ is the Kronecker inverse empirical Fisher, KFAC's exponent applied to gradient Grams (Martens & Grosse, 2015). What is added here is the route to that exponent from a suffix-weighted whiteness criterion, and what happens when the suffix is truncated.
+
+The scope matters: whitening squared is the right object for the suffix-weighted criterion and the controlled settings in which it is derived, and the small teacher–student task below is consistent with it; on a 60M-parameter language model, squaring the Kronecker whitener costs at least 0.11 in held-out loss against plain whitening at every learning rate tested.
+
+Third, truncating the suffix (down to the next weight matrix) gives an explicit outer factor $O$ plus an inner fitted whitener; for symmetric positive-definite $O$, the composite $T=O\widetilde P O$ exactly solves
+$$
+T\,S\,T \;=\; O^2,
+$$
+i.e. Li's criterion with the probe covariance $\Sigma_v = O^2$. Truncated suffix knowledge enters PSGD as the distribution of the probe. The family interpolating whitening ($p{=}1$), the midpoint ($p{=}1.5$), and full suffix/Fisher ($p{=}2$) is one dial, the step power $p$ in $S^{-p/2}$, and the [equivariance dichotomy](lora-muon-is-psgd.qmd) prices it: only the $p = 2$ endpoint is GL-natural.
+
+| Ingredient | What it is in PSGD |
+|---|---|
+| suffix-seminorm LMO $B^{-1/2}\operatorname{msign}(B^{-1/2}GA^{-1/2})A^{-1/2}$ | the LoRA-Muon sandwich with the suffix Gram as the metric |
+| full-rank one-sided per-sample polar / Newton–Schulz | point-mass whitening action ([Muon post](muon-is-psgd.qmd)) |
+| functional whiteness with $B = S_l$ | for $S_l\succ0$, fixed point $P = \sqrt{c}\,S_l^{-1}$ up to factor gauge |
+| gradient left factor as a suffix proxy | proportional under fixed-Jacobian, white-error, separable statistics; otherwise residual- and activation-weighted |
+| step power $p$: $S^{-p/2}$ per factor | $p{=}1$ whitening; $p{=}2$ inverse Kronecker covariance factor; $p{=}1.5$ exact at the SPD-gauged fixed point |
+| truncated suffix + inner refit | Li's criterion with probe covariance $\Sigma_v = O^2$; equals the matrix geometric mean $S^{-1}\#O^2$ |
+| gauge price of the dial | exponent $-p/2$ congruence-natural iff $p = 2$ |
+| damping floor at $p > 1$ | only for gradient energy outside the range of the fitted metric: $p{=}2$ squares the per-direction null amplification |
+
+The population translation of the per-sample polar fits the corresponding whitener in expectation; it does not equate trajectories.
+
+The identities are numerically checked in [`verify_suffix_whitening_identities.py`](../src/implementations/verify_suffix_whitening_identities.py) (29 asserts), the load-bearing algebra is Lean-checked in [`SuffixWhitening.lean`](../lean-proofs/PsgdProofs/SuffixWhitening.lean), and the experiments are [`exp_suffix_whitening.py`](../src/implementations/exp_suffix_whitening.py). The check-by-check map is in the verification section at the end.
+
+**Notation.** For a layer $y=Wx$ inside $f=\operatorname{suffix}\circ(W\,\cdot\,)$, write $J_s$ for the suffix Jacobian at the linearization point, $B$ and $A$ for left/right SPD weights, and $G$ for the layer gradient. Under the separable model $\operatorname{Cov}(\operatorname{vec}G)=S_r\otimes S_l$, $S_l,S_r$ denote normalized Kronecker covariance factors; the observable Grams are $\mathbb E[GG^\top]=\operatorname{tr}(S_r)S_l$ and $\mathbb E[G^\top G]=\operatorname{tr}(S_l)S_r$. This scalar distinction is absorbed by the Kronecker gauge but matters for exact notation. $\operatorname{msign}(X)=UV^\top$ on the rank. All matrix powers are spectral.
+
+
+## Part 1: The Suffix Seminorm and Its Oracle
+
+Define $\lVert \Delta \rVert_{\text{suffix}} := \lVert J_s\Delta\rVert_2$, i.e. how big the update looks to the rest of the network. With $B=J_s^\top J_s$ this is $\lVert B^{1/2}\Delta\rVert_2$; adding input weight $A$ gives $\lVert B^{1/2}\Delta A^{1/2}\rVert_2$. If either $A$ or $B$ is singular, the LMO is unbounded whenever the gradient has a component in a zero-cost direction. The closed form below therefore assumes $A,B\succ0$; practice obtains this with damping, whose level is a real hyperparameter.
+
+**The oracle has a closed form.** By the change of variables $\widetilde\Delta = B^{1/2}\Delta A^{1/2}$ and unitary invariance,
+$$
+\operatorname*{arg\,min}_{\lVert B^{1/2}\Delta A^{1/2}\rVert_2 \le \eta} \langle G, \Delta\rangle
+\;=\; -\eta\; B^{-1/2}\,\operatorname{msign}\!\big(B^{-1/2}\,G\,A^{-1/2}\big)\,A^{-1/2},
+$$
+attaining the value $-\eta\,\lVert B^{-1/2}GA^{-1/2}\rVert_*$; the minimiser is unique when $B^{-1/2}GA^{-1/2}$ has full rank, and is otherwise one of a set. *Precondition, polarize, inverse-precondition.* Three remarks:
+
+1. **This is the LoRA-Muon sandwich.** Setting $B = I$ and $A$ equal to the partner factor's Gram recovers the LoRA-Muon factor update verbatim (by inspection of the formula; a numerical check also confirms optimality against 300 random feasible points). The [previous post](lora-muon-is-psgd.qmd) read that sandwich as a gauge fixing; here the same algebra appears as a metric weighting. Both are instances of one operation: transport to the coordinates where the relevant geometry is Euclidean, apply the O-equivariant oracle, transport back.
+2. **The minimal truncation is compositional.** Taking the suffix to be just the next weight matrix (plus optionally the activation Jacobian), $B \approx W_{\text{next}}^\top W_{\text{next}}$, is the cheapest instance. The [Compositional Muon case study](compositional-muon-is-psgd.qmd) makes the relationship exact: each ideal full-rank half-split leg is the minimizer of a Li balanced criterion whose second covariance is the partner inverse Gram.
+3. **The input side is the same move mirrored.** $A = \mathbb{E}[xx^\top]$ weights update directions by how often the data actually excites them. This is the KFAC $A$-side, entering here as a norm weight rather than a curvature factor.
+
+
+## Part 2: The PSGD Translation: Whiten, Don't Polarize
+
+The [Muon post](muon-is-psgd.qmd) established the dictionary's first entry: $\operatorname{msign}$ is the deterministic, per-sample corner of PSGD's whitening criterion. The suffix construction hands us a pipeline with a polar in the middle; the PSGD-native translation is to flatten in expectation instead of per sample: fit the whitener, drop the polar. Two facts make this more than aesthetics:
+
+- At the whitening fixed point, the ensemble of preconditioned steps is already white: $\mathbb{E}[(Pg)(Pg)^\top]=cI$. In the controlled iid-Gaussian example, the asymptotic Marchenko–Pastur edge ratio of singular values is $(\sqrt n+\sqrt m)/(\sqrt n-\sqrt m)$ (measured finite-sample spread 2.78 vs asymptotic 3.00), while the ensemble moment deviation is 0.007. In that model, a per-sample polar reshapes higher-order fluctuations; this is not a claim that such reshaping is useless for structured neural gradients.
+- The fitted whitener carries state across steps; the polar recomputes from scratch. This is the same stateful-versus-restarted distinction as before.
+
+So translate the suffix demand itself. Ask for functional whiteness: the suffix-weighted steps should be white in expectation,
+$$
+\mathbb{E}\big[F F^\top\big] \propto I,
+\qquad F := B^{1/2}\,\big(P_l\, G\, P_r\big)\,A^{1/2},
+$$
+per factor. Estimate $S_l,S_r$ from the observed Grams after a scalar normalization (the scalar is absorbed by the Kronecker gauge). Under $\mathbb E[\operatorname{vec}G\operatorname{vec}G^\top]=S_r\otimes S_l$, the exact contraction $\mathbb E[GMG^\top]=\operatorname{tr}(MS_r)S_l$ reduces the left-factor condition to
+$$
+\big(S_l^{1/2}\,P_l\,S_l^{1/2}\big)^2 = c\,I
+\quad\Longleftrightarrow\quad
+P_l = \sqrt{c}\;S_l^{-1},
+$$
+with uniqueness among SPD solutions by uniqueness of the SPD square root (the verification direction is Lean-checked as [`suffix_whitening_verifies`](../lean-proofs/PsgdProofs/SuffixWhitening.lean)). The exponent moved from $-\tfrac12$ to −1 because the geometry is weighted by the same Gram once more:
+
+$$
+\textbf{suffix whitening} \;=\; \textbf{whitening squared}
+\quad\text{(under the full-rank separable model, up to scalar gauge).}
+$$
+
+Operationally this needs no new fitted state: at the whitening fixed point the per-factor operator is $S^{-1/2}$, so the suffix-whitened step is `apply(apply(m))`. It does, however, require an additional preconditioner application.
+
+**Why is $B=S_l$ a proxy for the suffix?** The gradient already went through the suffix: $G=\delta x^\top$ with $\delta=J_s^\top e$. Conditional on a fixed $J_s$ and white output errors independent of it, $\mathbb E[\delta\delta^\top\mid J_s]=J_s^\top J_s$. The observed left Gram is proportional to this metric only when the activation norm separates from $\delta\delta^\top$.
+
+- **Colored errors weight the suffix by residual covariance.** With $\mathbb E[ee^\top]=C$, the conditional metric is $J_s^\top C J_s$. It equals the Fisher/Gauss–Newton output weighting only when $C=H_{\text{out}}$, as for model-sampled softmax labels; it is generally false under misspecification (the Kunstner et al. caveat).
+- **Separability is an approximation.** $\mathbb E[GG^\top]=\mathbb E[\lVert x\rVert^2]\mathbb E[\delta\delta^\top]$ needs the scalar $\lVert x\rVert^2$ independent of the matrix $\delta\delta^\top$. The checks confirm the controlled independent linear case by Monte Carlo and construct a tanh example with about 25% relative failure. This is the usual KFAC-style approximation, not an identity for a nonlinear network.
+- **Convention.** `vec` is column-stacking. With numpy's default row-major reshape the same covariance contracts to the swapped formula $\operatorname{tr}(MS_l)\,S_r$, an $O(1)$ error (measured relative gap 0.84). Unvec with `order='F'` or transpose.
+
+
+## Part 3: The Power Dial, Priced
+
+Define the per-factor step operator $S^{-p/2}$. $p=1$ is whitening and $p=2$ is the functional-whiteness endpoint. At the exact SPD-gauged fixed point $Q=S^{-1/4}$, applying $Q$ and then $Q^\top Q$ gives $Q(Q^\top Q)=S^{-3/4}$, hence $p=1.5$ without new fitted state. Away from that commuting gauge, the analogous matrix product need not be symmetric. The current checks do not prove that this off-fixed operator is always a descent preconditioner; implementations should monitor its skew or use an explicitly symmetrized construction.
+
+The dial has two prices. The first is structural; the second appears only when gradient energy falls outside the range of the fitted metric.
+
+**The gauge price.** The family satisfies $(T^\top M T)^{-p/2}=T^{-1}M^{-p/2}T^{-\top}$ for every invertible $T$ iff $p=2$. Necessity already follows in one dimension: with $T=tI$, the two sides scale as $t^{-p}$ and $t^{-2}$. Sufficiency is the inverse-congruence identity. The numerical checks supply counterexamples, and Lean contains concrete witnesses at exponent $-3/2$ (i.e. $p=3$, outside the $[1,2]$ dial) and at $p=1$ ([`whitening_not_congruence_natural`](../lean-proofs/PsgdProofs/LoRAGaugePSGD.lean)); $p=1.5$ is covered only numerically. Those witnesses alone are not the general proof. All powers remain orthogonally natural.
+
+**The noise price.** Under the model of Part 2, the gradients are $G=\delta x^\top$ with $\delta=J_s^\top e\in\operatorname{range}(J_s^\top)=\operatorname{range}(S)$. Since $(S+\lambda I)^{-p/2}$ preserves the eigenspaces of $S$, a step computed with the exact $S$ puts zero energy into $\ker J_s$, for every $p$ and every $\lambda$. A null-space price arises only for gradient energy that reaches the step from outside the range of the fitted metric: estimation error in the fitted factor, per-sample or nonlinear Jacobians that differ from the averaged one, weight decay, or momentum carried across a shifting $J_s$. For such off-range energy, $S^{-p/2}$ amplifies each suffix-dead direction relative to a live direction with eigenvalue $s$ by $((s+\lambda)/\lambda)^{p/2}$ in amplitude, so $p=2$ squares the per-direction energy amplification of $p=1$. With $r$ null directions, the energy odds are $r\lambda^{-p}/\sum_{i\in\mathrm{live}}(s_i+\lambda)^{-p}$. In the controlled example of the checks (damping equal to the smallest live eigenvalue), the null fractions are 0.26 and 0.54 for $p=1$ and $p=2$, so the odds rise $3.4\times$ (ratio 3.42), not a squaring of the odds.
+
+![Off-model worst case: step-energy fraction landing in the suffix kernel when the gradient is isotropic (not confined to the range of the suffix metric), by power and relative damping.](../assets/images/suffix_damping_floor.png){fig-alt="Fraction of step energy entering the suffix kernel versus inverse power and damping, for isotropic gradients"}
+
+The figure feeds the step isotropic gradients, which is the off-model worst case, not the gradient model above. The fractions it shows (about 16% to 61% across $p\in\{1,1.5,2\}$ and relative damping $2^{-8},2^{-4}$) therefore bound the effect of off-range noise; they are not the null energy of on-model gradients, which is zero. Whether matching damping to rank deficiency before increasing $p$, or annealing $p$ from 1 toward 2, helps in practice depends on how much off-range energy real gradients carry. Those two schedules remain untested; the language-model runs below test fixed $p$ at relative damping $2^{-8}$ and, for $p=2$, also undamped, and $p>1$ hurt in both. $p>1$ also adds application cost even though it adds no fitted state.
+
+**A realistic off-range source.** To see how much off-range energy a nonlinear suffix actually produces, I reran the measurement on per-sample gradients ([`exp_suffix_power_dial.py`](../src/implementations/exp_suffix_power_dial.py) `e2`; numbers in [`suffix_offrange.json`](../assets/images/suffix_offrange.json)). The layer's output (64 units) passes through $\phi_1$, a bottleneck $W_2$ ($64\to16$), a tanh, and $W_3$ ($16\to8$), with white output errors, so $J_s(x)=W_3D_2(x)W_2D_1(x)$ and every per-sample Jacobian has a 48-dimensional kernel. With $\phi_1$ linear that kernel, $\ker W_2$, is shared by all samples. With $\phi_1(z)=(1-\alpha)z+\alpha\,\mathrm{GELU}(z)$ the factor $D_1(x)$ moves it from sample to sample, and the averaged metric $S=\mathbb E[J_s^\top J_s]$ becomes full rank with 48 weak directions. The factor $\hat S$ is fitted from $m$ per-sample gradients, and the reported quantity is the expected step-energy fraction in the weak subspace (the bottom 48 eigenvectors of $S$), $\operatorname{tr}(\Pi TST)/\operatorname{tr}(TST)$ with $T=(\hat S+\lambda I)^{-p/2}$, averaged over eight networks.
+
+- With a shared kernel the fraction is zero to rounding (below $10^{-15}$) for every $p$, damping, and $m$ from 16 up to the exact $S$. Finite-sample fits do not create off-range energy when every sample has the same range.
+- With a moving kernel the weak directions are no longer exactly dead, and the dial amplifies them. At $\alpha=0.05$ the raw gradient puts $4\times10^{-4}$ of its energy there. With the exact $S$ and relative damping $2^{-8}$ the step puts 0.021, 0.082, and 0.22 there for $p=1$, 1.5, 2, so $p=2$ carries ten times the off-range share of $p=1$. At $2^{-12}$ the fractions are 0.22, 0.79, and 0.97; at $2^{-4}$ they are 0.002, 0.004, and 0.007. Small refresh samples lower them (at $m=16$ and $2^{-8}$: 0.008, 0.015, 0.021), because a rank-deficient $\hat S$ sees too few weak directions to amplify them.
+- With a full GELU ($\alpha=1$) the bottom subspace carries 26% of the raw gradient energy and its largest eigenvalue is 0.06 of the top one. It is live, not dead, and the 72–93% of the step that lands there at $2^{-8}$ is whitening doing its job, not a null-space leak.
+
+![Step-energy fraction in the suffix-weak subspace for per-sample gradients through a nonlinear suffix, against the number of per-sample gradients per refresh, at relative damping $2^{-8}$ (mean ± sd over eight networks). Dashed: the raw gradient's fraction. Dotted: the isotropic reference of the figure above, computed on the same metric. The shared-kernel control ($\alpha=0$) is zero to rounding and is not drawn.](../assets/images/suffix_offrange.png){fig-alt="Three panels for increasing nonlinearity; step-energy fractions rise with refresh size and with the power p, staying far above the raw-gradient fraction for small nonlinearity"}
+
+So a nonlinear suffix produces a graded version of the off-model case: a small off-range share that $p=2$ amplifies about tenfold over $p=1$ unless the damping is large. This measurement cannot say whether that energy hurts the loss, since a direction that is weak on average is not necessarily useless.
+
+**The dial in a language model.** I put the dial into the body of the 60M-parameter decoder used in the [RMNP post](rmnp-is-psgd.qmd) §6: a Qwen3-style transformer with width 512, 8 layers and an untied 32k vocabulary, trained on FineWeb-Edu with 262k tokens per step for 5k steps. Every body matrix is preconditioned by `psgd.py`'s Kronecker whitening with `max_skew=inf` (dense$\otimes$dense, the `Q0.5EQ1.5` update fitted on the gradient, preconditioner rate 0.1, damping $10^{-9}$, momentum 0.9 on the gradient, update RMS clipped at 1); the embedding and LM head use AdamW at 0.02. The step applies $T_i=(S_i+\lambda_{\mathrm{rel}}\lambda_{\max}(S_i)I)^{-p/2}$ per factor with $S_i=P_i^{-2}$ read off the fitted $P_i$ and $\lambda_{\mathrm{rel}}=2^{-8}$. The reference arm is `psgd.py`'s own step $P\,m$. Each arm's learning rate was swept on seed 0 by factors of two until the optimum was interior, then run on seeds 1 and 2; the score is held-out loss on 512 sequences from a shard never trained on.
+
+This reference recipe (fit on the gradient, preconditioner rate 0.1, $\beta=0.9$) scores 2.9410, against 2.9496 for the [RMNP post](rmnp-is-psgd.qmd)'s `KronWhiten` (fit on the momentum, rate 0.2, $\beta=0.95$) on the same protocol. I have not separated whether the fit stream or the rate accounts for that difference.
+
+| step | lr (interior) | seed-0 grid (lr: loss) | 5k steps, seeds 0–2 | step time |
+|---|---|---|---|---|
+| `psgd.py`'s step $P\,m$ | $4\times10^{-3}$ | $10^{-3}$: 2.9738, $2\times10^{-3}$: 2.9475, $4\times10^{-3}$: 2.9390, $8\times10^{-3}$: 2.9529 | $\mathbf{2.9410\pm0.0019}$ | 0.62 s |
+| $p=1$ | $4\times10^{-3}$ | $10^{-3}$: 3.0748, $2\times10^{-3}$: 2.9969, $4\times10^{-3}$: 2.9665, $8\times10^{-3}$: 2.9951 | 2.9700 ± 0.0031 | 0.82 s |
+| $p=1.5$ | $2\times10^{-3}$ | $10^{-3}$: 3.0083, $2\times10^{-3}$: 2.9821, $4\times10^{-3}$: 3.0421 | 2.9898 ± 0.0160 | 0.82 s |
+| $p=2$ | $10^{-3}$ | $5\times10^{-4}$: 3.0689, $10^{-3}$: 3.0560, $2\times10^{-3}$: 3.0670 | 3.0614 ± 0.0141 | 0.83 s |
+| $p=2$, $T_i$ recomputed every step | $10^{-3}$ | $10^{-3}$: 3.0571 | 3.0571 (seed 0) | 2.60 s |
+| $p=2$ exact: $P_0^2\,m\,P_1^2$, current $P$ every step, no damping | $5\times10^{-4}$ (lowest tested) | $5\times10^{-4}$: 3.0766, $10^{-3}$: 3.0838, $2\times10^{-3}$: 3.1630, $4\times10^{-3}$: 3.1549, $8\times10^{-3}$: 4.3191 | 3.0766 (seed 0) | 0.63 s |
+| *reference:* Muon, Nesterov, per-matrix multiplier of [ANVIL II](https://github.com/KellerJordan/modded-nanogpt/pull/360) ([Echelon post](echelon-is-psgd.qmd), recipe-matched) | 0.02 | 0.01: 2.9460, 0.02: 2.9406, 0.04: 2.9485 | 2.9427 ± 0.0019 | 0.62 s |
+| *reference:* Muon (NS5, EMA momentum 0.95, no Nesterov, no per-matrix multiplier; [RMNP post](rmnp-is-psgd.qmd) §6.1) | 0.04 | | 2.9571 ± 0.0019 | 0.62 s |
+
+Mean $\pm$ sample standard deviation over seeds 0–2 unless a single seed is marked; one TPU v5p chip per run.
+
+At this scale the dial's order is the reverse of the small task below: loss rises with $p$, and the ordering $p=1<p=1.5<p=2$ holds on every seed (paired, $p=1.5$ is 0.0077 to 0.0361 above $p=1$, and $p=2$ is 0.069 to 0.074 above $p=1.5$). `psgd.py`'s plain step is the best PSGD arm, 0.029 below $p=1$. Against the recipe-matched Muon (2.9427 ± 0.0019) it is 0.0014 to 0.0020 lower on each paired seed, about one seed standard deviation, so I read it as a tie and claim no ranking against Muon. It is 0.016 below the RMNP post's Muon, which lacks Nesterov momentum and a per-matrix multiplier. The functional-whiteness endpoint, $p=2$, is the worst arm, 0.12 above the plain step.
+
+The first three $p$ arms differ from the plain step in two ways besides the power. To keep the cost down they recompute $T_i$ by eigendecomposition every ten steps and reuse it in between, while the plain step uses the current $P$ at every step; and they add the relative damping $2^{-8}$, which the plain step does not. The two extra $p=2$ rows remove both. Recomputing $T_i$ every step gives 3.0571 at the $p=2$ arm's best learning rate, against 3.0560 with the ten-step reuse, so staleness is not the cause.
+
+Applying the fitted whitener twice, $P_0^2\,m\,P_1^2$ from the current $P$ at every step with no damping, is the post's `apply(apply(m))` and differs from the plain step $P_0\,m\,P_1$ only by the second application. Over the grid $5\times10^{-4}$ to $8\times10^{-3}$ its best cell is 3.0766. The best cell sits at the low end of that grid, but halving the learning rate from $10^{-3}$ gained only 0.007. So at every learning rate tested $p=2$ trails the plain step (2.9410) by at least 0.11, with staleness and damping ruled out as explanations. On this model, squaring the Kronecker whitener hurts.
+
+Three things remain open. The update-RMS clip at 1 applies to every arm and I did not log how often it binds. The 0.029 between the damped $p=1$ arm and the plain step still mixes staleness and damping. And the off-range measurement above predicts that larger $p$ puts more of the step into weak directions, which fits the ordering, but I did not measure that share on the language model.
+
+**A small teacher–student task.** I put the dial into a CPU-sized teacher–student regression with the same bottlenecked architecture as the off-range measurement ($32\to64\to$ GELU $\to16\to$ tanh $\to8$, a teacher of the same shape, label noise 0.1, fresh batches of 64, 3000 steps; [`exp_suffix_power_dial.py`](../src/implementations/exp_suffix_power_dial.py) `dial`, numbers in [`suffix_power_dial.json`](../assets/images/suffix_power_dial.json)), with the same fitter and step rule, $T_i$ recomputed every step, the learning rate selected per $(p,\lambda_{\mathrm{rel}})$ on a separate seed, and final test loss on three seeds:
+
+| $p$ | $\lambda_{\mathrm{rel}}=2^{-12}$ | $2^{-8}$ | $2^{-4}$ |
+|---|---|---|---|
+| 1 | 0.326 ± 0.060 | 0.167 ± 0.064 | 0.201 ± 0.082 |
+| 1.5 | 0.211 ± 0.038 | 0.179 ± 0.041 | 0.214 ± 0.004 |
+| 2 | 0.127 ± 0.030 | 0.150 ± 0.018 | 0.193 ± 0.008 |
+
+`psgd.py`'s unmodified step reaches 0.329 ± 0.052 there. On that task $p=2$ at small damping had the lowest mean loss, but the intervals of the best $p=1$, $p=1.5$ and $p=2$ cells overlap and the loss is sharp in the learning rate, so it supported only the statement that $p>1$ did not hurt on that task. The fraction of the first layer's update in the bottom 48 directions of the fitted left factor rose with $p$ (0.74, 0.87, 0.97 at $2^{-12}$), and there those directions were live. The language model does not reproduce the toy's preference: there $p>1$ hurts at damping $2^{-8}$, and $p=2$ also hurts undamped and recomputed every step.
+
+
+## Part 4: Truncation Is a Probe Distribution
+
+The full suffix is expensive. The natural truncations keep only the next matrix ($O^2 \approx (W_{\text{next}}^\top W_{\text{next}} + \lambda)^{-1}$, maintained by the same $Q$-update code fed synthetic samples $W_{\text{next}}^\top z$) or the raw input Gram on the right. What does the truncated pipeline (outer factor $O$, inner whitener fitted on the transformed stream $\widetilde G = O G$, sandwich back) actually compute?
+
+**Theorem (nested whitening).** *If the inner whitener reaches its fixed point on the transformed stream, $\widetilde P\,(OSO)\,\widetilde P = I$, then the composite $T = O\widetilde P O$ satisfies*
+$$
+T\,S\,T \;=\; O^2 .
+$$
+*Lean: [`nested_whitening_riccati`](../lean-proofs/PsgdProofs/SuffixWhitening.lean) (one line of algebra, which is the point). Three equivalent readings, each checked numerically:*
+
+1. **Limits.** $O = I$ gives $T = S^{-1/2}$ (plain whitening); $O^2 = S^{-1}$ gives $T = S^{-1}$ (full Fisher). Truncation quality continuously deforms one endpoint into the other.
+2. **Geometric mean.** $T$ is the unique SPD solution of the Riccati equation, i.e. the matrix geometric mean $T = S^{-1}\# O^2$ (Bhatia): the truncated metric and the inverse Gram, split exactly down the geometric middle.
+3. **Probe covariance.** $TST = O^2$ is the stationarity equation of Li's criterion $\operatorname{tr}(P\Sigma_h) + \operatorname{tr}(P^{-1}\Sigma_v)$ with $\Sigma_h = S$, $\Sigma_v = O^2$. Explicit truncated-suffix knowledge enters PSGD as the probe distribution $v \sim \mathcal N(0, O^2)$, and the criterion fits everything the truncation missed. This is the same structural slot the [mixed criterion](lora-muon-is-psgd.qmd) occupied ($\Sigma_v$ pinned to $I$ is what costs whitening its GL-equivariance). $\Sigma_v$ is where prior knowledge enters.
+
+Measured on a 3-layer linear network with the truncation equal to the next matrix only (all operators exact; the mathematics, not the kernels):
+
+![The functional-whiteness ladder: suffix-weighted step spread under five step rules.](../assets/images/suffix_spread_ladder.png){fig-alt="Suffix-weighted step spread under raw, whitening, outer-only, nested, and full-Fisher rules"}
+
+Because the suffix metric here is the gradient Gram itself ($B=S$), the ladder scores each rule by its distance from $S^{-1}$. Most of its entries are therefore the identities above made visible, not evidence that $p=2$ optimizes better:
+
+- **Full Fisher is flat** (spread 1) by construction: with $B=S$, the $p=2$ step is exactly the rule the ladder is measured against.
+- **Whitening halves the log-spread.** The functional moment of the $p{=}1$ step is exactly $S$ (asserted to $10^{-7}$ inside the experiment), so its spread is the square root of raw's $\operatorname{spread}(S^2)$: $5.21\times10^3$ vs raw $2.72\times10^7$. This too is definitional.
+- **Nested lands at the unseen part.** $TST=O^2$ makes the middle $S$ vanish; the residual functional spread is 205. With zero damping, the associated generalized eigenvalues are Ritz values of the unseen suffix Gram and obey the usual interlacing bounds. The plotted experiment is damped, so that theorem is not a literal bound there; the Marchenko–Pastur eigenvalue edge ratio $1.4\times10^3$ is only an asymptotic random-matrix reference.
+- **The outer factor alone is not safe.** This is the one entry that is not fixed by construction. Applying the truncated $O$ without the inner refit made the spread worse than plain whitening ($4.3\times10^5$ vs $5.2\times10^3$), so a crude suffix metric is worse than leaving the fitted whitener alone, and the benefit comes from composing it with the refit.
+
+One caveat the composition inherits: the absorption theorem is exact for a full-matrix inner fit. A Kronecker-restricted inner fit is exact only when the transformed second moment lies in that representable class; otherwise a residual remains. Also, $O$ must be symmetric positive definite for the $O^2$ notation. For a general transform $OG$, the adjoint sandwich is $T=O^\top\widetilde P O$ and the corresponding right-hand side is $O^\top O$.
+
+
+## Provenance and Scope
+
+The suffix-seminorm idea, the polar-to-fitted-whitener translation, applying the fitted factor $p$ times, and the nested architecture come from a proposal by Tony Silveti-Falls ([@tonysilveti](https://x.com/tonysilveti)). Li's work supplies the criterion, the whitening machinery, the $\Sigma_v$ slot, and the Lie-group gauges. The exponents themselves are known from the Shampoo and KFAC lines. Shampoo's $-1/4$ exponents (Gupta et al., 2018) give $S^{-1/4}$ per factor; their square, which Morwani et al. (2024) showed is the better Kronecker approximation of the full-matrix Adagrad preconditioner, gives $S^{-1/2}$, PSGD's whitening ($p=1$); exponent −1 gives $S^{-1}$, the Kronecker inverse empirical Fisher of KFAC (Martens & Grosse, 2015), which is the $p=2$ endpoint. This post adds the weighted LMO, the conditional functional-whiteness derivation of that exponent, the nested Riccati/geometric-mean identity, the damping-floor odds for off-range energy, and the controlled ladder.
+
+**Limitations.** The ladder and floor experiments use exact operators on linear networks; they test the algebra, not optimizer practice. The training experiments are one 60M-parameter language model at one horizon (5k steps), with the full dial at damping $2^{-8}$ and the $p=2$ endpoint also undamped and recomputed every step (one seed), and a small teacher–student task. The damping-floor figure uses isotropic gradients, which the model itself does not produce. The separability caveat means "inverse empirical Fisher" always carries KFAC's approximation and scalar-gauge asterisks. On the language model the plain whitening step beat every $p$ of the dial, and $p=2$ was the worst: whitening squared is the fixed point of the suffix-whiteness criterion derived here, not a better optimizer for that model.
+
+
+## Verification
+
+| Claim | Checks |
+|---|---|
+| LMO closed form (feasible with equality, attains the dual optimum); LoRA-Muon sandwich as special case (300-point feasible-optimality test) | SA1a–c |
+| $\mathbb{E}[GMG^\top] = \operatorname{tr}(MS_r)S_l$; fixed point $P = \sqrt c\,S^{-1}$, unique | SA2a–c; Lean `suffix_whitening_verifies` (verification direction) |
+| left Gram = suffix metric (white errors); separability identity (independent-sampling Monte Carlo) and its tanh failure | SA3a–c |
+| apply² = $S^{-1}$; $p{=}1.5$ exact at SPD gauge | SA4, SA5 |
+| nested $TST = O^2$; limits; geometric mean; criterion stationarity | SA6a–c, SA7a–b; Lean `nested_whitening_riccati` |
+| non-2 counterexamples; all tested powers orthogonal-natural | SA8a–c; Lean `power_three_half_not_congruence_natural` ($p=3$, exponent $-3/2$) and [`whitening_not_congruence_natural`](../lean-proofs/PsgdProofs/LoRAGaugePSGD.lean) ($p=1$); general iff proof is the scalar scaling argument in Part 3 |
+| damping-floor odds formula; odds ratio 3.42 in the controlled example; approximation regime | SA9a–d |
+| polar-after-whitening reshapes MP fluctuations only | SA10a–b |
+| spread ladder; isotropic-gradient damping floor | E1, E2 in `exp_suffix_whitening.py` |
+| power dial on a 60M-parameter language model (body matrices, 5k steps, 3 seeds) | arm `kron_pow` in `tpu_bench/lm.py`; [`tpu_body_arms.json`](../assets/images/tpu_body_arms.json) (study `powA`; the every-step and exact $p=2$ rows are study `powX`, flag `--bk_pow_exact 1` for the exact one) |
+| power dial in a training loop (teacher–student, dense$\otimes$dense Kron PSGD) | `dial` in [`exp_suffix_power_dial.py`](../src/implementations/exp_suffix_power_dial.py); [`suffix_power_dial.json`](../assets/images/suffix_power_dial.json) |
+| off-range energy through a nonlinear suffix with finite-sample fits | `e2` in [`exp_suffix_power_dial.py`](../src/implementations/exp_suffix_power_dial.py); [`suffix_offrange.json`](../assets/images/suffix_offrange.json) |
+
+All checks are in [`verify_suffix_whitening_identities.py`](../src/implementations/verify_suffix_whitening_identities.py) (29/29 pass); the Lean file builds with zero `sorry`.
+
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Bhatia, R. (2007). *Positive Definite Matrices.* Princeton University Press.
+
+Cesista, F. L., Crowson, K., Simal, C., & Biderman, S. (2026). LoRA-Muon: Spectral Steepest Descent on the Low-Rank Manifold. [arXiv:2606.12921](https://arxiv.org/abs/2606.12921)
+
+Gupta, V., Koren, T., & Singer, Y. (2018). Shampoo: Preconditioned Stochastic Tensor Optimization. *ICML*.
+
+Jordan, K., Jin, Y., Boza, V., You, J., Cesista, F., Newhouse, L., & Bernstein, J. (2024). Muon: An optimizer for hidden layers in neural networks. [kellerjordan.github.io/posts/muon](https://kellerjordan.github.io/posts/muon/)
+
+Kunstner, F., Hennig, P., & Balles, L. (2019). Limitations of the empirical Fisher approximation. *NeurIPS*.
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202)
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858)
+
+Martens, J., & Grosse, R. (2015). Optimizing neural networks with Kronecker-factored approximate curvature. *ICML*.
+
+Morwani, D., Shapira, I., Vyas, N., Malach, E., Kakade, S., & Janson, L. (2024). A New Perspective on Shampoo's Preconditioner. [arXiv:2406.17748](https://arxiv.org/abs/2406.17748)

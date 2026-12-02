@@ -1,0 +1,290 @@
+---
+title: "Looped Transformers: PSGD Extrapolates Past the Trained Depth"
+author: "HessianFree"
+date: "2026-11-27"
+date-modified: "2026-11-30"
+description: "A weight-tied looped transformer trained at 4 iterations, then run for 8 to 32. With matched recipes, Muon and PSGD tie at the trained depth; PSGD on the summed gradient extrapolates past it far better than any Muon or Sparrow run. Fitting PSGD's preconditioner on the per-iteration gradients is not the winner, but it stabilizes high learning rates."
+categories: ["Benchmarks"]
+image: "../assets/images/looped_frontier.png"
+image-alt: "Validation loss at the trained depth against mean validation loss at 8, 16 and 32 loop iterations, for PSGD with and without the per-iteration fit, and for Muon and Sparrow"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026looped"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+**TL;DR.** A looped (recurrent-depth) transformer applies one block of weights $N$ times, so its loop count is a dial you can turn at inference. I trained a 46M-parameter looped model (4 layers looped 4 times, 1.3B FineWeb-Edu tokens, TPU v5p, 2-iteration truncated backprop) with Muon, Sparrow and PSGD, then ran the loop for 8, 16 and 32 iterations. Numbers are means ± sample sd over three seeds where marked, one seed otherwise.
+
+- At the trained depth, the matched recipes tie. Nesterov Muon with ANVIL II's shape multiplier (lr 0.01) reaches 3.0732 ± 0.0039; PSGD's kq recipe with dense ⊗ dense factors (lr 2.5e-4) reaches 3.0714 ± 0.0038. The same-seed difference, PSGD minus Muon, is −0.0018 ± 0.0017. Both extrapolate poorly at these rates (mean over 8/16/32 iterations: 4.65 ± 0.50 for PSGD, 4.98 ± 0.25 for Muon).
+- Past the trained depth, PSGD is much better. Plain PSGD Kron on the summed gradient at lr 7e-4 has an 8–32 mean of 3.198 ± 0.034, for a trained-depth loss of 3.110 ± 0.005 (0.037 behind the matched Muon). The best-extrapolating Muon run (Nesterov, lr 0.02) reaches 3.48 at a trained-depth loss of 3.104. At every trained-depth loss, every Muon and Sparrow run sits above PSGD's trade-off front (Section 4.1).
+- Fitting PSGD's preconditioner on the per-iteration gradients, while still stepping on their sum, is not the winner. At lr 7e-4 (three seeds each) it lowers the trained-depth loss by 0.006 and raises the 8–32 mean by 0.14. What it does reliably is stabilize high learning rates (kq at 1e-3: 3.32 → 3.16; at 2e-3: 7.10 → 3.68). At matched learning rate it shrinks the update RMS to about 0.72×, close to the $1/\sqrt2$ that uncorrelated per-iteration pieces would give.
+
+With the loop fully unrolled in training ($H=4$), Muon wins at the trained depth: 2.998 ± 0.001 against 3.007 ± 0.003, lower on every seed. Every arm, Muon and PSGD alike, collapses beyond 4 iterations in that setting (Section 5).
+
+## 1. The setup
+
+The looped model follows the recipe of Pethick ([arXiv:2611.31513](https://arxiv.org/abs/2611.31513)). A stack of $L=4$ pre-norm transformer layers (width 512, 8 heads, SwiGLU with hidden size 1536) is one operator $T_\theta$. The embedding $u$ is injected at every iteration with a Halpern-style anchor,
+
+$$
+z_0 = u,\qquad z_{k+1} = \beta\,u + (1-\beta)\,T_\theta(z_k),\qquad k=0,\dots,N-1,\qquad \beta=\tfrac12,
+$$
+
+and the readout acts on $z_N$. Training uses $N=4$, so the model has 16 layers of compute and 4 layers of parameters (13.6M body parameters, 46.4M in total with the untied embeddings). Gradients flow through the last $H$ iterations only (truncated backprop through the loop, a stop-gradient on $z_{N-H}$). The default is $H=2$.
+
+Data and schedule are the same for every run: FineWeb-Edu, sequence length 1024, 256 sequences per step (262k tokens), 5000 steps (1.31B tokens), 5% linear warm-up then cosine to zero. Embeddings and vectors use AdamW in every arm; only the optimizer for the 28 body matrices changes. A run takes about an hour on one v5p chip (0.73 s/step at $H=2$).
+
+Validation uses 512 held-out sequences. It runs at the trained depth during training and, at the end, at 1, 2, 4, 8, 16 and 32 iterations (plus 3, 5, 6, 12 and 24 for the later runs).
+
+The body optimizers:
+
+| Arm | What it is |
+|---|---|
+| Muon | Newton–Schulz polar factor of the EMA momentum, β = 0.95 ([Jordan et al.](https://kellerjordan.github.io/posts/muon/)) |
+| Muon, shape multiplier | the same, with the per-matrix lr multiplier of Hyperstition's [ANVIL II](https://github.com/KellerJordan/modded-nanogpt/pull/360) (below) |
+| Muon, Nesterov + shape multiplier | polar factor of the Nesterov momentum (0.95), same multiplier; the matched Muon of the [Echelon post](echelon-is-psgd.qmd) |
+| Sparrow | Pethick's Algorithm 1: row-normalize, polar, row-clip at $\sqrt{D/F}$ on gate/up; Muon on the rest |
+| PSGD Kron | `KronWhiten` (Li's Q0.5EQ1.5 fit), `max_skew=1`, Procrustes every fit, global RMS clip (factors below) |
+| PSGD Kron, kq recipe | Kron with the shape multiplier and QHM momentum (β = ν = 0.95, a Nesterov-form mix) |
+| PSGD Kron kq, dense | the kq recipe with `max_skew=inf`: dense ⊗ dense on every matrix |
+| PSGD Pro | psgd_torch's 2026-05 changes: relative damping $2^{-8}\lvert G\rvert$ and `procrustes_step2`; also the eformer KWNS4 port |
+
+The shape multiplier scales each matrix's learning rate by $\sqrt{\text{long}/\text{short}}$ and the down projection's by a further 2. Here that is 1 on attention, $\sqrt3\approx1.73$ on gate and up, and $2\sqrt3\approx3.46$ on down (`--body_shape_mult 1` in `lm.py`, the same factor ANVIL II applies). With `max_skew=1`, `KronWhiten` is dense ⊗ dense on the square attention matrices and dense on the 512 side, diagonal on the 1536 side of the MLP matrices.
+
+The kq PSGD arm has a Nesterov-form momentum, so Nesterov Muon with the same multiplier is its matched comparison; on the 60M-parameter standard model the two tie ([Echelon post](echelon-is-psgd.qmd) §7.2). Here Nesterov Muon beats the EMA Muon at lr 0.01 by 0.0052 ± 0.0027 (same-seed difference, three seeds). Muon's rate is interior to its grid (0.005, 0.01, 0.02). Dense kq PSGD was run at 2.5e-4 and 5e-4 only, so its grid is not bracketed from below.
+
+## 2. What PSGD can see that the others cannot
+
+Weight tying means the gradient of the body is
+
+$$
+g \;=\; \sum_{j=1}^{H} g_j,\qquad g_j = \frac{\partial \ell}{\partial \theta^{(j)}}\Big|_{\theta^{(1)}=\dots=\theta^{(H)}=\theta},
+$$
+
+where $\theta^{(j)}$ is a private copy of the weights used only at iteration $j$. Autodiff produces the $g_j$ for free: take the gradient with respect to the stacked copies instead of the shared weights. The cost is $H$ gradient-sized buffers and no extra compute.
+
+A Muon-type method is a fixed function of the summed momentum, $\Delta\theta=-\eta\,\operatorname{polar}(m)$, with no slot for other information. Methods that keep a second-moment statistic (Adam, Shampoo, SOAP, PSGD) do have one: the statistic is accumulated separately from the step, and it can be accumulated over per-iteration pieces. PSGD makes the separation explicit. Its preconditioner $P=Q^\top Q$ minimizes Li's whitening criterion
+
+$$
+\mathcal C(P) \;=\; \mathbb E\big[h^\top P h\big] + \mathbb E\big[v^\top P^{-1} v\big],
+$$
+
+where the expectation is over whatever samples $h$ the fit is given and $v$ is a standard normal probe. Setting the gradient to zero gives $P\,\mathbb E[hh^\top]\,P = I$, so $P = \mathbb E[hh^\top]^{-1/2}$.
+
+The per-iteration fit gives the fit $H$ samples per step, $h_j = H\,m_j$, and keeps the step at $-\eta\,P m$. Here $m_j$ is the momentum of piece $j$: the same linear EMA as $m$, so $\sum_j m_j = m$ exactly. With QHM momentum, each sample is the same mix of piece and piece momentum, which also sums exactly. If all pieces are equal, every sample is $m$ and nothing changes.
+
+Averaged over the $H$ samples, the fit's second moment is
+
+$$
+\frac1H\sum_{j} (H m_j)(H m_j)^\top \;=\; H\sum_j m_j m_j^\top
+\;=\; m\,m^\top \;+\; \sum_{j<k} (m_j - m_k)(m_j-m_k)^\top .
+$$
+
+This is the Lagrange identity: expand $m m^\top=\sum_{j,k} m_j m_k^\top$ and $\sum_{j<k}(m_j-m_k)(m_j-m_k)^\top = (H-1)\sum_j m_jm_j^\top - \sum_{j\ne k} m_j m_k^\top$. The same algebra holds for the per-side Grams $G G^\top$ and $G^\top G$ that a Kronecker factor fits.
+
+So the fit sees the summed gradient's second moment plus every pairwise disagreement between iterations. The fit's statistic is at least the plain one in the Loewner order. With both statistics positive definite (the averaged second moments, not a single rank-one $mm^\top$) and a dense $P$, the map $S\mapsto S^{-1/2}$ is operator-monotone decreasing, so the per-iteration $P$ is at most the plain one: the step shrinks, most along the directions where the iterations disagree. For `KronWhiten` this holds factor by factor only approximately, since the factors are fitted jointly.
+
+The hypothesis was that this is the right instinct for a loop. Where iteration 3 and iteration 4 pull against each other, a change in the shared weights changes the iteration map inconsistently along the trajectory. Updates along those directions buy loss at the trained depth by tuning the map to that exact number of steps, which should cost extrapolation. Section 4 tests it, and the answer is mostly no: PSGD extrapolates far better than Muon whether or not the fit sees the pieces, and the pieces mainly move a run along PSGD's own trade-off.
+
+Two properties hold by construction:
+
+- The step is unbiased given $P$. Without the row clip it is $P$ times the TBPTT gradient, as for plain Kron. Only the preconditioner differs.
+- Stateless methods cannot see the disagreement term. For any update that is a fixed function of the summed gradient (Muon's polar factor, Sparrow's row clip) it is identically zero.
+
+The per-iteration fit also inflates the second moment overall, so the effective step is smaller. I measured it: at lr 5e-4 on the kq recipe, the per-iteration fit's update RMS is 0.77–0.82× the summed fit's at step 500 and 0.71–0.74× at steps 2500 and 4500, nearly the same on every matrix type. Two uncorrelated pieces of equal size double the second moment, which gives $2^{-1/2}\approx 0.71$. So most of the measured effect is a uniform shrink of the step. A per-type RMS does not show whether the shrink also has a direction, and no run here compares against the summed fit at 0.72× the rate.
+
+I also tried the next step up: an iteration axis in the Kronecker product, $P = P_{\text{iter}}\otimes P_{\text{in}}\otimes P_{\text{out}}$, fitted on the unrolled gradient tensor. Projected back onto the tied weights, the step is $P_{\text{in}}\otimes P_{\text{out}}$ applied to $\sum_j c_j g_j$ with $c = P_{\text{iter}}\mathbf 1$, a learned weight per iteration. That step is biased: it is no longer $P$ times the gradient. The learned weights stayed within about 25% of 1 (final values 0.75–1.25 at $H=2$, 0.88–1.14 at $H=4$), the trained-depth loss moved by at most 0.008, and extrapolation got worse in two of three comparisons (Section 6). The unbiased fit is the version to keep.
+
+## 3. The trajectories
+
+![Validation loss at the trained depth (4 iterations) during training, $H=2$, seed 0. Right: the last 2000 steps.](../assets/images/looped_trajectories.png){fig-alt="Validation curves for PSGD Kron variants, Muon and Sparrow over 5000 steps"}
+
+The two lowest arms at the trained depth are the matched pair, and they tie over three seeds. Nesterov Muon with the shape multiplier at lr 0.01 reaches 3.0732 ± 0.0039 (seeds 3.0698, 3.0774, 3.0725). Dense kq PSGD at 2.5e-4 reaches 3.0714 ± 0.0038 (seeds 3.0696, 3.0759, 3.0689). PSGD is lower on each seed, by 0.0002, 0.0016 and 0.0036, which is within the seed spread.
+
+The unmatched pair also ties: EMA Muon with the multiplier at lr 0.01 reaches 3.079 ± 0.006, and kq PSGD with the Pro fit at 2.5e-4 reaches 3.082 ± 0.003. Sparrow's best is 3.0868 (lr 0.02).
+
+The per-iteration fit costs at the trained depth. With the row clip at lr 5e-4 it reaches 3.095 ± 0.006, which is 0.021 ± 0.009 behind the matched Muon (same-seed difference). Its best single runs are 3.0737 (dense factors, 5e-4) and 3.0862 (plain Kron, 3.5e-4).
+
+Early in training, the kq per-iteration arm with the default factors is 0.16 behind Muon at step 500, while its preconditioner is being fit. The per-iteration plain Kron at 3.5e-4 and the dense kq recipe are within 0.02 of Muon at step 500. Every curve is still falling at step 5000.
+
+## 4. Running the loop longer
+
+The point of a looped model is that the loop count is a dial at inference time. Here is what happens when it is turned.
+
+![Validation loss against the number of loop iterations at evaluation, seed 0. All models are trained at 4 (vertical line). Left, log scale: the $H=2$ arms plus two full-unroll ($H=4$) runs. Right: 4 iterations and beyond for the $H=2$ arms.](../assets/images/looped_depth.png){fig-alt="Validation loss versus evaluation loop count, showing a minimum at the trained depth and divergence beyond it for full unroll"}
+
+| Arm, $H=2$ (lr) | 4 (trained) | 8 | 16 | 32 | mean 8–32 |
+|---|---|---|---|---|---|
+| PSGD Kron, summed (7e-4), 3 seeds | 3.110 ± 0.005 | 3.15 | 3.16 | 3.28 | **3.198 ± 0.034** |
+| PSGD kq, per-iter. + row clip (5e-4), 3 seeds | 3.095 ± 0.006 | 3.21 | 3.22 | 3.32 | 3.250 ± 0.030 |
+| same + Pro fit (5e-4), 3 seeds | 3.096 ± 0.007 | 3.21 | 3.24 | 3.39 | 3.277 ± 0.030 |
+| PSGD Kron, per-iter. (7e-4), 3 seeds | 3.104 ± 0.008 | 3.28 | 3.34 | 3.41 | 3.34 ± 0.16 |
+| PSGD Kron, per-iter. (3.5e-4) | 3.086 | 3.28 | 3.34 | 3.40 | 3.34 |
+| PSGD Kron, summed (3.5e-4) | 3.083 | 3.45 | 3.43 | 3.50 | 3.46 |
+| PSGD kq dense, summed (5e-4) | 3.091 | 3.18 | 3.29 | 3.64 | 3.37 |
+| PSGD kq dense, per-iter. (5e-4) | 3.074 | 3.33 | 3.46 | 3.64 | 3.48 |
+| PSGD kq dense, summed (2.5e-4), 3 seeds | **3.071 ± 0.004** | 4.22 | 4.65 | 5.09 | 4.65 ± 0.50 |
+| PSGD kq + Pro, summed (2.5e-4), 3 seeds | 3.082 ± 0.003 | 3.81 | 4.00 | 4.11 | 3.97 ± 0.77 |
+| PSGD Pro / KWNS4 (3.5e-4) | 3.083 | 3.26 | 3.53 | 4.01 | 3.60 |
+| Sparrow (0.01) | 3.092 | 3.35 | 3.45 | 3.49 | 3.43 |
+| Sparrow (0.02) | 3.087 | 3.32 | 3.43 | 3.65 | 3.46 |
+| Muon, Nesterov + mult. (0.02) | 3.104 | 3.16 | 3.24 | 4.02 | 3.48 |
+| Muon, Nesterov + mult. (0.01), 3 seeds | 3.073 ± 0.004 | 4.06 | 5.25 | 5.63 | 4.98 ± 0.25 |
+| Muon, Nesterov + mult. (0.005) | 3.091 | 3.76 | 3.91 | 3.95 | 3.87 |
+| Muon, mult. (0.005), 3 seeds | 3.094 ± 0.004 | 3.54 | 3.56 | 3.64 | 3.58 ± 0.18 |
+| Muon, mult. (0.01), 3 seeds | 3.079 ± 0.006 | 3.60 | 4.13 | 4.86 | 4.20 ± 0.29 |
+| Muon (0.04)[^muon] | 3.127 | 6.56 | 5.04 | 5.33 | 5.64 |
+
+: "Summed" fits the preconditioner on the summed gradient; "per-iter." fits it on the per-iteration pieces. "Mult." is the ANVIL II shape multiplier. Seeded rows give the mean at 8, 16 and 32 iterations and mean ± sd of the 8–32 average.
+
+[^muon]: Muon without the multiplier at lr 0.01 and 0.02 (3.093 and 3.089 at 4 iterations) was trained without the depth evaluation.
+
+Below the trained depth the loss is large (6–32 nats at one iteration): the state has not reached the region the readout was trained on. Above it, how fast the loss climbs depends heavily on the optimizer.
+
+From 4 to 32 iterations, the matched Nesterov Muon at lr 0.01 gains 2.5, 2.6 and 2.6 nats on its three seeds, and EMA Muon gains 1.4, 2.4 and 1.6 at lr 0.01 and 0.36–0.72 at lr 0.005. Nesterov Muon at its best-extrapolating rate (0.02) gains 0.92. Summed-gradient Kron at 7e-4 gains 0.06–0.22, and the per-iteration fit with the row clip gains 0.21–0.25.
+
+At matched trained-depth loss the gap is large. The per-iteration fit and EMA Muon at lr 0.005 are both at 3.09 at 4 iterations; their 8–32 means are 3.25 ± 0.03 and 3.58 ± 0.18. Muon's extrapolation also varies more between seeds.
+
+The matched pair at the trained-depth optimum does not resolve in extrapolation. Same-seed, dense kq PSGD minus Nesterov Muon is +0.16 ± 0.89 at 8 iterations, −0.60 ± 0.78 at 16, −0.54 ± 0.54 at 32, and −0.33 ± 0.65 on the 8–32 mean. PSGD is lower on the 8–32 mean for one seed by 1.07 and higher for two by 0.01 and 0.08. Both runs are at rates tuned for the trained depth, and both extrapolate poorly.
+
+When a configuration extrapolates poorly, its extrapolation can vary a lot between seeds: summed kq + Pro at 2.5e-4 gives 4.85, 3.65 and 3.41, and dense kq at 2.5e-4 gives 5.07, 4.78 and 4.11. Single-seed differences below a few tenths are not resolvable for such runs. The configurations that extrapolate well (8–32 mean near 3.2–3.3) are also the consistent ones, with a standard deviation of about 0.03.
+
+The full evaluation grid of the seeded runs shows that the loss is not U-shaped in the loop count. Odd counts are much worse than their even neighbours:
+
+![Every evaluated loop count for three seeds of four arms: summed-gradient Kron at 7e-4, the per-iteration fit with row clip, and EMA Muon with the shape multiplier at 0.01 and 0.005. Seed 0 of each arm was evaluated at 1, 2, 4, 8, 16 and 32 only.](../assets/images/looped_seeds.png){fig-alt="Validation loss against loop count for three seeds of four arms, with spikes at 3 and 5 iterations"}
+
+At 5 iterations the per-iteration fit is at 5.1–5.8, summed Kron at 5.3–5.7, Muon at lr 0.01 at 7.2–7.6 and Muon at lr 0.005 at 4.6–4.8. At 6 iterations all four are back near the trained-depth loss (3.15–3.49). A model trained at an even depth with the $\beta=\tfrac12$ anchor behaves like a two-step cycle: it lands near the readout's region every second iteration. Beyond 6, the even counts drift up slowly for PSGD and quickly for Muon.
+
+### 4.1 The trade-off, every run at once
+
+One learning rate per arm hides the real picture, because learning rate moves runs along a trade-off: lower rates fit the trained depth better and extrapolate worse. So here is every $H=2$ run that trained normally, seeds included.
+
+![Every $H=2$ run that reached below 3.2 at the trained depth, seeds included: trained-depth loss against mean loss at 8, 16 and 32 iterations. Lower-left is better on both. Dashed: the Pareto front. Three runs above 5.45 are off the chart (Muon at 0.04, Sparrow at 0.04, Kron with Sparrow's row clip at 0.04).](../assets/images/looped_frontier.png){fig-alt="Scatter of trained-depth loss against extrapolation loss with the Pareto front"}
+
+The front has ten points, all PSGD: five summed-gradient runs and five per-iteration runs. From the trained-depth end:
+
+- dense kq, summed, 2.5e-4, seed 2 (3.069 / 4.11)
+- dense kq, per-iteration, 5e-4 (3.074 / 3.48)
+- plain Kron, summed, 3.5e-4 (3.083 / 3.46)
+- kq + Pro, summed, 2.5e-4, seed 2 (3.085 / 3.41)
+- plain Kron, per-iteration, 3.5e-4 (3.086 / 3.34)
+- three seeded per-iteration kq runs (3.090 / 3.31, 3.091 / 3.29, 3.091 / 3.23)
+- plain Kron, summed, 7e-4, seeds 1 and 2 (3.106 / 3.22, 3.109 / 3.16)
+
+Every Muon and Sparrow run with a trained-depth loss between 3.069 and 3.105 sits above the front: Sparrow by 0.12–0.20 and Muon by 0.04–1.22. The closest Muon run is one seed of EMA Muon at 0.005 (3.089 / 3.38); its three seeds average 3.58 ± 0.18.
+
+So summed-gradient Kron holds the extrapolation end of the front, the end that matters most for a looped model, and the per-iteration fit holds the middle. The ordering that survives seeds is PSGD over Muon in extrapolation at any fixed trained-depth loss. The per-iteration fit's place in the middle rests on a handful of runs within 0.01 of each other in trained-depth loss.
+
+### 4.2 Matched learning rates
+
+The cleanest comparison holds everything fixed except the fit's samples:
+
+| Recipe | lr | Trained depth: summed → per-iter. | Mean 8–32: summed → per-iter. |
+|---|---|---|---|
+| Kron | 1.75e-4 | **3.109** → 3.126 | 3.54 → 3.59 |
+| Kron | 3.5e-4 | 3.083 → 3.086 | 3.46 → **3.34** |
+| Kron, 3 seeds | 7e-4 | 3.110 ± 0.005 → 3.104 ± 0.008 | **3.20 ± 0.03** → 3.34 ± 0.16 |
+| Kron | 1.4e-3 | 3.191 → **3.159** | 3.79 → **3.60** |
+| kq | 1.25e-4 | **3.110** → 3.125 | 3.66 → **3.49** |
+| kq | 2.5e-4 | 3.085 → 3.088 | 4.11 → **3.63** |
+| kq | 5e-4 | 3.110 → 3.108 | 3.38 → **3.27** |
+| kq | 1e-3 | 3.323 → **3.160** | 3.91 → **3.68** |
+| kq | 2e-3 | 7.097 → **3.676** | both diverge |
+| kq + Pro (summed: 3 seeds) | 2.5e-4 | 3.082 ± 0.003 → 3.095 | 3.97 ± 0.77 → 4.04 |
+| kq + Pro | 5e-4 | 3.103 → 3.097 | 3.43 → **3.27** |
+| kq + Pro | 1e-3 | 3.242 → **3.154** | 4.08 → **3.50** |
+| kq dense (summed: 3 seeds) | 2.5e-4 | 3.071 ± 0.004 → 3.085 | **4.65 ± 0.50** → 5.34 |
+| kq dense | 5e-4 | 3.091 → **3.074** | **3.37** → 3.48 |
+
+Bold marks a difference of at least 0.015 at the trained depth or 0.1 in the 8–32 mean. Of the 13 rates where both fits extrapolate, the per-iteration fit has the lower 8–32 mean at 8, the higher at 4, and one is within the seed spread.
+
+The one comparison with three seeds on both sides, plain Kron at 7e-4, goes against the per-iteration fit, and so do both dense-factor rates. Its extrapolation wins are largest where the summed fit extrapolates poorly and inconsistently (kq at 2.5e-4, kq + Pro at 1e-3), which is where single seeds are least reliable.
+
+The robust effect is at high learning rates, where the per-iteration fit wins at the trained depth by a lot:
+
+- kq at 1e-3: 3.32 → 3.16
+- kq + Pro at 1e-3: 3.24 → 3.15
+- plain Kron at 1.4e-3: 3.19 → 3.16
+- kq at 2e-3: from a run that has broken down (7.10) to one that trains (3.68)
+
+That fits the identity of Section 2: the disagreement term shrinks the step where the iterations conflict, and those directions go unstable first when the rate is pushed. It is also what a smaller step would do, and the measured update RMS (about 0.72× at matched rate) says the shrink is mostly uniform. None of these runs separates the two.
+
+## 5. Full unroll
+
+With $H=4$ the gradient flows through every iteration: the "unroll everything" version, at 1.11 s/step against 0.73.
+
+| Arm, $H=4$ (lr) | 4 (trained) | 8 | 16 | 32 |
+|---|---|---|---|---|
+| Muon, mult. (0.01), 3 seeds | **2.998 ± 0.001** | 4.95 | 7.81 | 10.0 |
+| PSGD kq (5e-4) | 3.004 | 6.07 | 10.1 | 11.2 |
+| PSGD kq + Pro (2.5e-4) | 3.006 | 6.43 | 7.40 | 8.17 |
+| PSGD kq (2.5e-4), 3 seeds | 3.007 ± 0.003 | 6.05 | 8.28 | 9.47 |
+| Muon, mult. (0.02) | 3.008 | 6.32 | 12.0 | 11.8 |
+| Muon, mult. (0.005) | 3.009 | 11.7 | 8.84 | 8.45 |
+| Muon, no multiplier (0.02) | 3.016 | 13.9 | 17.9 | 15.2 |
+| PSGD Kron, per-iter. + iteration weights (3.5e-4) | 3.022 | 15.5 | 8.2 | 13.5 |
+| PSGD kq (1.25e-4) | 3.028 | 21.7 | 14.1 | 20.1 |
+| PSGD kq (1e-3) | 3.028 | 8.55 | 13.6 | 14.1 |
+| PSGD Kron, per-iter. (3.5e-4) | 3.030 | 12.9 | 6.3 | 10.9 |
+
+At the trained depth this is the best setting of all, and here Muon wins: 2.998 ± 0.001 against 3.007 ± 0.003 for PSGD's kq recipe. The same-seed difference is 0.009 ± 0.005, and Muon is lower on every seed. Both learning rates are interior to their grids (Muon at 0.005 and 0.02, kq at 1.25e-4 and 5e-4 are worse). The Muon here is the EMA one; Nesterov Muon was not run at $H=4$.
+
+It is also useless as a looped model. Every full-unroll run collapses beyond 4 iterations. Full backprop through the loop trains a map tuned to produce the right state at exactly step 4, with no reason to stay near it afterwards. The deep-equilibrium literature warned about this: unroll a fixed number of steps in training, and changing the count at inference can be much worse. Truncated backprop ($H<N$) is, among other things, a regularizer against it.
+
+## 6. What did not work
+
+| Idea | Result | Why |
+|---|---|---|
+| Learned implicit-gradient correction (fitted $M\approx(I-A^\top)^{-1}$) | worse everywhere; Muon at $H=2$: 3.153 with it, 3.089 without | the loop is expansive: $q=\lVert A^\top v\rVert/\lVert v\rVert$ is 2.7–7.4 |
+| One LRA preconditioner over the whole flattened body | 6.3–7.4 | rank $r$ over 13.6M coordinates cannot express per-matrix structure |
+| Iteration-axis Kron factor (learned $c_j$) | trained depth within 0.008; 8–32 mean worse by 0.17 and 0.83, better by 0.19 at 1.75e-4 | learned $c$ within about 25% of 1; the bias is not worth it |
+| $H=1$ | 3.36–3.39 at the best rates | too little gradient through the loop |
+| PSGD Pro fit changes | KWNS4 ties Kron (3.083); the Pro fit helps kq at the trained depth by 0.003–0.08 | small (fp32 KWNS4 3.146 vs bf16 3.161 at 7e-4; neither beats bf16 at 3.5e-4) |
+
+The implicit-gradient result is a measurement about the model, not just a failed trick. Truncated backprop is the first $H$ terms of the Neumann series $(I-A^\top)^{-1}=\sum_k (A^\top)^k$, with $A=\partial z_{k+1}/\partial z_k$ at the last iterate, near a fixed point where the per-iteration Jacobians coincide. The truncation error is proportional to $q^H$, where $q$ bounds $\lVert A^\top\rVert$ (Pethick, Prop. 4.1). The correction estimates the whole series from pairs $(v, (I-A^\top)v)$ and applies it to the adjoint at the truncation point.
+
+On the real model the fit itself reports $q$ between 2.7 and 7.4 by the end of training. Since $q$ is a lower bound on $\lVert A\rVert$, this shows $\lVert A\rVert>1$, so the truncation bound $q^H$ gives no guarantee; whether the series converges depends on the spectral radius $\rho(A)$, which I did not measure. A one-step expansion factor above 1 is consistent with the even/odd pattern of Section 4: the state need not approach a fixed point, and the trained map can settle on a two-step cycle instead.
+
+## 7. Open
+
+- Mechanism. The update RMS shows the per-iteration fit shrinks the step by about $1/\sqrt2$, almost uniformly across matrix types. A summed-fit run at 0.72× the rate, or a comparison of the two preconditioners' eigenbases, would show whether anything beyond the scale matters.
+- Rates for the matched pair. Dense kq PSGD has not been run below 2.5e-4, and its trained-depth tie with Nesterov Muon is at a rate where both extrapolate poorly.
+- Contraction. The $q>1$ measurement points at the next PSGD move: the criterion can carry a second term that penalizes the loop's Jacobian norm, so the preconditioner shrinks steps that make the map more expansive.
+
+## Reproduction
+
+Every run is `src/implementations/tpu_bench/lm.py` on one TPU v5p chip. The run JSONs are in `output/looped_runs/`. `src/implementations/exp_looped_figures.py` makes the figures and writes `assets/images/looped_results.json`, which holds every number quoted here by run tag: per-run losses at each loop count, seeded means ± sd, same-seed differences, and the update-RMS ratios. The common arguments are
+
+```bash
+python lm.py --arm adamw --lr 0.02 --d 512 --layers 4 --heads 8 --micro 64 --batch 256 \
+  --loop_n 4 --loop_h 2 --evals 10 --steps 5000 --seed 0 --eval_loops 1,2,3,4,5,6,8,12,16,24,32
+```
+
+and the seeded per-iteration PSGD arm adds
+
+```bash
+--body_arm kron --body_shape_mult 1 --bk_mom qhm --bk_mom_beta 0.95 --bk_mom_nu 0.95 \
+  --loop_fitpieces 1 --bk_rowclip 1 --lr_muon 0.0005
+```
+
+The summed-gradient Kron arm is `--body_arm kron --lr_muon 0.0007`. Other flags:
+
+- `--loop_fitpieces 1`: the per-iteration fit
+- `--loop_iterpc 1`: the iteration-axis factor
+- `--imp scalar|dense`: the implicit correction
+- `--body_arm kron_inf`: dense ⊗ dense factors
+- `--bk_rel_damping 0.00390625 --bk_proc2 1`: the PSGD Pro fit
+- `--upd_rms_steps 500,2500,4500`: log the per-matrix update RMS
+
+The Muon arms are `--body_arm muon --body_shape_mult 1 --lr_muon 0.01` (EMA) and `--body_arm ech_muon --body_shape_mult 1 --lr_muon 0.01` (Nesterov).
+
+*Credits: ANVIL II's shape multiplier is from Hyperstition; Muon is from Jordan et al.; Sparrow and the looped recipe (Halpern anchor, truncated backprop) are from Pethick*
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*

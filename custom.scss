@@ -1,0 +1,58 @@
+/*-- scss:defaults --*/
+
+// Fonts
+$font-family-sans-serif: "Rethink Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+$font-family-monospace: "DM Mono", "Fira Code", "Consolas", monospace;
+
+// Color palette
+$cream:         #e8e4df;
+$dark-navy:     #262c35;
+$deep-black:    #12151a;
+$muted-gray:    #4c5159;
+$muted-warm:    #cebebe;
+$warm-border:   #d4cfc9;
+$code-bg:       #1a1e26;
+
+// Bootstrap overrides
+$body-bg:       $cream;
+$body-color:    $dark-navy;
+$link-color:    $deep-black;
+$link-hover-color: $muted-gray;
+
+// Typography
+$font-size-base: 1.05rem;
+$line-height-base: 1.7;
+$headings-font-weight: 600;
+$headings-color: $deep-black;
+
+// Quarto grid: WIDER content columns
+$grid-body-width: 950px;
+$grid-sidebar-width: 250px;
+$content-padding-top: 1.5em;
+
+// Navbar
+$navbar-bg: $cream;
+$navbar-fg: $dark-navy;
+
+// Code — light dusty rose
+$code-color: #3a2020;
+$code-bg: #ddd5d0;
+$pre-color: #3a2020;
+$pre-bg: #ddd5d0;
+
+// Tables
+$table-bg: transparent;
+$table-border-color: $warm-border;
+$table-striped-bg: rgba($deep-black, 0.03);
+
+// Borders
+$border-color: $warm-border;
+$border-radius: 0.25rem;
+
+// TOC
+$toc-color: $muted-gray;
+$toc-active-color: $deep-black;
+
+/*-- scss:rules --*/
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Rethink+Sans:wght@400;500;600;700;800&display=swap');

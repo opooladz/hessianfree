@@ -1,0 +1,267 @@
+---
+title: "Subspace-Tracked KL-Shampoo and PSGD"
+author: "HessianFree"
+date: "2026-12-19"
+description: "A recent paper tracks the eigenbases of coupled KL-Shampoo online, densely and in a low-rank variant (SpikeFlat-KL). Both sit inside the PSGD family: the coupled fixed point is Kronecker mode whitening, and identity-plus-low-rank whiteners are Li's low-rank group. I port both, test how they track a moving gradient distribution and gradient spikes, and compare them with Kronecker PSGD at 60M parameters."
+categories: ["Shampoo & SOAP", "Theory", "Benchmarks"]
+image: "../assets/images/kl_tracking_sweeps.png"
+image-alt: "Final validation loss against learning rate and preconditioner update rate for PSGD, coupled KL-Shampoo and SpikeFlat-KL"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026klsubspace"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+**TL;DR.** [*Online Subspace Tracking for Kronecker Preconditioners*](https://arxiv.org/abs/2612.27616) (Smith, 2026; [code](https://github.com/ethansmith2000/TurboSOAP)) asks how much of a Kronecker preconditioner's eigenbasis needs updating at each refresh, and what must happen to the optimizer's moments when the basis moves. The answer depends on where the moments live. SOAP keeps them in the rotated basis, so a partial or low-rank basis update must transport them, and low-rank tracking on both axes degrades. Coupled KL-Shampoo keeps them in parameter coordinates and uses the basis only to build whiteners. Nothing is transported, and low-rank tracking works: SpikeFlat-KL keeps 69–75% of coupled KL-Shampoo's gain over AdamW at 417M while storing less optimizer state than BF16 AdamW. Coupled KL-Shampoo also gives the paper's lowest held-out loss at 124M and 417M. This post looks at the paper's two KL methods, coupled KL-Shampoo and SpikeFlat-KL, from the PSGD side.
+
+- **Theory.** Both KL methods fall within the PSGD family:
+  - The coupled fixed point is Kronecker mode whitening, which this blog has already identified as a PSGD fixed point ([KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd)).
+  - SpikeFlat-KL's whitener is exactly Li's low-rank-approximation (LRA) preconditioner as published in 2022, $Q=\rho(I+UV^\top)$. Its Kronecker-factored form was released as `KronLRA` in February 2025.
+  - One-sided coupled KL (dense on the narrow side, identity on the wide side) is Li's 2018 diagonal-⊗-dense Kronecker preconditioner, with the sides allocated by psgd_torch's `max_skew=1` rule (2024). A table in §2 lists the first PSGD form of each structure.
+  - PSGD covers the paper's whole memory axis. The choice of Lie group sets the state, from 1.00 floats per parameter (diagonal ⊗ diagonal) through low-rank Kronecker factors at any rank to dense (§6).
+  - PSGD shares the paper's two mechanisms: it keeps its momentum in parameter coordinates, so nothing is transported, and its low-rank group is multiplicative, acting on every direction (§2).
+  - The paper's contributions are the tracking machinery and the memory frontier it opens. ProcrustesSOAP is SOAP-specific and outside this post.
+- **The paper's other questions (§6).**
+  - *Memory:* dense PSGD (with the eigenbasis clip) and coupled KL-Shampoo store exactly the same state, and PSGD is ahead. PSGD at `max_skew=1` without the eigenbasis clip stores 20% *less* than SpikeFlat-KL and is lower on every seed (three-seed mean 2.9134 against 2.9180).
+  - *SpikeFlat's whitener:* once its subspace is fixed, it is exactly the optimum of Li's criterion on its family. SpikeFlat-KL and PSGD can differ only in which subspace they pick.
+  - *One-sided:* the paper's narrow-axis result is PSGD's `max_skew=1`, and the criterion gives its cost in closed form.
+  - *Recipe and scale:* theory predicts which knobs matter, but not the 124M/417M ranking.
+- **Ports.** I ported both KL methods line by line from the reference code to JAX, BF16 storage included. Run in float32, they match the reference to 3e-6–4e-6 after 40 steps.
+- **Tracking.** On a synthetic Kronecker stream:
+  - When the distribution holds still, coupled KL-Shampoo's running average gives the most accurate whitening.
+  - Once the eigenbases rotate, PSGD's per-step fit is better.
+  - Gradient spikes perturb every method. The KL estimators recover from a rank-1 spike in 5 to 80 steps; coupled KL-Shampoo takes longer after a scale spike. When the distribution is also moving, PSGD's default fit stalls after a spike; a smaller betaL (0.5) fixes that.
+- **60M benchmark.** I swept learning rates and preconditioner update rates for every method under one shared schedule. At each method's best learning rate, Kronecker PSGD finishes ahead on every seed after 5k steps: 2.9040 ± 0.0021, against 2.9105 ± 0.0022 for coupled KL-Shampoo and 2.9180 ± 0.0010 for SpikeFlat-KL.
+
+## 1. The methods
+
+**Coupled KL-Shampoo** is Lin et al.'s KL-Shampoo ([ICLR 2026](https://arxiv.org/abs/2509.03378)). For an $m\times n$ gradient $G$, it keeps Kronecker factors accumulated from gradients already whitened on the opposite side:
+
+$$
+C_L \leftarrow \beta C_L + (1-\beta)\,G P_R G^\top/n,\qquad C_R \leftarrow \beta C_R + (1-\beta)\,G^\top P_L G/m,
+$$
+
+and applies $P_L = C_L^{-1/2}$, $P_R = C_R^{-1/2}$ to the momentum. Both factors are dense. The paper's version stores the momentum in parameter coordinates, so a basis change transports nothing, and caps each matrix's update at unit RMS. It refreshes the eigenbases every 5 steps with one warm-started orthogonalization step from the previous basis. The factors are stored in FP32, the bases and momentum in BF16.
+
+**SpikeFlat-KL** replaces each dense whitener with $P = \tau I + Q_o\operatorname{diag}(w)Q_o^\top$: a tracked rank-$r$ subspace with orthonormal basis $Q_o$ and exact gains $w$ on it, and one flat gain $\tau$ on the rest. The paper runs $r \in \{192, 384\}$ at 124M and $\{256, 384\}$ at 417M. The reference code's default, which my runs use, is $r = \min(d/4, 256)$ for an axis of width $d$: 128 and 256 on this model's 512- and 1536-wide axes. The flat gain is estimated from a sketch and the trace. An Adafactor-style row/column second-moment sandwich is applied around the whitener.
+
+**One-sided coupled KL** sets $P = I$ on the $d_{ff}$ axis of the MLP matrices and keeps both coupled factors on the attention projections, which are square.
+
+Below, "the KL methods" means coupled KL-Shampoo and SpikeFlat-KL.
+
+## 2. Where they sit in PSGD
+
+At a fixed point of the coupled recursion,
+
+$$
+P_L\,\mathbb E[G P_R G^\top]\,P_L \propto I,\qquad P_R\,\mathbb E[G^\top P_L G]\,P_R \propto I,
+$$
+
+which is Kronecker *mode whitening*. The [KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd) shows that this is the fixed point of Kronecker PSGD fitted with the QEQ/QUAD charts. When the gradient covariance is exactly Kronecker, it also coincides with the minimiser of Li's criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$ over the Kronecker family. Coupled KL-Shampoo is therefore a second estimator of a PSGD target: it keeps a running average of the factor statistics and refreshes an eigendecomposition every few steps. PSGD instead fits the factors by a gradient step on their Lie group at every iteration.
+
+SpikeFlat-KL's whitener is exactly Li's low-rank-approximation (LRA) preconditioner in the form first published ([Li, 2022](https://arxiv.org/abs/2211.04422)): $P = Q^\top Q$ with $Q = \rho(I+UV^\top)$. Take $\rho=\sqrt\tau$, $U = Q_o$ (SpikeFlat's orthonormal basis) and $V = Q_o\operatorname{diag}(s)$ with $s_i = \sqrt{1+w_i/\tau}-1$. Then $Q$ is symmetric and
+$$
+Q^\top Q = \tau\,\big(I + Q_o\operatorname{diag}(2s+s^2)\,Q_o^\top\big) = \tau I + Q_o\operatorname{diag}(w)\,Q_o^\top .
+$$
+So every SpikeFlat whitener is one of Li's, at the same rank. Li's own implementation had already widened the scalar $\rho$ to a diagonal, $Q=(I+UV^\top)\operatorname{diag}(d)$ (in [psgd_torch](https://github.com/lixilinx/psgd_torch) since August 2022, and in [Pooladzandi & Li, 2024](https://arxiv.org/abs/2402.04553)), which gives the tail one gain per coordinate instead of a single flat $\tau$. The [Echelon post](echelon-is-psgd.qmd) makes the same identification for Echelon's head–tail update. SpikeFlat-KL fits the whitener from a sketched running covariance; PSGD fits $U$, $V$ and $d$ by Lie-group gradient steps on the same criterion.
+
+The paper's other low-memory structure, dense on the narrow side and identity on the wide one, is also in PSGD. For readers coming from PSGD, each structure the paper uses has a corresponding, earlier PSGD form:
+
+| Structure | First PSGD form | Its exact form | The paper's form | Relation |
+|---|---|---|---|---|
+| Kronecker-factored preconditioner | [Li, 2015](https://arxiv.org/abs/1512.04202) | $P=Q^\top Q$, $Q=Q_2\otimes Q_1$ | coupled KL-Shampoo, $P_L\otimes P_R$ | same family; the coupled fixed point is a PSGD fixed point (above) |
+| Identity plus low rank, scalar gain | [Li, 2022](https://arxiv.org/abs/2211.04422) | $Q=\rho(I+UV^\top)$ | SpikeFlat side: $\tau I+Q_o\operatorname{diag}(w)Q_o^\top$ | identical (construction above) |
+| Identity plus low rank, diagonal gain | [psgd_torch](https://github.com/lixilinx/psgd_torch), Aug 2022; [Pooladzandi & Li, 2024](https://arxiv.org/abs/2402.04553) | $Q=(I+UV^\top)\operatorname{diag}(d)$ | none | contains the row above ($d=\rho\mathbf 1$) |
+| Low rank on every Kronecker factor | [KronLRA](https://github.com/opooladz/psgd_kron_lra), Feb 2025 | $Q=\bigotimes_k (I+U_kV_k^\top)\operatorname{diag}(d_k)$ | SpikeFlat-KL, low rank on both axes | same structure |
+| Diagonal on one side, dense on the other | [Li, 2018](https://arxiv.org/abs/1809.10232) ("scaling-and-whitening") | $Q=Q_2\otimes Q_1$, $Q_1$ diagonal, $Q_2$ triangular | one-sided coupled KL: $P=I$ on the $d_{ff}$ axis | $I$ is the diagonal with $d=\mathbf 1$ |
+| Diagonal on the long side of each rectangular matrix, dense on square ones | [psgd_torch](https://github.com/lixilinx/psgd_torch) `preconditioner_max_skew`, Jul 2024 | a side is diagonal when it is more than `max_skew` times the other | one-sided coupled KL: MLP $d_{ff}$ axis $I$, attention both dense | same allocation at `max_skew=1` |
+
+The paper cites PSGD via Li (2015); the related forms above (the LRA group, the Kronecker forms with a diagonal side, and `max_skew`) are listed here for reference.
+
+The paper attributes the success of low rank in coupled KL-Shampoo, and its failure in SOAP, to two properties. First, the KL whitener is *multiplicative*: identity plus a low-rank correction, acting on every direction, whereas low-rank SOAP applies SOAP's update to a small core and plain Adam to the rest. Second, its moments live in parameter coordinates, so the basis can move without transport. PSGD has both properties by construction. Its low-rank group $(I+UV^\top)\operatorname{diag}(d)$ is multiplicative in the same sense, and PSGD has always applied its preconditioner to momentum stored in parameter coordinates, so it never transports moments. From the PSGD side the paper's interpretation is the expected one. The paper presents it as an interpretation, since the two constructions also differ in other ways.
+
+**Conditioning.** The paper's related-work section says that PSGD's whitening factors have conditioning that "grows with that of the curvature", while an orthonormal basis keeps $\kappa(Q)=1$ at the cost of periodic orthonormalization. A whitener of a covariance with condition number $\kappa$ has condition number $\sqrt\kappa$ in any representation. An eigenbasis-plus-eigenvalues form keeps the basis perfectly conditioned and carries the $\sqrt\kappa$ in the eigenvalues; PSGD's triangular factor carries it in $Q$. At the same fixed point the two preconditioners are the same matrix, so the choice affects cost and numerics in a given precision, not the target.
+
+## 3. Ports
+
+Both methods are ported from the reference PyTorch (`train_fineweb.py`, `spikeflat_kl.py`) to JAX in `jsfkl.py`. The port follows the reference exactly, so the benchmark measures the published methods. It keeps:
+
+- BF16 rounding wherever the reference stores BF16;
+- the reference's shifted Cholesky-QR, block Gram–Schmidt refresh and Householder fallback;
+- the reference's cold start, warmup refresh cadence and RMS cap.
+
+| Check (40 steps, 2 matrices 64×128) | max \|ΔW\| (the weights themselves move ≈ 1.15) |
+|---|---|
+| SpikeFlat-KL, float32 on both sides | 2.8e-6 |
+| coupled KL-Shampoo, float32, shared cold-start basis | 4.0e-6 |
+| BF16 on both sides (as shipped) | trajectories drift apart through rounding: 3% (SpikeFlat-KL) and 14% (coupled KL-Shampoo) relative by step 40 |
+
+Coupled KL-Shampoo needs a shared cold-start basis because its identity-plus-gradient start has a repeated eigenvalue, and inside that eigenspace PyTorch and JAX return different eigenvectors.
+
+## 4. Tracking a moving distribution
+
+The synthetic stream is $G_t = A_t^{1/2}Z_tB_t^{1/2}$, where $Z_t$ is i.i.d. Gaussian, $128\times384$, and the factors have power-law spectra. Both eigenbases rotate by $\omega$ radians per step. The covariance is exactly Kronecker, so all methods share one target, and every method sees the same single gradient per step. To score a method's current factors on the current distribution, let $L$ be its left whitener, $M = LAL$, $\bar m$ the mean of $M$'s diagonal and $d$ the side's dimension (and likewise with $B$ on the right). The error is $\lVert M/\bar m - I\rVert_F/\sqrt d$, averaged over the two sides and over 1000 steps after a 500-step burn-in. Lower is better:
+
+| Method | ω = 0 | 0.003 | 0.01 | 0.03 |
+|---|---|---|---|---|
+| SpikeFlat-KL, as shipped | 0.861 | 0.860 | 0.937 | 1.050 |
+| coupled KL-Shampoo, as shipped (refresh 5) | **0.161** | **0.209** | 0.338 | 0.605 |
+| same code, refreshed every step | 0.178 | 0.215 | 0.322 | 0.531 |
+| PSGD Kron (Q0.5EQ1.5), lr_p 0.1 | 0.234 | 0.238 | **0.272** | **0.433** |
+
+- **The running average has the lower noise floor** when nothing moves.
+- **PSGD's fit follows the rotation better** once ω ≥ 0.01.
+- **SpikeFlat-KL's ≈ 0.86 is a capacity floor, not lag.** By design, three quarters of each side share one gain, which trades accuracy for memory. Its sandwich is scored here with ε set to zero.
+
+**Spikes.** Every 100 steps, either the whole gradient is scaled by 20 or a rank-1 outlier with 20× the gradient's norm is added. The table gives the mean error, with the worst single step in parentheses:
+
+| Method | ×20, still | rank-1, still | rank-1, ω = 0.01 |
+|---|---|---|---|
+| SpikeFlat-KL | 0.92 (1.06) | 1.50 (3.22) | 1.57 (3.11) |
+| coupled KL-Shampoo | 0.50 (0.70) | 0.46 (3.43) | 0.57 (3.00) |
+| PSGD, lr_p 0.1, betaL 0.9 (default) | **0.22** (0.25) | **0.22** (0.23) | 2.14 (2.54) |
+| PSGD, lr_p 0.1, betaL 0.5 | 0.24 | 0.24 | **0.33** |
+
+**How the KL estimators respond.** One spiked sample dominates their 20-step factor average. Eighty steps after a scale spike, coupled KL-Shampoo is still at twice its clean error. After a rank-1 spike it recovers in 5 to 40 steps, and SpikeFlat-KL in about 80.
+
+**How PSGD's default responds.** Its fit divides the step by a running bound on the gradient's size. A spike raises that bound, which decays by only 0.9 per step (betaL), so the fit is effectively frozen for about 50 steps. With the distribution moving, the next spike arrives before the fit catches up. Lowering betaL to 0.5 removes the freeze and costs nothing on clean streams. On a still, clean stream coupled KL-Shampoo still has the lower floor (0.16 against 0.24).
+
+At 60M, betaL 0.5 does not help (2.9051 against 2.9026 on seed 0), so the language model does not appear to be in the spike-plus-drift regime. The 60M runs below keep the default.
+
+## 5. 60M benchmark
+
+The testbed is the [What to Run](what-to-run.qmd) decoder: 60M parameters, FineWeb-Edu, 262k tokens per step, 5k steps, one TPU v5p chip per run. Every method uses the same schedule (5% warmup, cosine to zero, no gradient clipping) and the same AdamW for non-matrix parameters; only the hidden matrices change optimizer. The paper's own recipe clips the gradient norm at 1.0 and decays to 0.1× the peak. I did not run it, so that every method in this comparison shares one schedule. Weight decay is 0.3 for all three methods. On this model 0.3 also suits the KL methods better than the paper's 0.1 (2.9097 against 2.9204 for coupled KL-Shampoo at lr 0.004). Spreads are sample standard deviations over three seeds.
+
+![Left: final loss against learning rate (seed 0; open diamonds are three-seed means). Right: final loss against each method's preconditioner update rate as a multiple of its default (KL methods: 1−cov_beta over 0.05; PSGD: lr_p over 0.5).](../assets/images/kl_tracking_sweeps.png)
+
+| Method | lr | seed 0 | seed 1 | seed 2 | mean ± std |
+|---|---|---|---|---|---|
+| PSGD Kron (Q0.5EQ1.5 + eigenbasis clip) | 0.006 | 2.9016 | 2.9049 | 2.9056 | **2.9040 ± 0.0021** |
+| PSGD Kron (Q0.5EQ1.5 + eigenbasis clip) | 0.004 | 2.9026 | 2.9055 | 2.9093 | 2.9058 ± 0.0034 |
+| coupled KL-Shampoo | 0.008 | 2.9080 | 2.9121 | 2.9113 | 2.9105 ± 0.0022 |
+| SpikeFlat-KL | 0.008 | 2.9169 | 2.9186 | 2.9186 | 2.9180 ± 0.0010 |
+
+Paired by seed at each method's best learning rate (PSGD 0.006, both KL methods 0.008), PSGD leads coupled KL-Shampoo by 0.0064, 0.0072 and 0.0057 (mean 0.0064 ± 0.0008) and SpikeFlat-KL by 0.0153, 0.0137 and 0.0130 (mean 0.0140 ± 0.0012). At PSGD's lr 0.004 the leads are smaller but still positive on every seed: 0.0054, 0.0066, 0.0020 against coupled KL-Shampoo and 0.0143, 0.0131, 0.0093 against SpikeFlat-KL.
+
+**Sweeps on seed 0:**
+- **Learning rate:**
+  - coupled KL-Shampoo: 2.9229 at 0.002, 2.9097 at 0.004, 2.9080 at 0.008, 2.9206 at 0.016;
+  - SpikeFlat-KL: 2.9307, 2.9175, 2.9169, 2.9353 at the same rates;
+  - PSGD: 2.9132 at 0.002, 2.9026 at 0.004, 2.9016 at 0.006, 2.9026 at 0.008.
+- **Preconditioner rate:**
+  - KL methods, `cov_beta` 0.6 / 0.8 / 0.9 / 0.95 (default) / 0.99 / 0.999: coupled KL-Shampoo – / 2.9106 / 2.9112 / 2.9080 / 2.9105 / 2.9227; SpikeFlat-KL 2.9230 / 2.9187 / 2.9154 / 2.9169 / 2.9190 / 2.9224.
+  - PSGD (at lr 0.004), lr_p 0.1 / 0.25 / 0.5 (default) / 1.0: 2.9118 / 2.9049 / 2.9026 / 2.9077. This covers the usual range of Li's normalised preconditioner step.
+- **Coupled KL-Shampoo refresh interval:** every step 2.9071, every 5 (default) 2.9080, every 20 2.9573.
+
+Every sweep is bracketed, and each method's defaults sit at or next to its optimum. SpikeFlat-KL gains 0.0015 from `cov_beta` 0.9, and PSGD's default lr_p of 0.5 is its best. The best single change for coupled KL-Shampoo is refreshing every step (2.9071).
+
+## 6. The paper's other questions, from the PSGD side
+
+The benchmark above measures loss at 60M. The paper also asks about memory, one-sided preconditioning, its training recipe and scale. Each gets a first answer from theory below; for memory, the matched-memory runs are added as well. The checks below are in [`verify_kl_tracking_theory.py`](../src/implementations/verify_kl_tracking_theory.py).
+
+### Memory
+
+**PSGD spans the whole memory axis.** PSGD is defined on any matrix Lie group ([Li, 2015](https://arxiv.org/abs/1512.04202); [2018](https://arxiv.org/abs/1809.10232); [2022](https://arxiv.org/abs/2211.04422); [Pooladzandi & Li, 2024](https://arxiv.org/abs/2402.04553)). The group sets the memory; the criterion and fitting rule stay the same. The identity-plus-low-rank whitener at the centre of the paper's memory result is Li's LRA group, published in 2022 with its gradient-whitening fit (§2). On each side of a Kronecker product, its rank is a continuous dial between a diagonal factor and a dense one. The Kronecker product of LRA factors also has a PSGD implementation: I released it as a PyTorch optimizer, `KronLRA` (Li's $(I+UV^\top)\operatorname{diag}(d)$ on every Kronecker factor, diagonal past a size cap), in February 2025 ([psgd_kron_lra](https://github.com/opooladz/psgd_kron_lra)). Optimizer state per hidden-matrix parameter on this model, momentum included:
+
+| PSGD group | State / parameter | Paper's counterpart |
+|---|---|---|
+| diagonal ⊗ diagonal (Li's scaling group; LRA rank 0 on both sides) | 1.00 | Adafactor-style row/column sandwich |
+| Kronecker of LRA factors, rank 8 / 32 / 64 / 128 / 256 per side | 1.05 / 1.20 / 1.39 / 1.77 / 2.54 | SpikeFlat-KL (2.31 at its ranks) |
+| dense on the narrow side, diagonal elsewhere | 1.54 | one-sided coupled KL |
+| `max_skew=1` (dense on square and narrow sides) | 1.85 | one-sided coupled KL on rectangular matrices |
+| elementwise diagonal | 2.00 | AdamW |
+| XMat (diagonal + anti-diagonal) | 3.00 | – |
+| dense ⊗ dense | 3.92 | coupled KL-Shampoo (6.85) |
+
+Every point on the paper's state-versus-loss plot has a PSGD group at or below its memory. That leaves an empirical question: at equal memory, does PSGD's fit on a group beat the paper's estimator on the same group? The next table answers it. PSGD at `max_skew=1` without the clip stores less than SpikeFlat-KL and finishes lower on every seed.
+
+**Counting state.** The table gives optimizer state per hidden-matrix parameter on this model (eight layers, each with four 512×512 and three 512×1536 matrices). It counts each method's algorithmic minimum at one precision, so the paper's BF16 choices would scale every row alike. Losses are three-seed means at 5k steps.
+
+| Method | State / parameter | Loss |
+|---|---|---|
+| AdamW | 2.00 | – |
+| coupled KL-Shampoo (statistic + basis per side) | 6.85 | 2.9105 |
+| PSGD dense, eigenbasis clip | 6.85 | **2.9040** |
+| PSGD dense, no clip | 3.92 | – |
+| SpikeFlat-KL, code-default ranks | 2.31 | 2.9180 |
+| PSGD `max_skew=1`, eigenbasis clip | 2.70 | 2.9053 |
+| PSGD `max_skew=1`, no clip | 1.85 | **2.9134** |
+
+Three comparisons in this table are at matched or lower memory:
+
+- **Dense against dense, equal state.** Coupled KL-Shampoo needs the statistic and its eigenbasis on each side. Dense PSGD fits the whitener directly and keeps no statistic, so it needs only its factor $Q$; the eigenbasis clip adds one rotation per side. The two counts are then identical, and PSGD is ahead by 0.0064. The reference code also stores each inverse root, which takes coupled KL-Shampoo to 9.77.
+- **Below SpikeFlat's memory.** PSGD at `max_skew=1` without the clip stores 1.85 floats per parameter, 20% less than SpikeFlat-KL's 2.31, and finishes lower on every seed:
+
+  | Seed | PSGD `max_skew=1`, no clip (1.85) | SpikeFlat-KL (2.31) |
+  |---|---|---|
+  | 0 | 2.9103 | 2.9169 |
+  | 1 | 2.9148 | 2.9186 |
+  | 2 | 2.9152 | 2.9186 |
+  | mean | **2.9134** | 2.9180 |
+
+  It uses the same learning-rate schedule as every other run, at peak lr 0.004. Without the clip the stable range is narrower: at 0.005 and 0.006, one seed in three diverged near the schedule's peak. The eigenbasis clip prevents this. Seed 0 scored 2.9103 to 2.9106 across 0.004–0.006, so the result does not depend on a lucky lr.
+- **Low-memory against low-memory, with the clip.** PSGD at `max_skew=1` with the clip stores 17% more than SpikeFlat-KL and finishes 0.013 lower.
+
+At this width SpikeFlat-KL's ranks are a quarter of each axis (128 of 512; the cap, 256, of 1536), so it stores slightly more than AdamW here. At the paper's widths it stores less, as the paper reports.
+
+![Optimizer state per hidden-matrix parameter against final loss (three-seed mean ± std, 60M, 5k steps, one shared learning-rate schedule). Every PSGD point lies below the KL point at the same or larger state; the least-state PSGD configuration beats SpikeFlat-KL.](../assets/images/kl_memory_frontier.png)
+
+**Once the head is chosen, SpikeFlat's whitener is the criterion's optimum on its family.** Take $P=\tau I + Q_o\operatorname{diag}(w)Q_o^\top$ with $Q_o$ spanning $r$ eigenvectors of a covariance $C$ with eigenvalues $\lambda_i$. Call these $r$ directions the head and the rest the tail. Li's criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$ separates over eigen-directions:
+
+- on the head, the optimum is $w_i+\tau=\lambda_i^{-1/2}$;
+- on the tail, the single gain is optimal at $\tau=(\bar\lambda_{\text{tail}})^{-1/2}$, the inverse root of the mean tail eigenvalue.
+
+These are SpikeFlat-KL's gains, with the flat gain computed from the trace exactly as the paper does (numerical check: agreement to 1e-13). Once the subspace is fixed, the paper's construction and PSGD's criterion pick the same whitener.
+
+**The head is where they can differ.** At that optimum the criterion's value is $2\sum_{\text{head}}\sqrt{\lambda_i} + 2\sqrt{(d-r)\sum_{\text{tail}}\lambda_i}$. By Cauchy–Schwarz the tail term exceeds full whitening's $2\sum_{\text{tail}}\sqrt{\lambda_i}$ by an amount that measures how uneven the tail is. So the best head is the set of eigenvalues whose removal leaves the flattest tail, which need not be the largest ones:
+
+- on a power-law spectrum the best head is the top $r$;
+- on a spectrum with two spikes and a near-null cluster, the criterion puts the spikes *and* the near-null directions in the head (25.55 against 26.97 for the top-$r$ head).
+
+PSGD's low-rank group fits $U$, $V$ and $d$ by gradient steps on the criterion, so it chooses its head this way. SpikeFlat-KL tracks the top-$r$ subspace. Gradient spectra are heavy at the top, so the two should rarely differ.
+
+### One-sided preconditioning
+
+The paper finds that one-sided coupled KL, on the narrow axis only, comes within 0.005 of coupled KL-Shampoo with 2.5× fewer bytes. PSGD shows the same at `max_skew=1` (dense on the narrow side, diagonal on the long side): 2.9053 against 2.9040 for dense PSGD ([Dimuon post](dimuon-is-psgd.qmd), §3).
+
+The criterion gives the cost of dropping a side. Fix the narrow side and let $B$ be the long side's statistic. The optimal dense long-side factor reaches $2\operatorname{tr}B^{1/2}$ and the optimal diagonal one reaches $2\sum_j\sqrt{B_{jj}}$. Because the square root is concave, the diagonal value is never the smaller, and the gap is zero exactly when $B$ is diagonal. The one-sided result therefore says that on these models the long axis's correlations, seen through the narrow whitener, are weak. That is a property of the gradients, and both methods detect it the same way.
+
+### The paper's recipe
+
+The paper clips the gradient norm at 1.0, decays to 0.1× the peak learning rate and uses weight decay 0.1.
+
+- **Clipping.** Both preconditioners are scale-free: a whitener scales as $C^{-1/2}$, so once $P$ has adapted, $Pg$ is unchanged when $g$ is scaled. Clipping therefore changes either method's step only in the few steps after a spike. Both methods already cap the update's RMS, which does the job gradient clipping does for SGD or Adam.
+- **Schedule floor.** Decaying to 0.1× the peak instead of to zero applies to every method alike, so it should move them all together.
+- **Weight decay.** Measured at 60M, 0.3 suits the KL methods better than 0.1 (§5).
+
+### Scale
+
+- **Memory gap.** At a fixed aspect ratio, a dense Kronecker factor costs the same fraction of a matrix at any width ($m^2/mn$). A rank-capped factor costs $r(m+n)/mn$, which falls as width grows. SpikeFlat-KL's memory advantage over dense methods therefore grows with scale. PSGD's low-rank group stores $2rd$ numbers per side, against $(2r+32)d$ for SpikeFlat-KL's basis and sketch, so it has the same advantage.
+- **Estimator accuracy.** §4 shows that the running average has the lower noise floor when the eigenbases move slowly, and that PSGD's fit is better when they move fast. Longer runs and larger models at lower learning rates drift more slowly per step, which favours the running average. PSGD's counterpart is its preconditioner step size, which sets its averaging window ($\text{lr}_p$ plays the role of $1-\beta$). The theory therefore predicts which knob matters at scale, not which method wins; the 124M/417M ranking remains open.
+
+### SOAP
+
+SOAP's preconditioner, a diagonal in the Kronecker eigenbasis, is a PSGD target ([SOAP and QEQ](soap-qeq-comparison.qmd)). Its transport problem comes from storing the second moment in the coordinates of a moving frame. PSGD fits the preconditioner directly and keeps its momentum in parameter coordinates, so it never has the problem that ProcrustesSOAP solves. Whether partial refresh, Procrustes alignment or low-rank SOAP work well is a question about SOAP, which this post leaves to the paper.
+
+## 7. Where the evidence stops
+
+- **Memory.** The matched- and lower-memory comparisons in §6 are at one width with float32 state; the paper's BF16 storage is untested. Without the eigenbasis clip, PSGD's stable lr range is narrower (one seed in three diverged at lr 0.005 and 0.006).
+- **Scale.** One model size (60M), one horizon (5k steps), one dataset. The paper reports 124M and 417M runs and a 915M width test, which I have not run, and its ranking there may differ.
+- **Seeds.** Three seeds at each method's chosen setting; the sweeps are single-seed.
+- **Tuning effort.** PSGD's configuration (the fit chart, the eigenbasis clip) comes from much more tuning across this series than the KL methods get here. Their defaults sit near the optimum in every sweep I ran, but comparable tuning could narrow the gap.
+- **Step time.** No claim: neither method's kernels are tuned in this harness.
+- **Spikes.** The synthetic spike and drift tests are a mechanism check, not a model of real gradients.
+
+## Reproducing
+
+The ports (`jsfkl.py`) and the staleness and spike experiment (`exp_sfkl_staleness.py`) live in the series' TPU harness. Their results are [`sfkl_staleness.json`](../assets/images/sfkl_staleness.json), [`sfkl_spikes.json`](../assets/images/sfkl_spikes.json) and [`sfkl_psgd_tune.json`](../assets/images/sfkl_psgd_tune.json). The 60M runs use `--body_arm ckls` / `--body_arm sfkl` in the series harness, with `--sf_cov_beta` and `--kl_refresh` for the preconditioner knobs. The §6 checks and state counts are in [`verify_kl_tracking_theory.py`](../src/implementations/verify_kl_tracking_theory.py). The sweep data and figure script are [`kl_tracking_sweeps.json`](../assets/images/kl_tracking_sweeps.json) and [`plot_kl_tracking_sweeps.py`](../src/implementations/plot_kl_tracking_sweeps.py); the state-versus-loss figure's data and script are [`kl_memory_frontier.json`](../assets/images/kl_memory_frontier.json) and [`plot_kl_memory_frontier.py`](../src/implementations/plot_kl_memory_frontier.py).
+
+Prior work. KL-Shampoo is Lin, Lowe, Dangel, Eschenhagen, Xu and Grosse (ICLR 2026). The basis tracking, ProcrustesSOAP and SpikeFlat-KL are from [*Online Subspace Tracking for Kronecker Preconditioners*](https://arxiv.org/abs/2612.27616) (Smith, 2026). The whitening criterion, Kronecker PSGD and the low-rank preconditioner group are Xi-Lin Li's (2015, 2018, 2022).

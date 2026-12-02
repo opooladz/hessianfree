@@ -1,0 +1,345 @@
+{
+ "D1 forward-KL argmin = flip-flop (KL-Shampoo Claim 2)": {
+  "ok": true,
+  "msg": "Claim-2 residuals 1.2e-15/2.9e-16; L-BFGS argmin vs flip-flop AIRM distance 4.7e-08 (non-Kron C, 4\u00d76)"
+ },
+ "D2 forward-KL point = psgd.py mode-whitening fixed point (any C)": {
+  "ok": true,
+  "msg": "\u2016E[YY\u1d40]/n\u2212I\u2016=7.3e-15, \u2016E[Y\u1d40Y]/m\u2212I\u2016=4.3e-15; full residual \u2016PCP\u2212I\u2016/\u221aN=1.007 (\u22600: C not Kron)"
+ },
+ "D3 Li's Kron argmin: stationarity P_a E[G P_b G\u1d40]P_a = tr(P_b\u207b\u00b9)I, \u2260 forward-KL point": {
+  "ok": true,
+  "msg": "stationarity residual 1.2e-08; rel. Frobenius gap to forward-KL point 7.2% (4\u00d76); 3\u00d74 rank-one perturbations, 20 draws: median 20.0%, max 27.9%; Li excess at own argmin 16.4472 vs at KL point (best scale) 17.5986"
+ },
+ "D3_gaps_3x4": [
+  0.16421821617337948,
+  0.18500435614409702,
+  0.20275919156522232,
+  0.27860129719481735,
+  0.22894844854042487,
+  0.26113170543087766,
+  0.14167694454470106,
+  0.1869087762152385,
+  0.24246501652988123,
+  0.23495205705794553,
+  0.21885054873132717,
+  0.08223844042067104,
+  0.17733841444934328,
+  0.19809329489657204,
+  0.27574993116597635,
+  0.14097889400307037,
+  0.241496889664737,
+  0.17689746902454748,
+  0.2036312389093171,
+  0.09897198416348887
+ ],
+ "D4 shipped psgd.py: QEQ-family \u2192 forward-KL point, EQ \u2192 Li's point": {
+  "ok": true,
+  "msg": "targets 19.6% apart; QEQ: to KL 1.6%, to Li 18.5%; QUAD: to KL 1.6%, to Li 18.5%; Q0.5EQ1.5: to KL 1.5%, to Li 18.6%; QEP: to KL 3.0%, to Li 21.8%; EQ: to KL 19.2%, to Li 1.0%"
+ },
+ "D4_rows": {
+  "QEQ": [
+   0.015920381613288483,
+   0.184847391087165
+  ],
+  "QUAD": [
+   0.01564473119564315,
+   0.18515248895216066
+  ],
+  "Q0.5EQ1.5": [
+   0.01471248312738043,
+   0.1862034218264831
+  ],
+  "QEP": [
+   0.029510576142431078,
+   0.2181610515478604
+  ],
+  "EQ": [
+   0.19178320534820323,
+   0.010278354609689988
+  ]
+ },
+ "D5 invariance classification": {
+  "ok": true,
+  "msg": "spectral family: GL-invariant value and GL\u2297GL-equivariant Kron argmin; Li/power/log-Euclid/Frobenius: O only; log-Euclid scale-invariant but not GL (the two properties are distinct)"
+ },
+ "D5_table": {
+  "fwd_kl": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 1.0000000000000004,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    1.471004569399638e-15,
+    1.0993762032220876e-15,
+    9.031899152768716e-15
+   ]
+  },
+  "rev_kl": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 1.0,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    7.554650577986272e-08,
+    4.89491990741012e-08,
+    1.3564648278739042e-07
+   ]
+  },
+  "jeffreys": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 1.0000000000000004,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    1.604292517557265e-08,
+    2.1121257847542292e-08,
+    1.28089857014226e-07
+   ]
+  },
+  "alpha_+0.5": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 1.0000000000000004,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    2.14745422702623e-07,
+    1.590252909323465e-07,
+    1.1677703235617161e-06
+   ]
+  },
+  "stein": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 1.0,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    1.8490461604714436e-07,
+    1.9346935571714837e-07,
+    8.643810650750851e-07
+   ]
+  },
+  "alpha_-0.5": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 0.9999999999999992,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    1.6830970458001508e-08,
+    1.548878466490453e-07,
+    5.793418861746617e-08
+   ]
+  },
+  "airm": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 0.9999999999999992,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    1.8525582475775398e-08,
+    1.0205303122214182e-08,
+    9.361547226148823e-08
+   ]
+  },
+  "log_euclid": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 1.0000000000000002,
+   "value_orth_inv": true,
+   "value_gl_inv": false,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": false,
+   "eq_err": [
+    6.256585966850735e-09,
+    1.7075924661232216e-08,
+    0.07487742449167269
+   ]
+  },
+  "li_q1": {
+   "value_scale_inv": false,
+   "value_scale_ratio": 1.9235384061671335,
+   "value_orth_inv": true,
+   "value_gl_inv": false,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": false,
+   "eq_err": [
+    3.1153791507331904e-08,
+    2.4126569101089676e-08,
+    0.10167815798158648
+   ]
+  },
+  "power_q3": {
+   "value_scale_inv": false,
+   "value_scale_ratio": 0.5198752449100356,
+   "value_orth_inv": true,
+   "value_gl_inv": false,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": false,
+   "eq_err": [
+    2.90864932413844e-08,
+    1.0674532889978958e-08,
+    0.1611921908884177
+   ]
+  },
+  "frobenius": {
+   "value_scale_inv": false,
+   "value_scale_ratio": 13.689999999999998,
+   "value_orth_inv": true,
+   "value_gl_inv": false,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": false,
+   "eq_err": [
+    1.4449252591461977e-10,
+    2.115676473222423e-10,
+    0.22705475937354602
+   ]
+  },
+  "beta_1_vonneumann": {
+   "value_scale_inv": false,
+   "value_scale_ratio": 3.7000000000000015,
+   "value_orth_inv": true,
+   "value_gl_inv": false,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": false,
+   "eq_err": [
+    2.9527495358455674e-08,
+    2.1605645335311857e-07,
+    0.1295884862465321
+   ]
+  },
+  "beta_0.5": {
+   "value_scale_inv": false,
+   "value_scale_ratio": 1.9235384061671341,
+   "value_orth_inv": true,
+   "value_gl_inv": false,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": false,
+   "eq_err": [
+    3.244495536648535e-08,
+    7.803198379930664e-08,
+    0.10167814802681462
+   ]
+  },
+  "ab_logdet_0.5_0.5": {
+   "value_scale_inv": true,
+   "value_scale_ratio": 0.999999999999999,
+   "value_orth_inv": true,
+   "value_gl_inv": true,
+   "argmin_scale_equiv": true,
+   "argmin_O_equiv": true,
+   "argmin_GL_equiv": true,
+   "eq_err": [
+    2.4604486141843356e-08,
+    2.3325477002444063e-08,
+    1.247059848713882e-07
+   ]
+  }
+ },
+ "D6 linear in C (single-sample unbiased gradient): forward KL is the only spectral one; Li power family and the matrix \u03b2-divergences (\u03b2\u22600) are the non-GL ones": {
+  "ok": true,
+  "msg": "affine-in-C: beta_0.5, beta_1_vonneumann, frobenius, fwd_kl, li_q1, power_q3; others' midpoint defects: rev_kl 3.5e-01, jeffreys 6.0e-04, alpha_+0.5 2.7e-01, stein 3.0e-01, alpha_-0.5 3.2e-01, airm 2.3e-01, log_euclid 2.7e-01, ab_logdet_0.5_0.5 3.0e-01"
+ },
+ "D6_defects": {
+  "fwd_kl": 4.699439841063853e-16,
+  "rev_kl": 0.34574445959898387,
+  "jeffreys": 0.0006025697713377371,
+  "alpha_+0.5": 0.2733424409290914,
+  "stein": 0.29780107633630776,
+  "alpha_-0.5": 0.3231834114864534,
+  "airm": 0.23420107117855246,
+  "log_euclid": 0.2675360546036764,
+  "li_q1": 0.0,
+  "power_q3": 2.343512602648685e-16,
+  "frobenius": 0.0,
+  "beta_1_vonneumann": 2.2370900570197488e-15,
+  "beta_0.5": 0.0,
+  "ab_logdet_0.5_0.5": 0.2978010763363179
+ },
+ "D7 Li's excess = tr(M\u207b\u00b9(S\u2212M)\u00b2) (matrix Pearson \u03c7\u00b2 between C^{1/2} and P\u207b\u00b9)": {
+  "ok": true,
+  "msg": "23903.325524 vs 23903.325524"
+ },
+ "D8 only the Burg/Itakura\u2013Saito (\u03b2=0) Bregman divergence is scale-invariant": {
+  "ok": true,
+  "msg": "\u03b2 with D(cx,cy)=D(x,y): [0.0]; \u03b2 with x\u00b2\u03c6''(x) constant: [0.0]"
+ },
+ "D9 elliptical Kron M-estimators: GL\u2297GL-equivariant; Tyler also per-sample-scale invariant": {
+  "ok": true,
+  "msg": "gauss: GL err 2e-12, shift under random per-sample norms 0.468; tyler: GL err 1e-12, shift under random per-sample norms 0.000; student: GL err 2e-12, shift under random per-sample norms 0.010; Gaussian-sample gap to population fwd-KL point: Gauss 0.022, Tyler 0.029"
+ },
+ "D9": {
+  "gauss": {
+   "gl_equiv_err": 2.023191581108313e-12,
+   "per_sample_scale_shift": 0.4684986781588064
+  },
+  "tyler": {
+   "gl_equiv_err": 1.3626065637650538e-12,
+   "per_sample_scale_shift": 2.5822465900646857e-16
+  },
+  "student": {
+   "gl_equiv_err": 2.2307181409135496e-12,
+   "per_sample_scale_shift": 0.009621146006892052
+  }
+ },
+ "D10 spectral family stationarity: partial traces of h(PCP) vanish, h(z)=z f'(z)": {
+  "ok": true,
+  "msg": "fwd_kl 1e-14, rev_kl 2e-07, jeffreys 1e-07, alpha_+0.5 2e-06, stein 5e-07, alpha_-0.5 1e-06, airm 2e-08"
+ },
+ "D11": {
+  "gaussian": {
+   "alpha": 5.039902470548929,
+   "alpha_gauss": 6.0,
+   "d_to_gauss": 0.0021101452474394456,
+   "d_to_tyler": 0.01317046627813297,
+   "gl_equiv_err": 2.76324377832498e-14,
+   "d_to_population": 0.020494205012997733,
+   "alpha_misfit_prediction": 4.727510412259676
+  },
+  "student_t2.5": {
+   "alpha": 0.645134842102267,
+   "alpha_gauss": 6.0,
+   "d_to_gauss": 0.08373843073384654,
+   "d_to_tyler": 0.011846994873686938,
+   "gl_equiv_err": 1.3726715343900633e-14,
+   "d_to_population": 0.025232770139684634
+  },
+  "lognormal_norms": {
+   "alpha": 0.1683102264430064,
+   "alpha_gauss": 6.0,
+   "d_to_gauss": 0.25078458157035716,
+   "d_to_tyler": 0.009283867092176896,
+   "gl_equiv_err": 4.803901372650464e-14,
+   "d_to_population": 0.02144387369635104
+  }
+ },
+ "D11 Gamma-magnitude \u00d7 angular Kron estimator: Gaussian \u21d2 \u03b1\u0302 = misfit shape (\u03a3\u03bb)\u00b2/2\u03a3\u03bb\u00b2 and K \u2248 Gaussian, heavy norms \u21d2 \u03b1\u0302 small \u21d2 Tyler; GL-equivariant": {
+  "ok": true,
+  "msg": "gaussian: \u03b1\u0302 5.04 (N/2=6), d\u2192gauss 0.002, d\u2192tyler 0.013, d\u2192population 0.020, GL err 3e-14; student_t2.5: \u03b1\u0302 0.65 (N/2=6), d\u2192gauss 0.084, d\u2192tyler 0.012, d\u2192population 0.025, GL err 1e-14; lognormal_norms: \u03b1\u0302 0.17 (N/2=6), d\u2192gauss 0.251, d\u2192tyler 0.009, d\u2192population 0.021, GL err 5e-14; predicted Gaussian \u03b1 from Kron misfit 4.73"
+ }
+}

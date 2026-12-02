@@ -1,0 +1,284 @@
+---
+title: "Rotated Optimization as a Lie-Group Coordinate Transform"
+author: "HessianFree"
+date: "2026-03-23"
+date-modified: "2026-11-28"
+description: "ARO's rotation is a PSGD coordinate chart. Its RowNorm, Sign, Adam, and Sinkhorn directions are SPD-preconditioned forms of the supplied momentum, and the useful content is which structured family each preconditioner lives in."
+categories: ["Theory", "Symmetry"]
+image: "../assets/images/procrustes.png"
+image-alt: "Lie-group preconditioning diagram with a matrix factor Q mapping gradient samples to transformed directions"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026aro"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## What ARO Does
+
+Adaptively Rotated Optimization ([Gong et al., 2026](https://arxiv.org/abs/2602.09006)) is a matrix optimizer built on one idea: find a good rotation $R_t\in SO(m)$ for the gradient's row space (the left, $m$-dimensional side of an $m\times n$ matrix), apply a base optimizer in that rotated basis, and rotate back. The paper places $R_t$ in $SO(m)$ and takes the left orthonormal factor of a QR decomposition, without stating a determinant correction; a plain framework QR guarantees only $O(m)$ unless its determinant is corrected:
+
+$$
+\Delta W_t = -\eta\, R_t\, f_t(R_t^\top M_t)
+$$
+
+where $M_t$ is the momentum, $R_t$ is updated by a Procrustes-motivated
+QR/SCQR surrogate, and $f_t$ is the base optimizer: RowNorm, Sign, Adam, or
+Sinkhorn. The practical rotation is selected as:
+
+$$
+R_t = \operatorname{QR}\!\bigl(M_t\, f_t(R_{t-1}^\top M_t)^\top\bigr)
+$$
+
+What ARO adds is a norm-informed policy for choosing the rotation, together with an analysis of rotation equivariance that unifies several matrix optimizers under one template.
+
+The rotation itself is a PSGD coordinate chart: preconditioning as a coordinate transform on a matrix Lie group is the formulation of Li (2018). This post makes that correspondence explicit for the four base rules in the ARO paper. The correspondence is at the level of the realized update. It does not say that ARO and Li's online fitter have the same dynamics.
+
+
+## What Is and Is Not Being Claimed
+
+I use the vocabulary of the [generalized-PSGD post](generalized-psgd.qmd). Here only one label matters: an update is *PSGD-form relative to a signal* $z_t$ if it equals $-P_tz_t$ for some $P_t\succ0$. That label alone is weak. For any nonzero $z$ and any direction $d$ with $d^\top z>0$,
+
+$$
+P=\frac{dd^\top}{d^\top z}+I-\frac{zz^\top}{\|z\|^2}
+$$
+
+is SPD and satisfies $Pz=d$. So "PSGD-form relative to the momentum" is equivalent to "a descent direction with respect to the momentum", and on its own it would cover Muon, any sign-preserving elementwise rule, and much else. The content of this post is therefore the *structure* of $P$ for each ARO rule: a rotation layer in $SO(m)\times\{I\}$, composed with a one-sided $GL(m)$ factor (RowNorm), Kronecker-diagonal factors (Sinkhorn), or a diagonal in the rotated basis (Sign, Adam).
+
+None of this identifies ARO's momentum generator, its QR/SCQR recursion, or its base-rule state with Li's online fitting dynamics.
+
+
+## PSGD's Coordinate Transform Framework
+
+The central PSGD identity is that the preconditioned update
+
+$$
+\theta \leftarrow \theta - \eta\,P\,\nabla f(\theta), \quad P = Q^\top Q
+$$
+
+is equivalent, for a fixed $Q$ during that step, to plain SGD in transformed coordinates $\vartheta = Q^{-\top}\theta$ (Li, 2018, Sec. 2–3). The check is one line: $\theta=Q^\top\vartheta$, so $\nabla_\vartheta f=Q\nabla_\theta f$, and an SGD step in $\vartheta$ pulls back to $-\eta Q^\top Q\nabla f(\theta)$. Preconditioning is a coordinate change. When $Q_t$ changes between steps, transporting optimizer state is an additional dynamical question; the identity here is per-step.
+
+For matrix parameters $\Theta \in \mathbb{R}^{m \times n}$, Li (2018) writes the coordinate transform as:
+
+$$
+\Theta' = Q_1^{-\top}\,\Theta\, Q_2^{-1}
+$$
+
+where $Q_1, Q_2$ live on a chosen matrix Lie group. Li (2018) uses orthogonal, diagonal, triangular, dense $GL(n)$ and Kronecker-product groups; the structured low-rank Lie parameterizations come later (Li, 2022; 2024). (An unrestricted fixed-rank set $I+UV^\top$ is not itself automatically a group under multiplication.) The user chooses the family; PSGD fits an element of it.
+
+
+## The Geometry Is Already Inside PSGD
+
+Set $Q_1 = R_t^\top$ and $Q_2 = I$ in PSGD's matrix coordinate transform:
+
+$$
+\Theta' = Q_1^{-\top}\,\Theta = (R_t^\top)^{-\top}\,W_t = R_t^\top W_t
+$$
+
+This is exactly ARO's rotated coordinate $Z_t = R_t^\top W_t$.
+
+Setting the base optimizer $f_t$ aside, the rotation map and the pullback of a
+step use the same matrix-coordinate transform as PSGD, restricted to
+$SO(m)\times\{I\}$. The next section works out which structured family the full step lives in once $f_t$ is included, for each of the four concrete rules.
+
+
+## The Preconditioner for Each Base Rule
+
+The goal is to write the full ARO step, including $f_t$, as $\Delta w = -\eta\, P\, m$ with $P \succ 0$, and to identify the structure of $P$.
+
+### Vectorize
+
+Let $m_t = \operatorname{vec}(M_t) \in \mathbb{R}^{mn}$ and $\mathcal{R}_t = I_n \otimes R_t$. Then ARO becomes:
+
+$$
+\operatorname{vec}(\Delta W_t) = -\eta\, \mathcal{R}_t\, \operatorname{vec}\!\bigl(f_t(R_t^\top M_t)\bigr)
+$$
+
+### A structured sufficient condition
+
+If the base rule admits a positive, state-conditioned linear representation, i.e. for the current $X$ there exists $D_t(X) \succ 0$ such that $\operatorname{vec}(f_t(X)) = D_t(X)\,\operatorname{vec}(X)$, then substituting $X = R_t^\top M_t$ gives:
+
+$$
+\operatorname{vec}(\Delta W_t) = -\eta\, \underbrace{\mathcal{R}_t\, D_t\, \mathcal{R}_t^\top}_{P_t^{\text{ARO}} \;\succ\; 0}\, m_t
+$$
+
+with $P = P_t^{\text{ARO}} = (Q_t^{\text{ARO}})^\top Q_t^{\text{ARO}}$. One valid factor is
+
+$$
+Q_t^{\text{ARO}}=D_t^{1/2}\mathcal R_t^\top .
+$$
+
+The point of this route, compared with the general construction above, is that $P$ inherits the structure of $D_t$: a rotation conjugating whatever structure the base rule's diagonal has.
+
+A diagonal matrix with strictly positive entries is SPD, so for all four rules below it suffices to check that each state-conditioned diagonal entry is positive.[^aro-spd-lean]
+
+[^aro-spd-lean]: The conjugation step $R_t D_t R_t^\top \succ 0$ is verified in Lean via [`aro_preconditioner_posDef_vec`](../lean-proofs/PsgdProofs/AROContainmentTheorem.lean) for the vectorised form $(I\otimes R)D(I\otimes R)^\top$ and [`aro_preconditioner_posDef`](../lean-proofs/PsgdProofs/AROContainment.lean) for the $m\times m$ case, using Mathlib's `PosDef.mul_mul_conjTranspose_same`. The theorem fixes a positive $D$ and proves the resulting algebra; the state-dependent selection $X\mapsto D_t(X)$ is the elementary calculation in this section, not a formalized claim that one fixed linear map represents the nonlinear base rule for every $X$.
+
+### RowNorm
+
+$$f_{\text{RN}}(X) = \sqrt{n}\,\operatorname{diag}(\|X_{1,:}\|, \ldots, \|X_{m,:}\|)^{-1} X$$
+
+So, when every row is nonzero, $D_{\text{RN}} = I_n \otimes \sqrt{n}\,\operatorname{diag}(\ldots)^{-1} \succ 0$ (a Kronecker product of SPD matrices is SPD). In matrix form, the equivalent PSGD left-preconditioner is $P_{\text{left}} = R_t\,A_t\,R_t^\top$ where $A_t = \sqrt{n}\,\operatorname{diag}(\|X_{i,:}\|)^{-1}$: a one-sided $GL(m)$ factor. If the implementation maps a zero row to zero, any finite positive diagonal value may be assigned on that row without changing the step; an explicit division-based implementation still needs its usual $\varepsilon$ safeguard.
+
+### Sign
+
+For the literal convention $\operatorname{sign}(0)=0$, choose
+
+$$
+d_i(x)=
+\begin{cases}
+1/|x_i|,&x_i\ne0,\\
+\text{any positive number},&x_i=0.
+\end{cases}
+$$
+
+Then $d_i(x)x_i=\operatorname{sign}(x_i)$ and $D(x)\succ0$. The numerical demo below instead checks the common smooth regularization
+
+$$f_{\text{sign},\varepsilon}(x) = \frac{x}{|x| + \varepsilon} \quad\Longrightarrow\quad D_{\text{sign}} = \operatorname{diag}\!\Big(\frac{1}{|x_i| + \varepsilon}\Big) \succ 0 .$$
+
+### Adam
+
+$$f_{\text{Adam}}(X) = X \oslash \sqrt{V_t + \varepsilon} \quad\Longrightarrow\quad D_{\text{Adam}} = \operatorname{diag}\!\Big((v_i + \varepsilon)^{-1/2}\Big) \succ 0$$
+
+I place $\varepsilon$ inside the square root, as the demo script does; with the more common $\sqrt{V_t}+\varepsilon$ the diagonal is $1/(\sqrt{v_i}+\varepsilon)$ and the positivity argument is identical.
+
+### Sinkhorn
+
+Each iteration applies positive diagonal row/column scaling $X^{(\ell+1)} = A_\ell\, X^{(\ell)}\, B_\ell$, which vectorizes to $(B_\ell^\top \otimes A_\ell)\operatorname{vec}(X^{(\ell)})$. After finitely many iterations, $D_{\text{Sink}}$ is a product of positive diagonal matrices (their Kronecker products commute because they are diagonal), and the product of commuting SPD matrices is SPD. This assumes the normalization denominators are positive, or are regularized as in the implementation.
+
+For the four base rules in the ARO paper, then, the realized step at a frozen state is $-\eta P_t m_t$ with $P_t=\mathcal R_tD_t\mathcal R_t^\top$, and $D_t$ is one-sided (RowNorm), Kronecker-diagonal (Sinkhorn) or diagonal (Sign, Adam).
+
+
+## Pointwise PSGD Settings for the Four Rules
+
+Here is the factor constructed from a fixed ARO state. This is a representation of the current direction, not a recipe for Li's online fitter.
+
+| PSGD setting | Value for ARO recovery |
+|---|---|
+| ARO rotation chart | $SO(m)\times\{I_n\}$ if the QR factor's determinant is corrected (the paper states no correction); plain QR supplies only $O(m)\times\{I_n\}$ |
+| Coordinate transform | $\Theta' = Q_1^{-\top}\Theta = R_t^\top W_t$ |
+| Preconditioner structure | $P = (I_n \otimes R_t)\, D_t\, (I_n \otimes R_t)^\top$ |
+| Full PSGD factor | $Q_t=D_t^{1/2}(I_n\otimes R_t)^\top$ |
+| $D_t$ for RowNorm | $I_n \otimes \sqrt{n}\,\operatorname{diag}(\|X_{i,:}\|)^{-1}$ |
+| $D_t$ for Sign | piecewise $1/|x_i|$ off zero (arbitrary positive at zero), or $1/(|x_i|+\varepsilon)$ for the smoothed demo |
+| $D_t$ for Adam | $\operatorname{diag}((v_i + \varepsilon)^{-1/2})$ |
+| $D_t$ for Sinkhorn | product of positive Kronecker-diagonal factors |
+
+When $R_t$ and $D_t$ are taken from ARO's current state, $\Delta w=-\eta P_tm_t$ is the same current parameter update. Repeating that algebra at each ARO state gives pointwise equality along its trajectory, without claiming that Dynamic PSGD generated $R_t$ or $D_t$.
+
+The factor is restricted to one-sided $SO(m)$ only when $D_t=I$. RowNorm reduces to a one-sided $GL(m)$ factor and Sinkhorn retains Kronecker-diagonal structure. For Sign and Adam the factor $(I\otimes R_t)\,D_t\,(I\otimes R_t)^\top$ is a rotated diagonal: highly structured, but in general not a Kronecker product of per-side factors.
+
+
+## Numerical Verification
+
+The script [`src/implementations/aro_as_psgd_equivalence_demo.py`](../src/implementations/aro_as_psgd_equivalence_demo.py) builds both sides for a random $5 \times 3$ momentum and a random rotation and compares them. The excerpt below shows the RowNorm, Sign and Adam checks; the Sinkhorn helpers are in the script.
+
+```python
+# Excerpt; see src/implementations/aro_as_psgd_equivalence_demo.py for the full script.
+import numpy as np
+
+def random_rotation(m, seed=0):
+    rng = np.random.default_rng(seed)
+    Q, R = np.linalg.qr(rng.standard_normal((m, m)))
+    if np.linalg.det(Q) < 0:          # Q in SO(m), not just O(m)
+        Q[:, 0] = -Q[:, 0]
+    return Q
+
+def rel_err(A, B):
+    return np.linalg.norm(A - B) / (np.linalg.norm(B) + 1e-12)
+
+rng = np.random.default_rng(123)
+m, n = 5, 3
+M = rng.standard_normal((m, n))
+R = random_rotation(m, seed=1)
+V = np.abs(rng.standard_normal((m, n))) + 0.1
+Rbig = np.kron(np.eye(n), R)
+X = R.T @ M
+
+# RowNorm
+A = np.diag(np.sqrt(n) / (np.linalg.norm(X, axis=1) + 1e-12))
+print("RowNorm", rel_err(-(R @ (A @ X)), -((R @ A @ R.T) @ M)))
+
+# Sign
+D = np.diag(1.0 / (np.abs(X.reshape(-1, order="F")) + 1e-8))
+psgd = -(Rbig @ D @ Rbig.T @ M.reshape(-1, order="F")).reshape(m, n, order="F")
+print("Sign", rel_err(-(R @ (X / (np.abs(X) + 1e-8))), psgd))
+
+# Adam
+D = np.diag(1.0 / np.sqrt(V.reshape(-1, order="F") + 1e-8))
+psgd = -(Rbig @ D @ Rbig.T @ M.reshape(-1, order="F")).reshape(m, n, order="F")
+print("Adam", rel_err(-(R @ (X / np.sqrt(V + 1e-8))), psgd))
+```
+
+Running the full script gives relative errors of 1.5e-16 (RowNorm), 5.9e-16 (Sign), 2.0e-16 (Adam) and 3.4e-16 (Sinkhorn); exact values depend on the BLAS path. Because the PSGD side builds $D_t$ from the same $X=R_t^\top M_t$, this checks the vec/Kronecker bookkeeping of the representation, not any property of ARO's dynamics.
+
+
+## A Precise Comparison of Scope
+
+A strict set inclusion is not well-defined if ARO's $f_t$ is left arbitrary: with $R_t=I$, an unconstrained base rule can name almost any update. Several entries in a naive inclusion table would also be false: Sign/Adam are already diagonal in the rotated coordinates, RowNorm and Sinkhorn are Kronecker-structured, and a DCT or KLT is an allowable orthogonal rotation. The useful comparison is between the declared parameterizations and learning rules:
+
+| Object being compared | Relationship |
+|---|---|
+| one-sided rotation $SO(m)\times\{I\}$ | exactly ARO's outer coordinate layer |
+| RowNorm | a one-sided $GL(m)$ preconditioner after conjugating its positive diagonal factor |
+| Sign / Adam | $\mathcal R_tD_t\mathcal R_t^\top$, a rotated diagonal; not a Kronecker product of per-side factors in general |
+| Sinkhorn | positive row/column diagonal factors, hence a structured Kronecker corner |
+| two-sided orthogonal, triangular, or unrestricted dense transforms | not supplied by ARO's rotation layer; an unconstrained $f_t$ could conceal such an action, so this is not a theorem of exclusion |
+| PSGD fitting objective and online Lie-group recursion | additional machinery not reproduced by ARO's Procrustes-motivated QR/SCQR surrogate |
+
+So the defensible claim is: the four concrete ARO updates have pointwise structured-PSGD representations relative to momentum, while PSGD separately supplies structured families and fitting dynamics that ARO does not specify. There is no need for the stronger and ambiguous formula $\mathcal A_{\rm ARO}\subsetneq\mathcal A_{\rm PSGD}$.
+
+
+## Procrustes Target and Whitening Action
+
+The two methods meet at the polar/Procrustes geometry, from different directions.
+
+ARO derives a decoupled orthogonal-Procrustes subproblem. Over $O(m)$ its
+exact optimizer is the polar factor $UV^\top$. If the feasible set is $SO(m)$
+and $\det(UV^\top)=-1$, the exact solution instead needs the Kabsch determinant
+correction $U\operatorname{diag}(1,\ldots,1,\det(UV^\top))V^\top$, with the singular values in decreasing order. The
+implemented method substitutes QR/SCQR as a practical orthogonalization rule; a
+QR factor is generally not either exact Procrustes solution. It then applies a
+base optimizer in that chosen orthogonal basis.
+
+PSGD solves an outer whitening problem: find $Q_t$ such that the preconditioned gradients have identity covariance. For a frozen point-mass criterion, the fixed-point action is $P^*G \propto (GG^\top)^{-1/2}G = UV^\top$ (for a tall $G$ the inverse root is taken on $\operatorname{range}(G)$, a boundary limit; equivalently use the right-sided form $G(G^\top G)^{-1/2}$), so the polar factor emerges as the action of the whitened preconditioner (see [From PSGD Whitening to Polar Directions](procrustes-preconditioning.qmd)). A streaming population fixed point instead depends on $\mathbb E[GG^\top]$ and does not polarize every realized sample.
+
+That shared target geometry does not make one optimization problem, orthogonalization rule, or learning trajectory a literal subproblem of the other.
+
+
+## What This Does Not Say
+
+The fitting objectives differ. PSGD learns $Q_t$ from Li's criterion $\mathbb{E}[h^\top P h + v^\top P^{-1}v]$. ARO chooses $R_t$ from an instantaneous Procrustes surrogate. The claim is a structured representation of the four outer directions, not identity of learning rules.
+
+**Other base rules.** Any rule whose output has positive inner product with its input is PSGD-form by the construction in the second section, so that part needs no further argument. What a new base rule would need is its own structural analysis: whether its $D_t$ is diagonal, Kronecker or one-sided, which is what makes the representation informative.
+
+
+## Formal Verification
+
+The SPD-preservation steps are checked in Lean 4 ([`lean-proofs/`](../lean-proofs/README.md)). The positivity of the individual diagonal entries ($1/(|x|+\varepsilon)$, $1/\sqrt{v+\varepsilon}$) is elementary and is not listed separately.
+
+| Claim | Lean theorem |
+|-------|--------------|
+| ARO preconditioner $P = R\,D\,R^\top$ is SPD when $D \succ 0$ and $R$ orthogonal | [`aro_preconditioner_posDef`](../lean-proofs/PsgdProofs/AROContainment.lean); vectorised form [`aro_preconditioner_posDef_vec`](../lean-proofs/PsgdProofs/AROContainmentTheorem.lean) |
+| Orthogonal conjugation preserves positive definiteness | [`orthogonal_conjugation_preserves_posDef`](../lean-proofs/PsgdProofs/Congruence.lean) |
+| Kronecker transpose and scalar factoring | [`kronecker_transpose`, `kronecker_smul_left`](../lean-proofs/PsgdProofs/KroneckerSPD.lean) |
+
+
+## References
+
+Li, X. (2015). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202)
+
+Li, X. (2018). Preconditioner on Matrix Lie Group for SGD. [arXiv:1809.10232](https://arxiv.org/abs/1809.10232)
+
+Li, X. (2022). Black box Lie group preconditioners for SGD. [arXiv:2211.04422](https://arxiv.org/abs/2211.04422)
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858v5](https://arxiv.org/abs/2402.11858v5)
+
+Gong, W., Zazo, J., Luo, Q., Wang, P., Hensman, J., & Ma, C. (2026). ARO: A New Lens On Matrix Optimization For Large Models. [arXiv:2602.09006](https://arxiv.org/abs/2602.09006)

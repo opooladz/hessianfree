@@ -1,0 +1,201 @@
+---
+title: "Two Criteria, One Preconditioner: Gradient Surgery on the Lie Algebra"
+author: "HessianFree"
+date: "2026-07-08"
+description: "Research draft: @varunneal combines PSGD's whitening and trajectory-secant criteria with gradient surgery. We verify the algebraic reconciliation machinery and rerun the char-GPT experiment with the corrected applied-step secant under a preregistered protocol: PCGrad ties whitening, the criteria conflict far above a matched null at every batch size, and most of that conflict is structural."
+categories: ["Theory"]
+draft: false
+date-modified: "2026-12-01"
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026criteria"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The Question
+
+[@varunneal](https://x.com/varunneal) is testing whether *one Kronecker-factored preconditioner $Q$ can learn from both a whitening stream and a trajectory-secant stream*, with a `reconcile` function combining their criterion gradients. In his modded-nanogpt-style speedruns, combining the finite-difference secant channel with whitening was worth about 50 steps to target, and a [QΣQ diagonal](diagonal-between-the-triangles.qmd) about another 50 (@varunneal, personal communication; unpublished, no logs released). Those runs motivate this post; the controlled evidence below is the corrected rerun in §4. The algebraic checks are in [`verify_reconcile_identities.py`](../src/implementations/verify_reconcile_identities.py) (15/15; the table at the end maps each claim to its check).
+
+The setup. PSGD's inner loop is gradient descent on a criterion; with two criteria there are two Lie-algebra gradients per Kronecker factor:
+
+$$
+E_{\text{white}} = \nabla_{\mathcal E}\, c_{\text{whiten}}, \qquad
+E_{\text{fd}} = \nabla_{\mathcal E}\, c_{\text{secant}},
+$$
+
+where $c_{\text{whiten}}$ is fed the momentum stream (target $P \to \mathbb E[mm^\top]^{-1/2}$) and $c_{\text{secant}}$ is fed the **cross-batch trajectory pair** $(\delta g, \delta\theta) = (g_t-g_{t-1},\ \theta_t-\theta_{t-1})$. On a local SPD quadratic with a faithful full secant, this targets $H^{-1}$. In a network block it is only approximate: other parameter blocks move, the Hessian changes, and different minibatches add noise. For indefinite $H$, the $|H|^{-1}$ statement additionally needs an isotropic/commuting probe covariance. Both gradients take the closed form the series has used throughout—$\operatorname{triu}(AA^\top-BB^\top)$, normalized by the spectral norm of $AA^\top+BB^\top$—and the suite verifies `whitening_E` as the criterion's Lie-algebra gradient by finite differences in the chart. A reconciler then merges the two into $Q \leftarrow (I-\mu E)Q$.
+
+One engineering detail deserves its lemma. The reconciled direction is normalized to unit spectral norm (a 6-iteration power estimate erred by up to 7.8% on a random suite; the converged estimate reached $10^{-6}$). Then $\lVert Q_{t+1}Q_t^{-1}-I\rVert_2=\lvert\mu\rvert$ ($=\mu$ for $\mu\ge0$) for the unaveraged update, and $(I-\mu E)$ is guaranteed invertible for $\mu<1$ because $\rho(E)\le\lVert E\rVert_2=1$. This is a **nonsingularity bound**, not the stochastic optimizer's edge of stability; $\mu=1$ can still be singular. A PSD-style power iteration is invalid for the non-normal triangular update and under-read $\sigma_{\max}$ by as much as 84% on the same suite.
+
+## §1 Containment first: `blend` is the λ-mixed criterion
+
+The default reconciler is a convex average of the two normalized gradients. A positive combination of criterion gradients is the gradient of the same positive combination of criteria, so
+
+$$
+(1-w)\,\frac{E_{\text{white}}}{L_w} + w\,\frac{E_{\text{fd}}}{L_{fd}}
+\;=\; \nabla_{\mathcal E}\Big[\tfrac{1-w}{L_w}\,c_{\text{whiten}} + \tfrac{w}{L_{fd}}\,c_{\text{secant}}\Big]
+$$
+
+(to $2\times10^{-10}$) — **per step, with the normalizers frozen at their current values**, this is the **λ-mixed criterion** of the [LoRA-Muon post](lora-muon-is-psgd.qmd), whose interior-λ optimum and per-index gauge-quarantined variant this series already built and benchmarked. Across steps the curvature normalizers $L_i$ drift with $Q$, so the trajectory is a *time-varying reweighting* of that published corner rather than descent on one fixed mixed criterion — an honest step outside constant-coefficient mixing, though still linear in the two gradients at every instant. What is new beyond even that is the rest of the menu: `pcgrad`, `metric`, and `subspace` are **multi-task gradient surgery on the preconditioner's own training problem** — non-linear, state-dependent composition rules that no reweighting of criteria reproduces.
+
+## §2 The conflict geometry
+
+When do the two criteria actually fight? In the scalar chart the answer is exact. With $c_i(q) = q^2 s_i + q^{-2}\nu_i$ (whitening: $s = \mathbb E[m^2], \nu = 1$; secant: $s = \mathbb E[\delta g^2], \nu = \mathbb E[\delta\theta^2]$), the Lie gradients are $E_i = 2(q^2 s_i - q^{-2}\nu_i)$ with fixed points $q_i^\star = (\nu_i/s_i)^{1/4}$, and
+
+$$
+E_{\text{white}}\cdot E_{\text{fd}} < 0
+\quad\Longleftrightarrow\quad
+q \ \text{lies strictly between}\ q^\star_{\text{white}}\ \text{and}\ q^\star_{\text{fd}}
+$$
+
+(machine-checked in Lean as [`conflict_iff_between`](../lean-proofs/PsgdProofs/ReconcileConflict.lean) in the $x=q^4$ chart). Conflict is disagreement about the target, not by itself a diagnosis of noise. Some disagreement is structural because the criteria target different statistics and exponents. Under the **specific model** $\delta g=H\delta\theta+\xi_t-\xi_{t-1}$ with independent, additive, isotropic $\xi_t\sim(0,\sigma^2I)$ and no cross terms,
+$$
+\mathbb E[\delta g\delta g^\top]
+=H\,\mathbb E[\delta\theta\delta\theta^\top]H^\top+2\sigma^2I.
+$$
+On an SGD trajectory the no-cross-term assumption fails by construction: $\delta\theta_t=-\eta P g_{t-1}$ contains $-\eta P\xi_{t-1}$, which adds $+\eta\sigma^2(HP+PH)$ to the right-hand side. The clean formula needs $\delta\theta$ independent of the noise, as in same-batch replay. In the scalar or jointly diagonalizable case, the $2\sigma^2 I$ term moves the secant target downward relative to its clean counterpart. It does **not** guarantee that the whitening state lies between the two targets in every direction; that ordering must be measured. Real minibatch noise is anisotropic and correlated with the trajectory, so batch-size dependence is a useful diagnostic, not a proof of cause.
+
+## §3 The surgery family
+
+**PCGrad, column-wise** (their `pcgrad`): on conflicted columns, project each gradient off the other. The classical guarantees survive the column-wise, triangular setting: after surgery each projected gradient is orthogonal to the *other* original, the combined update ascends neither criterion to first order, and the surgery preserves the triangular subalgebra, so the group constraint is never violated.
+
+**Metric** (their `metric`): learn an SPD conflict metric $P_c = Q_c^\top Q_c$ that softens anti-alignment, anchored by $\lambda\,[\operatorname{tr}(P_c) + \operatorname{tr}(P_c^{-1})]$. Pause on that anchor: it is *Li's criterion again, one level up* — the same $\operatorname{tr}(P) + \operatorname{tr}(P^{-1})$ functional, now refereeing the fight between two instances of itself, with its unique SPD minimizer $P_c = I$ as the no-conflict default. We verify the rank-2 stochastic gradient in their code is an unbiased estimator of $\nabla_{Q_c}[\operatorname{tr}(P_c) + \operatorname{tr}(P_c^{-1})]$ (up to their $1/\dim$ probe scaling, absorbed in the learning rate) and that its flow from a random triangular start lands on $P_c = I$ to machine precision.
+
+**Subspace** (their `subspace`): PCGrad restricted to an $r$-dimensional basis that warm-tracks the most-conflicting eigendirections of $\operatorname{sym}(E_{\text{white}}^\top E_{\text{fd}})$, with a double gate (surgery only where the Rayleigh quotient *and* the column dot are negative). The correction provably stays in $\operatorname{span}(V)$, and at $r = \dim$ with $V = I$ and the gate open it reproduces column PCGrad *in the $V$-coordinates* (column surgery is basis-dependent, so a warm-tracked $V$ performs it in the conflict eigenbasis rather than the coordinate basis) — $r$ is a dial from no-surgery to full surgery, at $O(r\,m^2)$ instead of $O(m^3)$-ish extra work.
+
+## §4 The corrected rerun
+
+The first char-GPT experiment stored the **raw pre-retraction update** as $\delta\theta$. That is not the applied hyperball displacement in general, because sphere normalization removes the radial component at first order. The harness [`exp_reconcile_lm.py`](../src/implementations/exp_reconcile_lm.py) now stores `new_p - old_p`, the displacement that was actually applied. This changes the secant itself, so the old loss table, conflict fractions, batch comparison and figure are withdrawn. Everything below comes from a fresh run of the corrected harness. The protocol was written into this post before any run.
+
+The rerun asks four separate questions:
+
+1. **Does reconciliation improve validation loss over whitening under a preregistered, symmetric tuning budget?** A tie would not show that PCGrad passes none of the secant through: PCGrad removes the conflicting parallel components and keeps the orthogonal ones.
+2. **Is conflict above a matched null?** The old 0.49 reference compared against iid random triangular matrices. A matched null permutes or sign-flips the observed criterion columns while keeping their norms and triangular support.
+3. **Does batch scaling replicate?** Two batch sizes and two seeds cannot identify a $1/\sqrt B$ law. This needs more batch sizes, confidence intervals and a fixed learning-rate convention.
+4. **What part is structural?** The difference between two nonlinear training losses does not split additively into "noise" and "structure." Same-batch replay removes independent evaluation noise. It keeps minibatch-Hessian, finite-step, nonstationarity and cross-block error.
+
+### Preregistered protocol (written 2026-11-30, before any run)
+
+Driver: [`exp_reconcile_rerun.py`](../src/implementations/exp_reconcile_rerun.py). Every run, with its curve and conflict traces, is stored in [`reconcile_lm_rerun.json`](../assets/images/reconcile_lm_rerun.json), and the tables and figure are regenerated from that file (mode `figures`).
+
+- **Model and data.** The series' char-GPT on tiny-shakespeare (2 layers, width 128, block 128): 2500 steps, a 100-step warmup then cosine decay, and AdamW at 3e-3 on the non-matrix parameters. The eight matrix blocks use the reconciliation harness: hyperball step, one triangular Kronecker Q per block, analytic whitening probe term, and the applied displacement as the secant δθ. Preconditioner step 1.0, inherited from @varunneal's script. Runs are CPU only, 2 threads each, 6 in parallel.
+- **Arms.** `white` (whitening criterion only), `blend` (fixed w = 0.5, not tuned), `pcgrad` (column PCGrad), `subspace` (r = 8). The secant channel switches on at step 50.
+- **Q1, tuning budget.** Every arm gets the same matrix-lr grid {0.005, 0.01, 0.02, 0.05, 0.1} at selection seed 0, batch 32. If the best lr sits on a grid edge, the grid extends one ladder step on that side until the optimum is interior, under the same rule for every arm. Each arm is reported on seeds 1 to 5 at its selected lr. The headline statistic is the paired per-seed difference in final validation loss against `white`, with mean and 95% t-interval. An interval that contains zero is reported as a tie.
+- **Q2, matched null.** Every reconciler run logs the column-conflict fraction between $E_{\text{white}}$ and $E_{\text{fd}}$. On the same $E_{\text{fd}}$ it also logs two nulls: random column sign flips, and a random permutation of each column's entries within its upper-triangular support. Both nulls keep column norms and triangular support. Statistics are averaged over the second half of training and over blocks and factors.
+- **Q3, batch scaling.** `white` and `pcgrad` at batch 8, 16, 64 and 128 (batch 32 comes from Q1), seeds 1 to 3. Each arm keeps its batch-32 lr and the 2500-step budget at every batch size, with no retuning.
+- **Q4, structural part.** `pcgrad` with same-batch replay pairs (the previous batch's gradient recomputed at the current parameters), batch 32, seeds 1 to 3, at pcgrad's selected lr. Replay-pair conflict that persists is read as structural. It is not subtracted from losses as an additive decomposition.
+
+*Amendment 1, made after the Q1 selection runs and before any Q3 or Q4 run.* Runs took about 21 minutes each on 6 parallel processes, roughly three times my estimate. Q3 was cut to batch 8 and 128, with 32 coming from Q1. One diagnostic was added to every later run: the conflict fraction of the trace-free parts of the two gradients. The trace part only moves the overall scale of P, which the hyperball step normalizes away.
+
+*Amendment 2, post hoc, after the Q1 report seeds.* `blend` and `subspace` lost by a wide margin. Before treating that as a finding I checked for undertuning, using the one knob the preregistered grid held fixed: the preconditioner step. This check came in two parts. First, seed 0 at preconditioner step 0.3 and 0.1 for `blend` (lr 0.01 and 0.02) and for `white` (lr 0.02). Second, all four arms at step 0.1 on seeds 1 to 3, each at its step-1.0 selected lr. These runs are labelled post hoc and are not part of the preregistered answer to Q1.
+
+![Corrected rerun. Top left: Q1 selection sweep at seed 0; every arm's optimum is interior. Top right: paired differences against whitening on seeds 1 to 5, with 95% t-intervals. Bottom left: pcgrad's column-conflict fraction against the permutation null, across batch sizes and for replay pairs, with and without the trace part. Bottom right: pcgrad minus whitening at each batch size, seeds 1 to 3.](../assets/images/reconcile_lm_rerun.png)
+
+### Q1: validation loss under the preregistered budget
+
+Selected matrix lr: white 0.02, blend 0.01, pcgrad 0.02, subspace 0.01. All four optima are interior to the grid, so the edge rule never fired.
+
+| seed | white | blend | pcgrad | subspace | blend − white | pcgrad − white | subspace − white |
+|---|---|---|---|---|---|---|---|
+| 1 | 1.635 | 1.766 | 1.622 | 1.731 | +0.131 | −0.014 | +0.095 |
+| 2 | 1.621 | 1.766 | 1.620 | 1.703 | +0.145 | −0.001 | +0.082 |
+| 3 | 1.610 | 1.775 | 1.622 | 1.735 | +0.165 | +0.012 | +0.125 |
+| 4 | 1.642 | 1.799 | 1.628 | 1.746 | +0.157 | −0.014 | +0.104 |
+| 5 | 1.638 | 1.790 | 1.643 | 1.719 | +0.152 | +0.004 | +0.080 |
+| **mean, 95% CI** | | | | | **+0.150 [0.134, 0.166]** | **−0.002 [−0.017, 0.012]** | **+0.097 [0.075, 0.120]** |
+
+Under the preregistered budget, PCGrad ties whitening. Blend and subspace are clearly worse.
+
+The post-hoc check shows that those two losses come from the preconditioner step, not from reconciliation. At seed 0, blend improves from 1.773 at step 1.0 to 1.692 at step 0.3 and 1.630 at step 0.1. Whitening barely moves: 1.634, 1.622 and 1.626. On seeds 1 to 3 at step 0.1, with each arm's step-1.0 lr:
+
+| seed | white | blend | pcgrad | subspace |
+|---|---|---|---|---|
+| 1 | 1.619 | 1.628 | 1.620 | 1.635 |
+| 2 | 1.631 | 1.645 | 1.609 | 1.630 |
+| 3 | 1.631 | 1.625 | 1.616 | 1.629 |
+| **minus white, mean [95% CI]** | | **+0.006 [−0.020, 0.031]** | **−0.012 [−0.042, 0.018]** | **+0.004 [−0.020, 0.028]** |
+
+At step 0.1 all three reconcilers tie whitening. A plausible mechanism: when the two gradients nearly cancel (Q2), the blended direction is mostly the small residual. Renormalizing it to unit spectral norm and taking a full step of 1.0 then moves Q a long way along noise. PCGrad keeps most of both gradients and is insensitive to this. On this model the answer to Q1 is no measurable improvement, and no loss once the preconditioner step is tuned. Three seeds at 0.01 resolution cannot rule out effects smaller than about 0.02.
+
+### Q2: conflict against a matched null
+
+| arm (seeds 1 to 5) | observed conflict | sign-flip null | permutation null | mean column cosine | trace-free conflict |
+|---|---|---|---|---|---|
+| blend | 0.994 | 0.500 | 0.517 | −0.675 | 0.955 |
+| pcgrad | 0.997 | 0.500 | 0.515 | −0.622 | 0.850 |
+| subspace | 0.998 | 0.500 | 0.516 | −0.654 | 0.921 |
+
+Conflict exceeds the permutation null by 0.48 (95% CI [0.47, 0.49]) in every arm. With the corrected secant, almost every column of the two criterion gradients points in opposing directions, with a mean column cosine near −0.65. This is not just a disagreement about the overall scale of P, which the hyperball step would ignore: after removing the trace part, 85% to 96% of columns still conflict. In the scalar picture of §2, that is the current state sitting between the two targets in nearly every column.
+
+### Q3: batch scaling
+
+pcgrad and white, seeds 1 to 3, lr fixed at each arm's batch-32 choice:
+
+| batch | white (per seed) | pcgrad (per seed) | pcgrad − white, mean [95% CI] | conflict | permutation null | trace-free conflict |
+|---|---|---|---|---|---|---|
+| 8 | 1.745, 1.730, 1.739 | 1.733, 1.720, 1.726 | −0.011 [−0.016, −0.007] | 0.993 | 0.512 | 0.841 |
+| 32 | 1.635, 1.621, 1.610 | 1.622, 1.620, 1.622 | −0.001 [−0.033, 0.031] | 0.997 | 0.515 | 0.849 |
+| 128 | 1.599, 1.603, 1.597 | 1.582, 1.584, 1.583 | −0.017 [−0.023, −0.010] | 0.997 | 0.513 | 0.823 |
+
+Batch scaling does not replicate a noise law. Conflict is flat at 0.993 to 0.997 across a 16× range of batch sizes. The independent-noise model of §2 predicts it should fall as the batch grows. PCGrad comes out slightly ahead at batch 8 and 128, but the effect is not monotone: batch 32 is a wide tie, driven by one seed where whitening did unusually well. Both off-center batch sizes also use an lr tuned at batch 32 for both arms, so part of the edge may be robustness to a mistuned lr rather than secant information. With three batch sizes and three seeds, no $1/\sqrt B$ law is identified.
+
+### Q4: what replay removes
+
+| pcgrad, batch 32, seeds 1 to 3 | final loss | conflict | trace-free conflict | mean column cosine |
+|---|---|---|---|---|
+| cross-batch pairs | 1.622, 1.620, 1.622 | 0.997 | 0.85 (seeds 1 to 5) | −0.625 |
+| same-batch replay pairs | 1.630, 1.628, 1.624 | 0.940 | 0.731 | −0.455 |
+
+Replay removes the independent-batch evaluation noise from the secant. It lowers conflict from 0.997 to 0.940 and raises the cosine from −0.63 to −0.46. The trace-free conflict falls from 0.85 to 0.73, still far above the 0.52 null. Most of the conflict therefore survives the removal of independent noise and of the scale component. That surviving part includes the structural disagreement between targets that §2 predicts, together with the minibatch-Hessian, finite-step and cross-block error that replay keeps: $\mathbb E[mm^\top]^{-1/2}$ for whitening against a block-secant $H^{-1}$. The loss change from replay is +0.006, 95% CI [−0.003, 0.015], which is a tie at double the gradient cost per step. These numbers are not a decomposition of the loss gap. Replay still carries minibatch-Hessian, finite-step and cross-block error.
+
+### What remains open
+
+@varunneal's speedrun numbers quoted in the introduction are his report, not reproduced here. This rerun covers a 2-layer char model on CPU, so it neither confirms nor refutes behavior at speedrun scale. The next steps are a preregistered joint grid over matrix lr and preconditioner step for every arm, and the replay arm at large batch.
+
+## §5 A closed form handed back
+
+One concrete improvement flows the other way, from the [analytic-probe post](integrating-out-the-probe.qmd) into their script: the whitening gradient's probe side is $B = Q_0^{-\top} V Q_1^{-1}$ with $V$ an isotropic probe, and its second moments have exact closed forms
+
+$$
+\mathbb E[BB^\top] = \operatorname{tr}\big((Q_1^\top Q_1)^{-1}\big)\,(Q_0 Q_0^\top)^{-1},
+\qquad
+\mathbb E[B^\top B] = \operatorname{tr}\big((Q_0^\top Q_0)^{-1}\big)\,(Q_1 Q_1^\top)^{-1}
+$$
+
+(checked against Monte Carlo). Replacing sampled probes by this conditional expectation removes probe variance from the whitening direction, which otherwise can flip conflict masks. The harness uses the analytic form; the secant side keeps its real solves because $\delta\theta$ is data, not an auxiliary probe.
+
+The transpose trap of the [analytic-probe post](integrating-out-the-probe.qmd) applies here: $\mathbb E[BB^\top]$ needs $(Q_0Q_0^\top)^{-1}=Q_0^{-\top}Q_0^{-1}$, not $(Q_0^\top Q_0)^{-1}$. An independent Monte Carlo check distinguishes the two.
+
+## Formal verification
+
+| claim | artifact |
+|---|---|
+| their `whitening_E` $=$ criterion's Lie-algebra gradient (FD in the chart) | RC2, $2\times10^{-10}$ |
+| `blend` $=$ reweighted λ-mixed criterion (the LoRA post's corner) | RC3, $2\times10^{-10}$ |
+| scalar conflict iff $P$ between the two fixed points | RC1; Lean [`conflict_iff_between`](../lean-proofs/PsgdProofs/ReconcileConflict.lean) |
+| PCGrad guarantees, column-wise, triangular closure | RC4a–c |
+| metric anchor: unbiased rank-2 estimator; flow fixed point $P_c = I$ | RC5a–b |
+| subspace closure; $r = \dim$, $V = I$ reproduces PCGrad in $V$-coordinates | RC6a–b |
+| suite spec $\equiv$ shipped harness `reconcile('subspace')` (cross-implementation, $10^{-10}$) | RC6c |
+| iid-random conflict baseline $\approx 0.49$ (calibration only, not a matched null) | RC9 |
+| unit-$\sigma_{\max}$ relative move and nonsingularity bound; PSD-style norm under-reads by up to 84% | RC7a–b |
+| analytic probe second moments (analytic-probe post, applied to their form) | RC8 |
+
+Suite: [`verify_reconcile_identities.py`](../src/implementations/verify_reconcile_identities.py). Corrected harness: [`exp_reconcile_lm.py`](../src/implementations/exp_reconcile_lm.py) (single device; analytic probe term; warmup+cosine protocol; and the **actual applied displacement** stored for the next secant). Rerun driver and stored runs: [`exp_reconcile_rerun.py`](../src/implementations/exp_reconcile_rerun.py), [`reconcile_lm_rerun.json`](../assets/images/reconcile_lm_rerun.json) (73 CPU runs).
+
+**Not novel**: the λ-mixture, the FD pair source, and PCGrad itself (Yu et al. 2020). **Candidate contribution**: applying gradient-surgery rules to multiple preconditioner-fitting criteria, together with the scalar conflict lemma and triangular/subspace closure checks. **Credit**: the method, the hyperball harness and the four reconcilers are @varunneal's; the rerun, the null and the checks here are mine.
+
+## References
+
+Li, X. (2024). Stochastic Hessian Fittings with Lie Groups. [arXiv:2402.11858](https://arxiv.org/abs/2402.11858).
+
+Yu, T., et al. (2020). Gradient Surgery for Multi-Task Learning (PCGrad). NeurIPS.
+
+Series: [the mixed criterion](lora-muon-is-psgd.qmd) · [analytic-B](integrating-out-the-probe.qmd) · [QΣQ](diagonal-between-the-triangles.qmd) · [the pairs and the wall](where-do-the-pairs-come-from.qmd).

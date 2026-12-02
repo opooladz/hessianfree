@@ -1,0 +1,294 @@
+---
+title: "Why Log-Det? The Divergence Behind KL-Shampoo and PSGD"
+author: "HessianFree"
+date: "2026-11-13"
+date-modified: "2026-11-30"
+description: "Many divergences could fit a Kronecker preconditioner. Among the congruence-invariant ones, forward KL is the only one an online fitter can reach from mode statistics, which is why KL-Shampoo and psgd.py's default share a target. It is the worst invariant choice under a random rank-one spike, but on measured language-model gradients, whose spikes are nearly rank-one matrices, its median condition number is within 11% of the best."
+categories: ["Shampoo & SOAP", "Theory", "Benchmarks"]
+image: "../assets/images/divergence_family_fixedpoints.png"
+image-alt: "Kronecker fixed points of eleven criteria as the covariance leaves the Kronecker family; the criteria agree under full-rank departures and spread apart under a rank-one spike"
+draft: false
+title-block-banner: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+citation:
+  id: "pooladzandi2026logdet"
+  type: post-weblog
+  container-title: "HessianFree"
+  author:
+    - name: "Omead Pooladzandi"
+---
+
+## The question
+
+The [KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd) showed that idealized KL-Shampoo and `psgd.py`'s Kronecker whitening converge to the same point. KL-Shampoo fits $K=K_b\otimes K_a$ to the gradient covariance $C=\mathbb E[gg^\top]$ by minimising the Gaussian KL divergence; `psgd.py`'s default Kronecker flow has the same point as its fixed point; both precondition with $P=K^{-1/2}$. That agreement could be a coincidence of two groups picking the same textbook objective. This post argues it is not, within a stated class. Among the divergences one could fit, the Gaussian KL (equivalently Burg's LogDet, or the matrix Itakura–Saito divergence) is the only one with two properties:
+
+1. It is invariant under congruence, so its Kronecker fixed point moves with any invertible change of row and column coordinates.
+2. An online fitter can reach that fixed point from mode statistics of single gradients.
+
+Drop the first property and other criteria qualify: Li's criterion is also fitted online, by `psgd.py`'s `EQ` chart.
+
+There is a cost. When the covariance is far from Kronecker in a low-rank way, a rank-one spike in a random direction for instance, the forward-KL point is the worst preconditioner of all the invariant criteria. The better ones are exactly those an online fitter cannot reach cheaply.
+
+Notation follows the KL-Shampoo post. $G\in\mathbb R^{m\times n}$ is a gradient matrix, $g=\operatorname{vec}G$, $N=mn$. $Z=PCP$ is the whitened covariance, and $Z=I$ means full whitening. $\operatorname{Tr}_a$ and $\operatorname{Tr}_b$ are partial traces over the row and column index.
+
+## §1 The family
+
+A **spectral divergence** between two covariances depends only on the eigenvalues of $K^{-1}C$:
+
+$$
+D_f(C,K)=\sum_{i=1}^N f\big(\lambda_i(K^{-1}C)\big),\qquad f\ge0,\ f(1)=f'(1)=0,\ x=1 \text{ the unique minimiser of } f .
+$$
+
+Every member is invariant under congruence, $D_f(XCX^\top,XKX^\top)=D_f(C,K)$ for any invertible $X$, because congruence does not change the eigenvalues of $K^{-1}C$. Taking $X=\sqrt c\,I$ shows every member is also scale-invariant. The common ones:
+
+| criterion | $f(x)$ |
+|---|---|
+| forward KL = LogDet = matrix Itakura–Saito | $x-\log x-1$ |
+| reverse KL | $1/x+\log x-1$ |
+| Jeffreys (symmetrised KL) | $\tfrac12(x+1/x)-1$ |
+| Stein (4 × Sra's S-divergence; α-log-det at $\alpha=0$) | $4\log\frac{x+1}{2\sqrt x}$ |
+| α-log-det (Chebbi–Moakher) | $\tfrac{4}{1-\alpha^2}\log\frac{\frac{1-\alpha}2x+\frac{1+\alpha}2}{x^{(1-\alpha)/2}}$ |
+| affine-invariant Riemannian (AIRM) | $\log^2 x$ |
+
+The α-β log-det family of Cichocki, Cruces and Amari (2015) contains most of these as slices or limits.
+
+Several natural criteria are not spectral. Li's criterion $\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})$, the one `psgd.py` was built on, is invariant under rotations but not under general congruence, and rescaling $C$ by $c$ rescales its minimum by $\sqrt c$. The matrix β-divergences ($\beta=1$ is von Neumann, $\beta=2$ is the Frobenius norm behind the Van Loan–Pitsianis nearest Kronecker product) are homogeneous of degree $\beta$ and likewise only rotation-invariant. Log-Euclidean distance is scale-invariant but not congruence-invariant, so scale invariance and congruence invariance are different properties.
+
+## §2 One fixed-point law for the whole family
+
+Write $h(z)=zf'(z)$. The gradient of $D_f$ with respect to $K$ is
+
+$$
+\frac{\partial D_f}{\partial K}=-K^{-1/2}\,h(Z)\,K^{-1/2},\qquad Z=K^{-1/2}CK^{-1/2}.
+$$
+
+Restrict to $K=K_b\otimes K_a$ and vary only $K_a$, with $dK=K_b\otimes dK_a$. The $b$-index factors of $K^{-1/2}$ cancel under the partial trace, and the stationarity condition is $K_a^{-1/2}\operatorname{Tr}_b[h(Z)]K_a^{-1/2}=0$. The same holds for $K_b$. So for every spectral divergence, the Kronecker fixed point is
+
+$$
+\operatorname{Tr}_b h(PCP)=0,\qquad \operatorname{Tr}_a h(PCP)=0 .
+$$
+
+| criterion | $h(z)$ | what the fixed point says |
+|---|---|---|
+| forward KL | $z-1$ | $\mathbb E[YY^\top]=nI$, $\mathbb E[Y^\top Y]=mI$ with $Y=P_aGP_b$: mode whitening |
+| reverse KL | $1-1/z$ | $\operatorname{Tr}_b(PCP)^{-1}=nI$: mode whitening of the whitened precision |
+| Jeffreys | $\tfrac12(z-1/z)$ | $\operatorname{Tr}_b Z=\operatorname{Tr}_b Z^{-1}$ |
+| Stein | $\frac{2(z-1)}{z+1}$ | a Möbius map of $Z$ has vanishing partial traces |
+| AIRM | $2\log z$ | $\operatorname{Tr}_b\log(PCP)=0$: log-mode whitening |
+
+The forward-KL row is KL-Shampoo's Claim 2, the flip-flop estimator of Dutilleul (1999), and `psgd.py`'s mode-whitening residual $T_i-b_iI=0$ (in the KL-Shampoo post's notation), all at once. Each of the others is a mode-whitening condition applied to a function of $Z$ instead of $Z$ itself. I checked the table numerically: at the minimiser of each divergence, found by L-BFGS on a non-Kronecker $4\times6$ covariance, the partial traces of $h(Z)$ vanish to $2\times10^{-6}$ or better.
+
+## §3 Why forward KL: among congruence-invariant divergences, the only one you can fit online
+
+An optimizer never sees $C$. It sees one gradient at a time, and a Kronecker preconditioner stores only the two mode factors. The fitter therefore needs a stationarity condition it can estimate without bias from single samples, using only mode-sized statistics.
+
+**Proposition (online fittability).** The Kronecker stationarity condition is affine in $C$ for every $K$ if and only if $h$ is affine. With $h(1)=0$ this forces $h(z)=c(z-1)$, so $f(x)=c(x-\log x-1)$.
+
+The "if" direction is what makes forward KL work. $Z=PCP$ is linear in $C$, so $\operatorname{Tr}_b Z$ is linear in $C$, and replacing $C$ by $gg^\top$ gives an unbiased estimate of $\operatorname{Tr}_b Z$. That estimate is the mode Gram $P_aGP_b^2G^\top P_a$, which costs $O(m^2n+mn^2)$. For any other $h$, $\mathbb E[h(Z_{\text{sample}})]\ne h(\mathbb E Z)$, and the fitter needs $Z$ itself, an $N\times N$ matrix. For a $512\times1536$ layer that is $N\approx7.9\times10^5$, so the matrix is out of reach.
+
+A numerical check evaluates each stationarity condition at a midpoint of two covariances: forward KL is affine to $5\times10^{-16}$, and every other spectral member misses (0.23 to 0.35; Jeffreys only $6\times10^{-4}$, because its $h$ is nearly affine near $z=1$).
+
+The non-spectral criteria that are linear in $C$ exist (Li's criterion, Frobenius, the matrix β family), but each of them gives up congruence invariance. So within the spectral divergences, no unbiased single-sample fitter built from mode statistics targets anything other than the forward-KL point. The elliptical M-estimators (Tyler's, Student-t) escape this only by not being functions of $C$: they reweight each sample by its own whitened norm, and §5 returns to them.
+
+**Proposition (scale invariance picks LogDet).** Let $D_\varphi(x,y)=\varphi(x)-\varphi(y)-\varphi'(y)(x-y)$ be a Bregman divergence on $(0,\infty)$ with $D_\varphi(cx,cy)=D_\varphi(x,y)$ for all $c>0$. Differentiating twice in $x$ gives $c^2\varphi''(cx)=\varphi''(x)$, so $\varphi''(x)=k/x^2$ and $\varphi(x)=-k\log x$ plus an affine term, which is Itakura–Saito. For a spectral matrix Bregman divergence, $\varphi(X)=\operatorname{tr}\phi(X)$, restricting to commuting arguments reduces to the scalar case, so $\varphi=-k\log\det$ plus an affine term: LogDet. A numerical check confirms that only $\beta=0$ in the β-divergence family is scale-invariant. Congruence invariance of LogDet is standard (Kulis, Sustik and Dhillon, 2009). I did not find the matrix uniqueness statement in print, so the three lines above are the argument.
+
+Scale invariance of the divergence's value is a weaker property than it looks. What an optimizer needs is that rescaling the gradient only rescales the fitted preconditioner, and every criterion here that is homogeneous in $C$ has that: Li's criterion, the Frobenius fit and the β family all have scale-equivariant Kronecker fixed points. The property that separates them from LogDet is invariance under general congruence.
+
+Put together: within the spectral class, a class whose fixed point moves with any reparameterisation of rows and columns, forward KL is the only member an online Kronecker fitter can reach. Li's criterion is online-fittable too, but it is only rotation-invariant. So the shared target of KL-Shampoo and `psgd.py`'s default is the one choice that is both congruence-invariant and cheap to fit, not an accident.
+
+## §4 Li's criterion is a Pearson χ²
+
+Li's criterion is the one `psgd.py`'s theory starts from, so it is worth placing in the same picture. With $S=C^{1/2}$ and $M=P^{-1}$,
+
+$$
+\operatorname{tr}(PC)+\operatorname{tr}(P^{-1})-2\operatorname{tr}C^{1/2}=\operatorname{tr}\big(M^{-1}(S-M)^2\big),
+$$
+
+which expands in one line using $M^{-1}=P$ and $S^2=C$. For commuting arguments this is $\sum_i(s_i-m_i)^2/m_i$, Pearson's χ² between $C^{1/2}$ and $P^{-1}$ (a numerical check agrees to every printed digit). So the two criteria in the PSGD lineage are a χ²-type divergence on square roots (Li) and Itakura–Saito (KL). The χ² is rotation-invariant but not congruence-invariant: congruence by $\sqrt c\,I$, with $P$ moved like its fixed point $C^{-1/2}$, would leave a congruence-invariant value unchanged, and this one scales by $\sqrt c$.
+
+`psgd.py` ships both. On Kronecker families the update selector `dQ` decides which one a run fits. On a $3\times4$ covariance where the two fixed points are 19.6% apart, the shipped default `Q0.5EQ1.5` lands 1.5% from the forward-KL point, and QEQ, QUAD and QEP land within 3% of it, while `EQ` lands 1.0% from the minimiser of Li's criterion. The remaining offsets are estimator bias, from the sample-correlated step normaliser and the finite step, not a different fixed point (the [KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd), §3). "The fixed point of `psgd.py`" names one of two points, depending on `dQ`.
+
+## §5 Does the choice matter?
+
+### Fixed points
+
+Take a Kronecker covariance with factor condition numbers 30 on a $4\times6$ gradient, and push it out of the Kronecker family in two ways: mix it toward a random full-rank covariance of equal trace, or add a rank-one spike of strength $\varepsilon$. For each criterion, compute its Kronecker fixed point and use it to precondition the quadratic whose gradient covariance is $C$ (Hessian $C^{1/2}$). The ideal preconditioner is then $C^{-1/2}$, and the score is the condition number $\kappa(P^{1/2}C^{1/2}P^{1/2})$, where 1 is perfect.
+
+![Figure 1. Kronecker fixed points of eleven criteria as $C$ leaves the Kronecker family ($4\times6$, median of 5 draws). Top: mixing toward a random full-rank covariance. Bottom: a rank-one spike of strength $\varepsilon$. Left: distance to the forward-KL point. Middle: how far each point is from full whitening. Right: condition number of the preconditioned quadratic; the dotted line is no preconditioner.](../assets/images/divergence_family_fixedpoints.png){fig-alt="Six panels. Under full-rank mixing all criteria except Frobenius and one-sided Shampoo track each other closely. Under a rank-one spike the curves fan out and forward KL sits among the worst condition numbers."}
+
+**Full-rank departures: the choice does not matter.** At mixing weight 0.5, all the congruence-invariant criteria and Li's criterion give condition numbers between 2.70 and 2.81, against 5.6 without a preconditioner. The non-invariant moment fits are worse: the Frobenius nearest Kronecker product gives 3.38 and Shampoo$^2$ moments give 2.95.
+
+**A rank-one spike: they split.** At $\varepsilon=10$:
+
+| criterion | $\kappa$ |
+|---|---|
+| no preconditioner | 62.4 |
+| Shampoo$^2$ moments | 38.7 |
+| **forward KL** (KL-Shampoo, `psgd.py` default) | **37.5** |
+| Tyler | 34.0 |
+| Li's criterion (`psgd.py` EQ) | 33.4 |
+| reverse KL | 23.5 |
+| Stein | 23.1 |
+| AIRM | 22.9 |
+| Jeffreys | 22.5 |
+
+Forward KL is the worst of the invariant criteria. It is mass-covering: $f(x)=x-\log x-1$ grows linearly when $K$ under-covers a direction of $C$ ($x\gg1$) and only logarithmically when $K$ over-covers one ($x\ll1$). A Kronecker $K$ cannot represent a rank-one spike, so to avoid under-covering it the forward-KL fit inflates both factors along the spike and over-damps every other direction. Reverse KL has the opposite bias, and the symmetric criteria (Jeffreys, Stein, AIRM) split the difference, which is what a preconditioner wants.
+
+At this $4\times6$ size Li's criterion sits between forward KL and the symmetric ones, but that ordering does not survive larger blocks. The same spike sweep at $32\times32$ ($\varepsilon=10$) gives $\kappa=70$ for forward KL, 79 for Li's criterion, 55 for Jeffreys and 37–38 for reverse KL, Stein and AIRM, against 156 unpreconditioned. At $16\times16$ the figures are 46, 58 and 27 (Stein). At these larger sizes forward KL's condition number is 1.7 to 1.9 times the best invariant criterion's, and Li's criterion is worse still ([`tpu_div_e2_synth32.json`](../assets/images/tpu_div_e2_synth32.json), [`tpu_div_e2_synth16.json`](../assets/images/tpu_div_e2_synth16.json)). The next member of Li's power family, $\operatorname{tr}(P^qC)+\tfrac{q}{2-q}\operatorname{tr}P^{q-2}$ at $q=3$ (Li's criterion is $q=1$, forward KL is the limit $q\to2$ after subtracting the constant $\tfrac{q}{2-q}N$), is far worse, at $\kappa=233$.
+
+This is the cost of §3. The criteria that handle a spike best are exactly the ones whose fixed point needs the $N\times N$ whitened covariance.
+
+### Estimators
+
+An optimizer does not compute the fixed point; it tracks it from one noisy gradient per step. Figure 2 runs nine online fitters on $6\times8$ gradients for 3000 steps, each tuned on its own grid, and measures each one's distance to its own target.
+
+![Figure 2. Online Kronecker fitters, one $6\times8$ gradient per step, median of 3 seeds; each fitter's distance (affine-invariant) to its own population target. Rates were tuned on stationary, drifting and switching streams at a separate seed.](../assets/images/divergence_family_online.png){fig-alt="Six panels of error curves. Under Student-t gradients and norm spikes the KL-Shampoo EMA plateaus well above psgd.py's fitter. After an abrupt switch the KL-Shampoo EMA recovers fastest."}
+
+Four of the fitters target the same forward-KL point, so the comparison between them isolates the estimator. Errors at step 3000 (median of three seeds):
+
+| stream | `psgd.py` default | EASI relative gradient | KL-Shampoo EMA | plug-in $\hat C$ |
+|---|---|---|---|---|
+| Gaussian (matrix-normal) | 0.10 | 0.10 | 0.10 | 0.08 |
+| Student-t, $\nu=2.5$ | 0.09 | 0.10 | 0.24 | 0.19 |
+| 1% of steps with ×30 norm | 0.10 | 0.10 | 0.53 | 0.58 |
+| rotating covariance | 0.15 | 0.18 | 0.19 | 0.25 |
+
+On Gaussian gradients the estimators tie. Under heavy tails the KL-Shampoo EMA is 2.5 to 5.1 times worse than `psgd.py`'s fitter at the same target. The difference is one normaliser: `psgd.py` divides each step by a running bound on the mode Gram's spectral norm, so one huge gradient moves $P$ by a bounded amount, and EASI's $\max(1,\lVert E\rVert)$ does the same. An EMA has no such bound, and a single ×30 gradient dominates it for the length of its window. Tyler's per-sample normalisation, the textbook robust fix, adds nothing on top of `psgd.py`'s bound on these streams (0.10 against 0.09 and 0.10).
+
+Two results go the other way. A plug-in estimate $\hat C$ followed by an exact fit reaches a lower floor on Gaussian streams (0.08 against 0.10), but only by storing $N\times N$ statistics. And after an abrupt switch of the covariance the KL-Shampoo EMA recovers fastest: 500 steps after the switch its error is 0.11 against 0.39 for `psgd.py`'s fitter, whose bounded steps also bound how fast it can move. The KL-Shampoo post measures that lag on synthetic layer-sized matrices ($64\times256$ and $256\times1024$) and closes most of it with a closed-form restart of $P$.
+
+The estimator moves the error by up to a factor of five; the divergence, under full-rank misfit, by a few percent. Within what an optimizer can afford, the estimator matters more than the divergence.
+
+## §6 Language models
+
+On a small word-level GPT (the symmetry post's harness, three seeds, every arm at its own best learning rate), the KL-Shampoo EMA (undebiased) reached validation loss 5.192 ± 0.016 and `psgd.py`'s default `Q0.5EQ1.5` fit, whose fixed point is the forward-KL point, 5.239 ± 0.029 as shipped. The KL-Shampoo post traces the gap to the EMA's isotropic start, which acts as a ridge on the fitted covariance that decays over a few hundred steps. Debiasing the EMA removes KL-Shampoo's edge (5.228 ± 0.008). Giving `psgd.py` the same ridge through its damping, with an annealed preconditioner rate, brings it to 5.208 ± 0.009, level with that harness's Muon (5.211 ± 0.022). The ridge is a spectral warm-up for a run with no warm-up of its own; on the larger TPU harness, which already has a learning-rate warm-up, it hurt.
+
+The other divergences of §1 cannot be fitted online at this scale, for the reason in §3; they could only be run through a covariance-EMA surrogate that refits the spectrum by each criterion's law, which I have not trained. A mixture of the KL and Li criteria, which `psgd.py` can fit, landed within noise of KL alone (5.201 ± 0.017 at weight 0.3 against 5.200 ± 0.021, five seeds).
+
+### At 60M parameters
+
+The [KL-Shampoo post](kl-shampoo-is-psgd-mode-whitening.qmd) (§5) repeats the estimator comparison on the body matrices of a 60M-parameter decoder (8 layers, width 512, FineWeb-Edu, 5000 steps), with every arm's learning rate swept to an interior optimum. Three seeds, final held-out loss, paired against debiased KL-Shampoo at its selected rate:
+
+| body optimizer | learning rate | mean ± sd | minus KL-Shampoo, paired |
+|---|---|---|---|
+| KL-Shampoo EMA, debiased start | $10^{-3}$ | 2.9414 ± 0.0053 | — |
+| `psgd.py` Q0.5EQ1.5 as shipped (preconditioner rate 0.3) | $2\times10^{-3}$ | 2.9522 ± 0.0004 | +0.0108 ± 0.0053 |
+| `psgd.py` Q0.5EQ1.5, rate annealed 0.3 → 0.01 | $2\times10^{-3}$ | 2.9468 ± 0.0010 | +0.0054 ± 0.0059 |
+| `psgd.py` Q0.5EQ1.5, rate $\min(0.3,\max(0.01,1/(t+3)))$ | $10^{-3}$ | 2.9440 ± 0.0019 | +0.0026 ± 0.0072 |
+| `psgd.py` EQ (Li's criterion), preconditioner rate 0.3 | $4\times10^{-3}$ | 2.9382 ± 0.0010 | −0.0032 ± 0.0053 |
+| `psgd.py` EQ (Li's criterion), preconditioner rate 0.1 | $4\times10^{-3}$ | 2.9436 ± 0.0026 | +0.0021 ± 0.0079 |
+| `psgd.py` EQ, rate 0.3, Nesterov momentum | $4\times10^{-3}$ | 2.9333 ± 0.0029 | −0.0081 ± 0.0078 |
+| Muon, matched recipe (Echelon post) | 0.02 | 2.9427 ± 0.0019 | +0.0012 ± 0.0065 |
+| Muon, older recipe (RMNP post; Figure 3) | 0.04 | 2.9571 ± 0.0019 | +0.0157 ± 0.0061 |
+
+At this scale `psgd.py`'s default fit as shipped trails KL-Shampoo's EMA at the same target, and the fix is the preconditioner rate. A geometric anneal halves the gap. A schedule shaped like the debiased EMA's own weight closes it to a tie: a running mean ($1/t$) early, then a floor of 0.01 from about step 100, giving +0.0026 ± 0.0072 over three seeds. Its own learning-rate optimum sits at or below $5\times10^{-4}$ (2.9411 on seed 0, the bottom of its grid). On the one 20k-step seed I ran for it, it is 0.0059 behind (2.8175 against 2.8116), less than half the 0.0146 gap of the $0.3\to0.03$ anneal. Both arms fit the same forward-KL point, so this is §5's estimator question at scale. At 5000 steps the two estimators are within noise once their averaging schedules match; at 20,000 steps the Lie step is still behind on the one seed tested.
+
+`psgd.py`'s EQ chart fits Li's point instead. At preconditioner rate 0.1 it ties KL-Shampoo at 5000 steps. At rate 0.3 it has the best three-seed mean in the table (2.9382 ± 0.0010), though the paired difference from KL-Shampoo is not resolved. At 20,000 steps, three seeds each, KL-Shampoo is ahead of EMA-momentum EQ on every seed: 2.8122 ± 0.0010 against 2.8146 ± 0.0007 (rate 0.3) and 2.8185 ± 0.0030 (rate 0.1). Stepping EQ on Nesterov momentum instead ($0.95\,m_t+0.05\,g_t$) gives 2.9333 ± 0.0029 at 5000 steps and 2.8112 ± 0.0020 at 20,000, the best mean at both horizons and a tie with KL-Shampoo at 20,000 (−0.0010 ± 0.0017 paired, ahead on two seeds of three). KL-Shampoo itself gets worse with Nesterov momentum (2.9486 ± 0.0053 at 5000 steps, 2.8152 ± 0.0023 at 20,000), so with momentum matched, EQ is ahead at both horizons on every seed (by 0.0153 and 0.0040), and best against best they tie.
+
+The older Muon recipe in Figure 3 (EMA momentum, no Nesterov, no per-matrix shape multiplier) is a weak baseline. The recipe-matched Muon of the [Echelon post](echelon-is-psgd.qmd) (Nesterov momentum, ANVIL II's shape multiplier) is level with KL-Shampoo at 5000 steps and behind EQ at rate 0.3 on every seed, by 0.0044 ± 0.0013 paired. At 20,000 steps it reaches 2.8158 ± 0.0015: behind KL-Shampoo on every seed and level with EQ. Numbers and sources: [`tpu_div_summary.json`](../assets/images/tpu_div_summary.json); the matched-Muon 5k seeds are in [`tpu_anvil_runs.json`](../assets/images/tpu_anvil_runs.json) (`matched_5k_no_decay`).
+
+![Figure 3. Body-matrix optimizers on the 60M-parameter decoder. Left: final held-out loss against learning rate at 5000 steps (seed 0); stars mark each arm's best. Right: per-seed differences from debiased KL-Shampoo at its selected rate ($10^{-3}$), with mean ± sd.](../assets/images/tpu_div_lr.png){fig-alt="Left: learning-rate curves; debiased KL-Shampoo is best at 1e-3, Li's criterion at 4e-3, annealed psgd.py at 2e-3, older-recipe Muon higher. Right: paired differences from debiased KL-Shampoo; shipped and annealed psgd.py sit above zero, Li's criterion scatters around zero, older-recipe Muon is clearly above."}
+
+### Are real gradients in the spike regime?
+
+§5 says forward KL is the worst invariant criterion under a rank-one spike. Whether that matters depends on what real gradient covariances look like, so I measured them. I trained a 60M-parameter decoder (8 layers, width 512, FineWeb-Edu) with `psgd.py`'s forward-KL fit and stopped at steps 500, 2000 and 5000 (the end of its cosine schedule). At each checkpoint I drew 16,384 gradients of 4 sequences each and estimated the covariance of a random $32\times32$ sub-block ($N=1024$) of four body matrices in three layers. From these I built the covariance of a 256-sequence step gradient and of the stationary momentum.
+
+**There is a spike.** At steps 500 and 2000 the top eigenvalue holds 22–85% of the step-gradient covariance's trace and 93–99.6% of the momentum's. Its eigenvector is the mean gradient ($|\cos|\ge0.99$). Measured by how far the best Kronecker fit is from full whitening, this corresponds to §5's synthetic spike at $\varepsilon\approx1$–3 for the step gradient and $\varepsilon\approx20$–75 for the momentum. By the end of training the step covariance is dominated by noise (top eigenvalue 1–4% of the trace).
+
+**But the spike has Kronecker structure.** Reshaped into a $32\times32$ matrix, the mean-gradient block puts a median 80% of its energy into its top singular value at steps 500 and 2000, where a random direction would put about 12%. A rank-one matrix $ab^\top$ vectorises to $b\otimes a$, which is a direction a Kronecker factor can represent. The spike §5 used was a random direction, which a Kronecker factor cannot represent. Rerunning §5's $32\times32$ sweep at $\varepsilon=10$ with a spike whose rank-one share is $f$ shows how much that matters:
+
+| spike direction | none | forward KL | Li | Jeffreys | reverse KL | Stein | AIRM |
+|---|---|---|---|---|---|---|---|
+| random ($f\approx0.12$) | 156 | 70 | 79 | 55 | 37 | 37 | 38 |
+| $f=0.6$ | 156 | 48 | 57 | 41 | 33 | 33 | 33 |
+| $f=0.75$ | 156 | 38 | 42 | 34 | 32 | 32 | 32 |
+| $f=0.9$ | 156 | 25 | 25 | 25 | 31 | 31 | 30 |
+| $f=1$ (exactly $b\otimes a$) | 157 | **13** | **11** | 17 | 30 | 30 | 28 |
+
+The ordering reverses near $f\approx0.85$. A mass-covering criterion is the right choice when the spike is something the Kronecker family can cover.
+
+**On the real blocks the choice barely matters.** The table gives $\kappa(P^{1/2}C^{1/2}P^{1/2})$ at each criterion's Kronecker fixed point on the measured $32\times32$ covariances. Each entry is the median over the four matrix types of the per-type median over three layers.
+
+| checkpoint | covariance | none | forward KL | Li | Jeffreys | reverse KL | Stein | AIRM |
+|---|---|---|---|---|---|---|---|---|
+| 500 | step gradient | 118 | 23.0 | 31.6 | 22.8 | 26.7 | 26.9 | 26.5 |
+| 500 | momentum | 790 | 162 | 359 | 147 | 178 | 179 | 173 |
+| 2000 | step gradient | 77 | 16.1 | 17.2 | 15.6 | 17.0 | 17.2 | 17.1 |
+| 2000 | momentum | 507 | 107 | 218 | 96 | 111 | 112 | 110 |
+| 5000 | step gradient | 19 | 3.9 | 3.9 | 3.8 | 3.7 | 3.8 | 3.8 |
+| 5000 | momentum | 61 | 20.9 | 21.5 | 20.0 | 21.2 | 21.6 | 21.6 |
+
+In these medians forward KL is within 11% of the best invariant criterion in every row, and Jeffreys is best in five of the six rows. Reverse KL, Stein and AIRM, which win §5's random-spike test, are worse than forward KL in five of the six rows. Li's criterion is the worst, about twice forward KL on the early momentum.
+
+Block by block the gap is wider on the momentum. Per matrix type, forward KL is within 18% of the best invariant criterion for the step gradient and within 33% for the momentum, and the worst single block (a step-2000 momentum block) is 42%. So on these gradients the divergences that need the $N\times N$ spectrum would cut the condition number by about 10% at the median and by up to 30% on the worst momentum block. This is one run with one fitted preconditioner, and 12 sub-blocks of $32\times32$ from matrices up to $512\times1536$, so it is a measurement on this model rather than a general law.
+
+![Figure 4. Real LM gradients against §5's spike axis. (a) Distance of the best Kronecker fit from full whitening, per matrix type, for the step gradient (solid) and the momentum (dotted); dashed lines mark §5's synthetic spike strengths at the same size and sample count. (b) Fixed-point condition number of each criterion relative to forward KL: three synthetic $32\times32$ spikes ($\varepsilon=10$; random, 90% rank-one, rank-one) and the measured covariances.](../assets/images/tpu_div_e2.png){fig-alt="Left: the departure from Kronecker structure is large early in training, especially for the momentum, and falls by the end. Right: under a random synthetic spike reverse KL, Stein and AIRM have about half forward KL's condition number; under a rank-one spike they are more than twice as bad; on the real gradients the criteria other than Li's mostly sit within about 10% of forward KL, with larger gaps on the early momentum."}
+
+## What to take away
+
+- KL-Shampoo and `psgd.py`'s default share a target because, within congruence-invariant (spectral) divergences, forward KL is the only one whose Kronecker stationarity is affine in $C$, so an online mode-statistic fitter can target it. Li's criterion is also online-fittable (`dQ="EQ"`) but not congruence-invariant. Within that class the choice is forced.
+- One law covers the family: the Kronecker fixed point of $D_f$ sets the partial traces of $h(PCP)$ to zero, with $h(z)=zf'(z)$.
+- Li's criterion is a Pearson χ² between $C^{1/2}$ and $P^{-1}$; on Kronecker families `psgd.py`'s `dQ` decides whether a run fits it (`EQ`) or the forward-KL point (the default and the other inverse-free charts).
+- Under full-rank misfit the choice of divergence is worth a few percent. Under a random low-rank spike forward KL is the worst invariant choice, and the better ones are out of an online fitter's reach. The spikes in real LM gradients are mostly rank-one matrices, and there forward KL is at or near the best.
+- At the shared target, `psgd.py`'s normalised Lie step is a far more robust estimator than a covariance EMA under heavy-tailed synthetic gradients. On a 60M-parameter language model the two tie at 5000 steps over three seeds once `psgd.py`'s preconditioner rate follows the EMA's running-mean schedule; on one 20k-step seed `psgd.py` is 0.0059 behind.
+
+The open problem was a cheap approximation to log-mode whitening, $\operatorname{Tr}_b\log(PCP)=0$, built from mode statistics. On the gradients measured in §6 it would gain about 10% in condition number at the median. Their spikes are mostly rank-one matrices, which forward KL already covers.
+
+::: {.callout-note collapse="true"}
+## Protocol
+
+**Fixed points (§5).** $4\times6$ gradients, Kronecker base $\Sigma_b\otimes\Sigma_a$ with factor condition numbers 30, five draws per setting, medians reported. Full-rank departure: convex mix with a random SPD matrix of equal trace. Low-rank departure: $C_0+\varepsilon\,\tfrac{\operatorname{tr}C_0}{N}vv^\top$ for a random unit $v$. Each criterion's Kronecker minimiser is found by L-BFGS over Cholesky-parameterised factors; forward KL is cross-checked against the flip-flop iteration ($4.7\times10^{-8}$). One Frobenius fit failed at $\varepsilon=10$ and is excluded from that median. Script: [`exp_divergence_family_fixedpoints.py`](../src/implementations/exp_divergence_family_fixedpoints.py); numbers in [`divergence_family_fixedpoints.json`](../assets/images/divergence_family_fixedpoints.json).
+
+**Online fitters (§5).** $6\times8$ gradients, one per step, 3000 steps, three seeds, isotropic start with the correct trace. Each fitter's rate was chosen from a 4–5-point grid by the mean of its stationary, drifting and switching errors at a separate seed (100). Plug-in fitters keep an EMA of $\hat C$ and take one affine-invariant step toward their criterion's minimiser per sample. Distances are affine-invariant distances to the fitter's own population target. Script: [`exp_divergence_family_online.py`](../src/implementations/exp_divergence_family_online.py); numbers in [`divergence_family_online.json`](../assets/images/divergence_family_online.json).
+
+**Language model (§6).** Word-level GPT on tiny-shakespeare, $d=64$, 2 layers, 1500 steps, CPU. Only the body matrices change optimizer; every Kronecker arm is dense$\otimes$dense; learning rates swept to an interior optimum per arm; three seeds (five for the mixture). Script: [`exp_divergence_family_lm.py`](../src/implementations/exp_divergence_family_lm.py); numbers in [`divergence_family_lm_runs.json`](../assets/images/divergence_family_lm_runs.json).
+
+**Real gradient covariances (§6).** A Qwen3-style decoder (8 layers, width 512, FFN 1536, 32k vocabulary, 60M parameters) trained on FineWeb-Edu with 262k tokens per step for 5000 steps. The body matrices use `psgd.py`'s forward-KL Kronecker fit on the momentum (dense$\otimes$dense, preconditioner rate 0.3, learning rate $2\times10^{-3}$); the vocabulary uses AdamW. Checkpoints were taken at steps 500, 2000 and 5000. At each checkpoint I drew $K=16384$ gradients of 4 fresh training sequences each and recorded random $64\times64$ row$\times$column sub-blocks of the query, output, gate and down projections in layers 1, 4 and 6. The $32\times32$ and $16\times16$ blocks are nested inside them, and the $16\times16$ results agree. The step-gradient covariance is $\mu\mu^\top+(4/256-1/K)\Sigma_4$, the momentum covariance $\mu\mu^\top+(4/9984-1/K)\Sigma_4$. Moments are accumulated in fp32 on the TPU around a reference vector; a host float64 pass on the same sample agrees to $6\times10^{-7}$. Fixed points come from the same criteria and L-BFGS as §5, rewritten to use the Kronecker structure; the values match the §5 code to $10^{-15}$. Up to five of the 72 momentum fits per row (12 blocks, six criteria) diverged and are excluded. The synthetic reference is §5's generator at $32\times32$, sampled at the same $K$. TPU scripts: `tpu_bench/e2_spectra.py` and `tpu_bench/e2_fit.py`. Numbers are in [`tpu_div_e2_summary.json`](../assets/images/tpu_div_e2_summary.json), [`tpu_div_e2_meanrank.json`](../assets/images/tpu_div_e2_meanrank.json) and `tpu_div_e2_synthk32_f*.json`.
+:::
+
+## Verification
+
+| claim | check | artifact |
+|---|---|---|
+| forward-KL minimiser = flip-flop = KL-Shampoo Claim 2, for non-Kronecker $C$ | D1 | theory suite |
+| that point is `psgd.py`'s mode-whitening fixed point for any $C$ | D2 | theory suite |
+| Li's Kronecker minimiser and its distance from the forward-KL point | D3 | theory suite |
+| `dQ` selects the target in shipped `psgd.py` | D4 | theory suite (calls `psgd.py`) |
+| invariance classification of §1 | D5 | theory suite |
+| only forward KL is affine in $C$ among spectral members | D6 | theory suite |
+| Li's criterion as matrix Pearson χ² | D7 | theory suite |
+| only $\beta=0$ is a scale-invariant Bregman divergence; Li's, Frobenius and β fixed points are nonetheless scale-equivariant | D8, D5 | theory suite |
+| elliptical M-estimators are congruence-equivariant | D9 | theory suite |
+| the partial-trace law for seven spectral members | D10 | theory suite |
+| fixed points under misfit; online fitters | — | Protocol scripts |
+
+Theory suite: [`exp_divergence_family_theory.py`](../src/implementations/exp_divergence_family_theory.py), numbers in [`divergence_family_theory.json`](../assets/images/divergence_family_theory.json); shared code in [`exp_divergence_family_core.py`](../src/implementations/exp_divergence_family_core.py). The two propositions of §3 and the identity of §4 are proved in the text and checked numerically; none of them is in the Lean development.
+
+**Attribution.** The whitening criterion, the Kronecker fitters and every `dQ` geometry are Li's (`psgd.py`); KL-Shampoo's objective and estimator are Lin et al. (2025); the divergences are from the literature cited below; the flip-flop estimator is Dutilleul's and EASI is Cardoso and Laheld's. New here: the partial-trace law for the spectral family, the online-fittability and scale-invariance propositions as a reason for the shared target, the Pearson χ² reading of Li's criterion, and the fixed-point and estimator experiments.
+
+*Compute: the TPU v5p runs in this post were supported by Google's [TPU Research Cloud](https://sites.research.google/trc/) (TRC).*
+
+## References
+
+Cardoso, J.-F., & Laheld, B. H. (1996). Equivariant adaptive source separation. *IEEE Transactions on Signal Processing*, 44(12), 3017–3030.
+
+Chebbi, Z., & Moakher, M. (2012). Means of Hermitian positive-definite matrices based on the log-determinant α-divergence function. *Linear Algebra and its Applications*, 436(7), 1872–1889.
+
+Cichocki, A., Cruces, S., & Amari, S. (2015). Log-determinant divergences revisited: Alpha-beta and gamma log-det divergences. *Entropy*, 17(5), 2988–3034.
+
+Dutilleul, P. (1999). The MLE algorithm for the matrix normal distribution. *Journal of Statistical Computation and Simulation*, 64(2), 105–123.
+
+Kulis, B., Sustik, M. A., & Dhillon, I. S. (2009). Low-rank kernel learning with Bregman matrix divergences. *Journal of Machine Learning Research*, 10, 341–376.
+
+Li, X.-L. (2015/2018). Preconditioned stochastic gradient descent. [arXiv:1512.04202](https://arxiv.org/abs/1512.04202); *IEEE Transactions on Neural Networks and Learning Systems*, 29(5), 1454–1466, 2018.
+
+Lin, W., Lowe, S. C., Dangel, F., Eschenhagen, R., Xu, Z., & Grosse, R. B. (2025). Understanding and improving Shampoo and SOAP via Kullback–Leibler minimization. [arXiv:2509.03378](https://arxiv.org/abs/2509.03378).
+
+Sra, S. (2016). Positive definite matrices and the S-divergence. *Proceedings of the American Mathematical Society*, 144(7), 2787–2797.
+
+Tyler, D. E. (1987). A distribution-free M-estimator of multivariate scatter. *Annals of Statistics*, 15(1), 234–251.
+
+Van Loan, C. F., & Pitsianis, N. (1993). Approximation with Kronecker products. In *Linear Algebra for Large Scale and Real-Time Applications*, 293–314.

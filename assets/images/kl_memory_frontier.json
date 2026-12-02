@@ -1,0 +1,8 @@
+{"note": "60M, 5k steps, shared LR schedule. state = optimizer floats per hidden-matrix parameter (verify_kl_tracking_theory.py); losses = final validation loss, seeds 0,1,2.",
+ "points": [
+  {"method": "psgd", "label": "PSGD max_skew=1, no clip", "state": 1.85, "seeds": [2.9103, 2.9148, 2.9152]},
+  {"method": "psgd", "label": "PSGD max_skew=1, eigen clip", "state": 2.70, "seeds": [2.9040, 2.9052, 2.9067]},
+  {"method": "psgd", "label": "PSGD dense, eigen clip", "state": 6.85, "seeds": [2.9016, 2.9049, 2.9056]},
+  {"method": "kl", "label": "SpikeFlat-KL", "state": 2.31, "seeds": [2.9169, 2.9186, 2.9186]},
+  {"method": "kl", "label": "dense coupled KL", "state": 6.85, "seeds": [2.9080, 2.9121, 2.9113]}
+ ]}

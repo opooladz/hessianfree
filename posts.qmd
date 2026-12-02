@@ -1,0 +1,16 @@
+---
+title: "All Posts"
+title-block-banner: true
+listing:
+  contents: posts
+  sort: "date desc"
+  type: default
+  categories: true
+  sort-ui: false
+  filter-ui: false
+  date-format: "MMMM DD, YYYY"
+  max-items: 25
+page-layout: full
+---
+
+New here? The [home page](index.qmd) has a suggested reading order. The [validation ledger](validation.qmd) separates formal proofs, numerical identity checks, controlled experiments, and open hypotheses.

@@ -1,0 +1,346 @@
+{
+ "protocol": {
+  "model": "d512 L8 FF1536 Qwen3-style decoder, untied 32000x512 embedding and LM head, FineWeb-Edu, 262,144 tokens/step, 5,000 steps, seed 0 unless seeds listed",
+  "body": "Muon lr 0.04 (EMA, no Nesterov), vectors AdamW 3e-3; only the two vocabulary matrices vary",
+  "kron_default": "psgd.py dial max_skew 1 (diag on the 32000 side, dense 512x512), lr_precond 0.1, damping 1e-5, init 1, momentum 0.95, whiten the momentum, joint RMS clip 1",
+  "provenance": "Per-run JSONs live on the TPU VM (symA/symD/symF/symP/symQ/symDD tags). Values transcribed from docs/tpu-results.md (line cited per entry); stage-A grids are also in tpu_symA_d512_lr.json.",
+  "adamw_reference_5k": {
+   "lr": 0.02,
+   "seeds": {
+    "0": 2.9553,
+    "1": 2.957,
+    "2": 2.9591
+   },
+   "source": "docs/tpu-results.md L171"
+  }
+ },
+ "first_pass": {
+  "kron_default": {
+   "lr": 0.0048,
+   "val_seed0": 2.9817,
+   "source": "docs/tpu-results.md L124"
+  },
+  "kron_ridge": {
+   "lr": 0.0012,
+   "val_seed0": 2.9809,
+   "source": "docs/tpu-results.md L125"
+  },
+  "kron_onesided": {
+   "lr": 0.0003,
+   "val_seed0": 2.9947,
+   "source": "docs/tpu-results.md L126"
+  },
+  "kron_inf_default": {
+   "lr": 0.0024,
+   "val_seed0": 3.0022,
+   "source": "docs/tpu-results.md L127",
+   "note": "dense 32000x32000 x dense 512x512, 1.79 s/step, 87 GB HBM"
+  },
+  "kron_inf_whiten_grad": {
+   "config": "dense x dense (max_skew inf), lrp 0.3, damping 1e-7, whiten_grad, seed 0",
+   "grid_seed0": {
+    "0.0024": 2.9816256761550903,
+    "0.0048": 2.98116871714592,
+    "0.0096": 2.977622479200363
+   },
+   "step_time_s": {
+    "0.0024": 1.7456916284561157,
+    "0.0048": 1.78874653339386,
+    "0.0096": 1.733145079612732
+   },
+   "peak_hbm_GB": 87.2,
+   "note": "best at the top edge of the grid",
+   "source": "output/rerun_1129/symR_d512_kroninf_wg_*.json"
+  }
+ },
+ "did_not_close": {
+  "lrp0.03": {
+   "lr": 0.0024,
+   "val_seed0": 2.9986,
+   "source": "docs/tpu-results.md L128"
+  },
+  "lrp0.3": {
+   "lr": 0.0048,
+   "val_seed0": 2.9788,
+   "source": "docs/tpu-results.md L129"
+  },
+  "lrp1.0": {
+   "lr": 0.0048,
+   "val_seed0": 2.9833,
+   "source": "docs/tpu-results.md L130"
+  },
+  "damping1e-7": {
+   "lr": 0.0048,
+   "val_seed0": 2.9808,
+   "source": "docs/tpu-results.md L131"
+  },
+  "damping1e-3": {
+   "lr": 0.0048,
+   "val_seed0": 3.1001,
+   "source": "docs/tpu-results.md L132"
+  },
+  "decaying_ridge_fix_onthefly_v0": {
+   "lr": 0.0048,
+   "val_seed0": 3.0232,
+   "source": "docs/tpu-results.md L133",
+   "grid": "1.2e-3..9.6e-3 interior"
+  },
+  "decaying_ridge_fix_v0_1": {
+   "lr": 0.0024,
+   "val_seed0": 3.0457,
+   "source": "docs/tpu-results.md L134",
+   "note": "low grid edge"
+  },
+  "ridge_only": {
+   "lr": 0.0024,
+   "val_seed0": 3.0301,
+   "source": "docs/tpu-results.md L135"
+  },
+  "lrp0.3_damping1e-7": {
+   "lr": 0.0048,
+   "val_seed0": 2.9787,
+   "source": "docs/tpu-results.md L136"
+  },
+  "anneal_only_0.3to0.03": {
+   "lr": 0.0048,
+   "val_seed0": 2.9817,
+   "source": "docs/tpu-results.md L138"
+  },
+  "kron_ridge_plus_fix": {
+   "lr": 0.0012,
+   "val_seed0": 3.0386,
+   "source": "docs/tpu-results.md L140"
+  },
+  "kron_onesided_plus_fix": {
+   "lr": 0.0003,
+   "val_seed0": 3.0671,
+   "source": "docs/tpu-results.md L141"
+  },
+  "clip_off": {
+   "lr": 0.0048,
+   "val_seed0": 2.9817,
+   "source": "docs/tpu-results.md L142",
+   "note": "val curve bit-identical to default"
+  },
+  "momentum0.9": {
+   "lr": 0.0048,
+   "val_seed0": 2.9809,
+   "source": "docs/tpu-results.md L143"
+  },
+  "kron_inf_lrp0.3": {
+   "lr": 0.0024,
+   "val_seed0": 2.9988,
+   "source": "docs/tpu-results.md L145",
+   "note": "dense x dense, default damping 1e-5, momentum whitening; not run with whiten_grad/damping 1e-7"
+  },
+  "diag_x_dense_rownorm_step": {
+   "lr": 0.0048,
+   "val_seed0": 2.9844,
+   "source": "docs/tpu-results.md L181"
+  },
+  "diag_x_diag_rownorm_step": {
+   "lr": 0.0048,
+   "val_seed0": 2.9781,
+   "source": "docs/tpu-results.md L180"
+  },
+  "diag_x_dense_lrp_diag": {
+   "lr": 0.0048,
+   "vals_seed0": {
+    "0.3": 2.9799,
+    "1.0": 2.9776,
+    "3.0": null
+   },
+   "note": "3.0 diverged",
+   "source": "docs/tpu-results.md L182"
+  }
+ },
+ "deciles_minus_adamw": {
+  "source": "docs/tpu-results.md L193-197 (freq_eval, 10 equal-occurrence deciles of target-token train frequency counted on 200M tokens; ~52k val tokens each; d0 = 3 most frequent types, d9 = 26,792 rarest)",
+  "columns": [
+   "d0",
+   "d1",
+   "d2",
+   "d3",
+   "d4",
+   "d5",
+   "d6",
+   "d7",
+   "d8",
+   "d9",
+   "overall"
+  ],
+  "adamw_absolute": [
+   1.325,
+   1.593,
+   1.68,
+   2.384,
+   2.887,
+   3.063,
+   3.603,
+   3.866,
+   4.288,
+   4.866,
+   2.9553
+  ],
+  "rownorm": [
+   0.003,
+   0.006,
+   0.003,
+   -0.001,
+   0.005,
+   0.009,
+   0.013,
+   0.009,
+   0.011,
+   0.014,
+   0.007
+  ],
+  "kron_diag_x_dense_default": [
+   0.006,
+   0.004,
+   0.005,
+   0.001,
+   0.008,
+   0.016,
+   0.026,
+   0.031,
+   0.045,
+   0.121,
+   0.026
+  ],
+  "kron_diag_x_diag_default": [
+   0.002,
+   0.004,
+   0.0,
+   -0.003,
+   0.002,
+   0.009,
+   0.019,
+   0.025,
+   0.035,
+   0.114,
+   0.021
+  ]
+ },
+ "closing": {
+  "diag_x_diag_default_grid": {
+   "grid_seed0": {
+    "1.2e-3": 2.9913,
+    "3.4e-3": 2.9781,
+    "4.8e-3": 2.9759,
+    "6.8e-3": 2.9931,
+    "9.6e-3": 3.2966,
+    "1.92e-2": "diverged"
+   },
+   "source": "docs/tpu-results.md L144"
+  },
+  "diag_x_diag_lrp0.3_d1e-7": {
+   "grid_seed0": {
+    "1.7e-3": 2.9632,
+    "2.4e-3": 2.9593,
+    "3.4e-3": 2.9593,
+    "4.8e-3": 2.9628,
+    "6.8e-3": 2.9764
+   },
+   "d9_minus_adamw_at_2.4e-3": 0.016,
+   "source": "docs/tpu-results.md L217"
+  },
+  "diag_x_diag_lrp0.3_d1e-8": {
+   "lr": 0.0034,
+   "val_seed0": 2.959,
+   "d9_minus_adamw": 0.006,
+   "source": "docs/tpu-results.md L218"
+  },
+  "diag_x_diag_lrp0.3_d1e-9": {
+   "lr": 0.0034,
+   "val_seed0": 2.9582,
+   "d9_minus_adamw": -0.001,
+   "source": "docs/tpu-results.md L218"
+  },
+  "diag_x_diag_default_whiten_grad": {
+   "lr": 0.0048,
+   "val_seed0": 2.9705,
+   "source": "docs/tpu-results.md L178"
+  },
+  "diag_x_dense_default_whiten_grad": {
+   "lr": 0.0048,
+   "val_seed0": 2.9707,
+   "source": "docs/tpu-results.md L179"
+  },
+  "diag_x_diag_lrp0.3_d1e-7_seeds_2.4e-3": {
+   "seeds": {
+    "0": 2.9593,
+    "1": 2.9574,
+    "2": 2.9638
+   },
+   "paired_minus_adamw": {
+    "mean": 0.003,
+    "sd": 0.0024
+   },
+   "source": "docs/tpu-results.md L235"
+  },
+  "diag_x_diag_lrp0.3_d1e-7_wg": {
+   "grid_seed0": {
+    "2.4e-3": 2.9617,
+    "3.4e-3": 2.957,
+    "4.8e-3": 2.9568,
+    "6.8e-3": 2.9553,
+    "9.6e-3": 2.9547,
+    "1.36e-2": 2.9552,
+    "1.92e-2": 2.9686
+   },
+   "seeds_at_9.6e-3": {
+    "0": 2.9547,
+    "1": 2.9582,
+    "2": 2.9584
+   },
+   "paired_minus_adamw": {
+    "diffs": [
+     -0.0006,
+     0.0012,
+     -0.0007
+    ],
+    "mean": 0.0,
+    "sd": 0.0011
+   },
+   "d9_minus_adamw_at_4.8e-3": 0.0,
+   "source": "docs/tpu-results.md L247-253"
+  },
+  "diag_x_diag_lrp0.3_d1e-7_no_wg_20k": {
+   "grid_seed0": {
+    "3.4e-3": 2.8361,
+    "4.8e-3": 2.8288,
+    "6.8e-3": 2.8291
+   },
+   "source": "docs/tpu-results.md L289"
+  }
+ },
+ "lpro_family_arm": {
+  "config": "diag x dense, lrp 0.3, damping 1e-7, whiten_grad, lr 4.8e-3 (5k)",
+  "val_seed0": 2.9564,
+  "d9_minus_adamw": 0.001,
+  "source": "docs/tpu-results.md L220, L442-449, L491-501",
+  "fit_grid_5k": {
+   "lrp0.1_d1e-9": 2.9596,
+   "lrp0.1_d1e-5": 2.9707,
+   "lrp0.3_d1e-7": 2.9564,
+   "lrp1.0_d1e-9": 2.962,
+   "lrp1.0_d1e-5": 2.9695
+  },
+  "levers_5k": {
+   "whiten_grad_off": 2.9787,
+   "dense_lrp0.1_diag_lrp0.3": 2.953,
+   "dense_lrp1.0_diag_lrp0.3": 2.959,
+   "init0.1": 2.954,
+   "init10": 2.9573
+  },
+  "dense_step_probe_5k": {
+   "config": "diag x dense, diag-factor step 0.3, damping 1e-7, whiten_grad, lr 4.8e-3, seed 0; dense-factor step (kron_lrp) and optional linear anneal to kron_lrp_end",
+   "dense0.03": 2.954772472381592,
+   "dense0.03_to_0.009": 2.9547078907489777,
+   "dense0.1": 2.9536340832710266,
+   "dense0.1_to_0.03": 2.954196125268936,
+   "source": "output/rerun_1129/symR_d512_lpro_*.json"
+  }
+ }
+}
